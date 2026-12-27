@@ -25,6 +25,8 @@ struct FakeServer {
     store: Option<RefCell<BTreeMap<String, String>>>,
     answers: Cell<u32>,
     max_answers: u32,
+    /// Of the model as it is loaded. Each request to Ollama can change it.
+    context: Cell<u64>,
 }
 
 impl FakeServer {
@@ -42,6 +44,7 @@ impl FakeServer {
             store: None,
             answers: Cell::new(0),
             max_answers: u32::MAX,
+            context: Cell::new(4096),
         }
     }
 
@@ -118,14 +121,15 @@ impl FakeServer {
                 json!({"capabilities": ["tools"], "model_info": {"general.architecture": "x",
                 "x.context_length": 32768}}),
             ),
-            "/api/ps" => (200, json!({"models": [{"name": "fake", "context_length": 4096}]})),
+            "/api/ps" => (200, json!({"models": [{"name": "fake", "context_length": self.context.get()}]})),
             "/api/chat" => match (self.template)(&body) {
                 Ok(prompt) if body["_debug_render_only"] == true => {
                     (200, json!({"_debug_info": {"rendered_template": prompt}}))
                 }
                 Ok(prompt) => {
                     let seed = body["options"]["seed"].as_u64().unwrap();
-                    let prompt = fitting(&prompt, body["options"]["num_ctx"].as_u64().unwrap_or(4096));
+                    self.context.set(body["options"]["num_ctx"].as_u64().unwrap_or(4096));
+                    let prompt = fitting(&prompt, self.context.get());
                     let message = (self.model)(prompt, seed);
                     (
                         200,
@@ -709,6 +713,8 @@ fn what_ollama_cuts_off_after_it_has_built_the_prompt_is_found() {
         writes,
     );
     server.is_ollama = true;
+    // Another app, or an earlier search, has loaded the model with more room.
+    server.context.set(32768);
     let long = |name: &str| {
         let mut tool = tool(name);
         tool["function"]["description"] = json!(format!("{name} is a tool. ").repeat(300));

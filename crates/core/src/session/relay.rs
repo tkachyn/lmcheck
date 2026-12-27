@@ -446,18 +446,15 @@ mod tests {
         (address, turns)
     }
 
-    fn read_request(stream: &mut TcpStream, length: usize) -> String {
-        let mut request = vec![0; length];
-        stream.read_exact(&mut request).unwrap();
-        String::from_utf8(request).unwrap()
-    }
-
-    fn read_whole_request(stream: &mut TcpStream) -> String {
-        let mut request = String::new();
-        while !request.ends_with(BODY) {
-            request += &read_request(stream, 1);
+    /// All of it, because closing a connection with unread bytes would throw away the answer too.
+    fn read_request(stream: &mut TcpStream) -> String {
+        let mut request = Vec::new();
+        while !request.ends_with(BODY.as_bytes()) {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            request.extend(byte);
         }
-        request
+        String::from_utf8(request).unwrap()
     }
 
     const BODY: &str = r#"{"messages":[]}"#;
@@ -466,7 +463,7 @@ mod tests {
     fn passes_everything_on_and_keeps_a_copy_without_keys() {
         let (seen_by_server, request) = mpsc::channel();
         let (address, turns) = relay(move |mut stream| {
-            seen_by_server.send(read_whole_request(&mut stream)).unwrap();
+            seen_by_server.send(read_request(&mut stream)).unwrap();
             let piece = "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n";
             write!(stream, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n").unwrap();
             write!(stream, "{:x}\r\n{piece}\r\n0\r\n\r\n", piece.len()).unwrap();
@@ -506,7 +503,7 @@ mod tests {
     #[test]
     fn an_app_does_not_send_its_next_request_on_the_same_connection() {
         let (address, turns) = relay(|mut stream| {
-            read_whole_request(&mut stream);
+            read_request(&mut stream);
             let body = "{\"message\":{\"content\":\"Hi\"},\"done\":true}";
             // In two pieces, so that the end of the head comes later.
             write!(stream, "HTTP/1.1 200 OK\r\nconnection: keep-alive\r\nKeep-Alive: 5\r\nContent-Le")
@@ -524,7 +521,7 @@ mod tests {
     #[test]
     fn keeps_the_beginning_of_an_answer_that_was_stopped() {
         let (address, turns) = relay(|mut stream| {
-            read_whole_request(&mut stream);
+            read_request(&mut stream);
             let piece = "{\"message\":{\"content\":\"and so on \"},\"done\":false}\n";
             write!(stream, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n").unwrap();
             write!(stream, "{:x}\r\n{piece}\r\nffffffffffffffff\r\n{{", piece.len()).unwrap();

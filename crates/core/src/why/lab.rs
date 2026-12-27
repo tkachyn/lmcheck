@@ -127,9 +127,7 @@ impl<'a> Lab<'a> {
         if self.varies && is_low {
             place.insert("temperature".into(), json!(LEAST_TEMPERATURE));
         }
-        if !has_limit(chat) {
-            place.insert(if is_native { "num_predict" } else { "max_tokens" }.into(), json!(self.enough));
-        }
+        shorten(place, if is_native { "num_predict" } else { "max_tokens" }, self.enough);
         if is_native {
             body.insert("options".into(), Value::Object(options));
         }
@@ -271,10 +269,22 @@ fn is_low(temperature: f64) -> bool {
     temperature < LEAST_TEMPERATURE
 }
 
-fn has_limit(chat: &Chat) -> bool {
-    let of_ollama = chat.extra.get("options").and_then(|options| options.get("num_predict"));
-    let limits = ["max_tokens", "max_completion_tokens"].map(|name| chat.extra.get(name));
-    limits.into_iter().chain([of_ollama]).flatten().any(|value| !value.is_null())
+/// Allows no more than `enough` tokens. Apps often allow more than anyone waits for, and a single answer that never
+/// ends would take longer than the rest of the search.
+fn shorten(settings: &mut Map<String, Value>, name: &str, enough: u64) {
+    let mut has_limit = false;
+    for name in ["max_tokens", "max_completion_tokens", "num_predict"] {
+        // Ollama takes negative numbers as no limit.
+        if let Some(limit) = settings.get_mut(name).filter(|limit| limit.as_u64().is_some()) {
+            has_limit = true;
+            if limit.as_u64() > Some(enough) {
+                *limit = json!(enough);
+            }
+        }
+    }
+    if !has_limit {
+        settings.insert(name.to_owned(), json!(enough));
+    }
 }
 
 /// Room for answers that are much longer than the recorded one. A token has about four letters.
@@ -305,4 +315,24 @@ fn native_settings(settings: &Map<String, Value>) -> Map<String, Value> {
     }
     body.insert("options".into(), Value::Object(options));
     body
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::shorten;
+
+    #[test]
+    fn no_answer_is_longer_than_needed() {
+        let shortened = |settings: serde_json::Value| {
+            let mut settings = settings.as_object().unwrap().clone();
+            shorten(&mut settings, "max_tokens", 512);
+            serde_json::Value::Object(settings)
+        };
+        assert_eq!(shortened(json!({})), json!({"max_tokens": 512}));
+        assert_eq!(shortened(json!({"max_tokens": 32000})), json!({"max_tokens": 512}));
+        assert_eq!(shortened(json!({"max_completion_tokens": 100})), json!({"max_completion_tokens": 100}));
+        assert_eq!(shortened(json!({"max_tokens": -1})), json!({"max_tokens": 512}));
+    }
 }

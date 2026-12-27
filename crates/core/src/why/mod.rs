@@ -23,12 +23,13 @@ use schemars::generate::SchemaSettings;
 use serde::{Deserialize, Serialize};
 
 use crate::VERSION;
-use crate::engine::detect_any;
+use crate::engine::{Overflow, detect_any};
 use crate::http::{Failure, HttpTransport, Transport};
 use crate::options::Options;
 use crate::report::{EngineInfo, ErrorCode, Fix, RunError};
 use crate::session::{Session, Turn};
 use investigation::Investigation;
+use lab::Lab;
 use losses::{Losses, Sight};
 use mistake::Mistake;
 
@@ -284,7 +285,15 @@ fn investigate(
         }));
     }
     options.model = options.model.or_else(|| any.model().map(str::to_owned));
-    let engine = detect_any(transport, &options)?;
+    let mut engine = detect_any(transport, &options)?;
+    if engine.context().is_ok_and(|context| context.overflow == Overflow::DropsOldest)
+        && let Some(dialect) = any.dialect()
+    {
+        // The model may still run with the context of another app, or of an earlier search. The request of this app
+        // gets the context that it had.
+        Lab::new(transport, any, dialect, 1, progress).prompt_tokens(&any.chat())?;
+        engine = detect_any(transport, &options)?;
+    }
     result.engine = Some(engine.info());
     result.model = engine.model();
     let Some(number) = chosen else {

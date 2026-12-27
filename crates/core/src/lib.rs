@@ -9,6 +9,7 @@ mod count;
 mod engine;
 mod http;
 mod options;
+mod recall;
 mod report;
 mod session;
 mod text;

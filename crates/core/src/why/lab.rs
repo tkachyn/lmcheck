@@ -77,12 +77,17 @@ impl<'a> Lab<'a> {
     pub fn prompt_tokens(&self, chat: &Chat) -> Result<Option<u64>, Failure> {
         let mut chat = chat.clone();
         chat.extra.remove("max_completion_tokens");
-        if self.dialect == Dialect::Ollama {
-            chat.extra.insert("options".into(), json!({"num_predict": 1}));
-        } else {
-            chat.extra.insert("max_tokens".into(), json!(1));
-        }
+        self.limit(&mut chat, 1);
         Ok(self.answer(&chat, 1)?.prompt_tokens)
+    }
+
+    /// Allows this many tokens for the answer. Other settings of the engine are lost.
+    pub fn limit(&self, chat: &mut Chat, tokens: u32) {
+        if self.dialect == Dialect::Ollama {
+            chat.extra.insert("options".into(), json!({"num_predict": tokens}));
+        } else {
+            chat.extra.insert("max_tokens".into(), json!(tokens));
+        }
     }
 
     fn request(&self, chat: &Chat, seed: u32) -> Request {

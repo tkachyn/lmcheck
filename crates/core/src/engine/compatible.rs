@@ -53,6 +53,10 @@ impl Engine for Compatible {
         Err("the server does not report its context")
     }
 
+    fn parameters(&self) -> Option<u64> {
+        None
+    }
+
     fn residency(&self) -> Result<Residency, &'static str> {
         Err("the server does not report where the model is")
     }
@@ -88,6 +92,11 @@ impl Engine for Compatible {
             Remedy::RaiseContext { .. } | Remedy::RemoveSplit { .. } => {
                 (FixKind::Option, "Give the server a larger context.")
             }
+            Remedy::RestoreModel => (
+                FixKind::Option,
+                "Start the server without options that change how the model works, such as those for the bits of its \
+                 cache. If that does not help, download the model again.",
+            ),
             Remedy::ReadServerError
             | Remedy::EnablePromptCache
             | Remedy::FitOnGpu

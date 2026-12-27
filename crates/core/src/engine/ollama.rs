@@ -22,6 +22,7 @@ pub(super) struct Ollama<'a> {
     version: Option<String>,
     /// The longest context the model was trained for.
     trained_context: Option<u64>,
+    parameters: Option<u64>,
     /// The context that the Modelfile sets. It has priority over the setting of the server.
     configured_context: Option<u64>,
     supports_tools: bool,
@@ -79,6 +80,7 @@ impl<'a> Ollama<'a> {
             model,
             version: version.get("version").and_then(Value::as_str).map(str::to_owned),
             trained_context: trained_context(&details),
+            parameters: details.pointer("/model_info/general.parameter_count").and_then(Value::as_u64),
             configured_context: configured_context(&details),
             supports_tools: details
                 .get("capabilities")
@@ -294,6 +296,10 @@ impl Engine for Ollama<'_> {
         Ok(Context { per_slot, slots: 1, trained: self.trained_context, overflow: Overflow::DropsOldest })
     }
 
+    fn parameters(&self) -> Option<u64> {
+        self.parameters
+    }
+
     fn residency(&self) -> Result<Residency, &'static str> {
         match &self.state {
             State::Loaded(loaded) => loaded.residency.ok_or("the server does not report where the model is"),
@@ -411,6 +417,11 @@ impl Engine for Ollama<'_> {
                 "If this computer has a supported graphics card, update its driver and look for the reason in Ollama's \
                  log.",
                 None,
+            ),
+            Remedy::RestoreModel => fix(
+                FixKind::Option,
+                "Let the server keep what the model has read in full. If that does not help, download the model again.",
+                Some("OLLAMA_KV_CACHE_TYPE=f16".into()),
             ),
             Remedy::KeepLoaded => Fix {
                 kind: FixKind::Option,

@@ -22,6 +22,7 @@ pub(super) struct LlamaServer<'a> {
     is_router: bool,
     props: Value,
     trained_context: Option<u64>,
+    parameters: Option<u64>,
 }
 
 impl<'a> LlamaServer<'a> {
@@ -33,6 +34,7 @@ impl<'a> LlamaServer<'a> {
             is_router: false,
             props: Value::Null,
             trained_context: None,
+            parameters: None,
         };
         let mut props = server.api.get("/props")?;
         if props.get("role").and_then(Value::as_str) == Some("router") {
@@ -46,7 +48,7 @@ impl<'a> LlamaServer<'a> {
             ));
         }
         server.props = props;
-        server.trained_context = server.read_trained_context()?;
+        server.read_model()?;
         Ok(server)
     }
 
@@ -69,16 +71,20 @@ impl<'a> LlamaServer<'a> {
         parse(&reply)
     }
 
-    fn read_trained_context(&self) -> Result<Option<u64>, Failure> {
+    /// Reads what the file of the model says about it.
+    fn read_model(&mut self) -> Result<(), Failure> {
         let models = self.api.get("/v1/models")?;
-        let Some(list) = models.get("data").and_then(Value::as_array) else { return Ok(None) };
+        let list = models.get("data").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         let chosen = match self.model {
             Some(name) if list.len() > 1 => {
                 list.iter().find(|model| model.get("id").and_then(Value::as_str) == Some(name))
             }
             _ => list.first(),
         };
-        Ok(chosen.and_then(|model| model.pointer("/meta/n_ctx_train")?.as_u64()).filter(|tokens| *tokens > 0))
+        let number = |key: &str| chosen?.get("meta")?.get(key)?.as_u64().filter(|number| *number > 0);
+        self.trained_context = number("n_ctx_train");
+        self.parameters = number("n_params");
+        Ok(())
     }
 
     fn post(&self, request: &Request) -> Result<Answer<Value>, Failure> {
@@ -221,6 +227,10 @@ impl Engine for LlamaServer<'_> {
         })
     }
 
+    fn parameters(&self) -> Option<u64> {
+        self.parameters
+    }
+
     fn residency(&self) -> Result<Residency, &'static str> {
         Err("llama-server does not report where the model is")
     }
@@ -334,6 +344,16 @@ impl Engine for LlamaServer<'_> {
             Remedy::FitOnGpu | Remedy::EnableGpu => Fix {
                 kind: FixKind::Unknown,
                 summary: "Check how many layers the server places on the GPU with -ngl.".into(),
+                command: None,
+                needs_restart: true,
+                tried: false,
+            },
+            Remedy::RestoreModel => Fix {
+                kind: FixKind::Option,
+                summary: "Start the server without the options that change how the model works: -ctk and -ctv with a \
+                          value below q8_0, --rope-freq-base, --rope-freq-scale and --yarn-*. If that does not help, \
+                          download the model again."
+                    .into(),
                 command: None,
                 needs_restart: true,
                 tried: false,

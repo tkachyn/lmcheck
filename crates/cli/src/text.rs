@@ -543,7 +543,7 @@ mod tests {
             ("context-too-small", "needs --min-context"),
         ];
         let text = show(&build(&[fault], &skipped, &Value::Null), Terminal { width: 40, ..WINDOW });
-        assert_snapshot!(text, @r"
+        assert_snapshot!(text, @"
         1 fault found.
 
         your app ─── ollama ─×─ qwen3:4b
@@ -558,8 +558,8 @@ mod tests {
 
         Passed    tool calls, system prompt,
                   messages, start of reply, end
-                  of reply, graphics memory,
-                  reply speed
+                  of reply, long texts, graphics
+                  memory, reply speed
         Skipped   context size: add
                   --min-context N (tokens your
                   app needs)

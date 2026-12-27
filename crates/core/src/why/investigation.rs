@@ -5,7 +5,7 @@ use super::losses::{Losses, Sight, into_last_message};
 use super::mistake::Mistake;
 use super::parts::{self, Unit};
 use super::refusal::explain_refusal;
-use super::sanity::knows_simple_things;
+use super::sanity::{knows_simple_things, remembers_long_text};
 use super::search::{is_fewer, minimise};
 use super::{Cause, CauseKind, Explanation, MistakeInfo, Question, Trial};
 use crate::checks::{contains_call, into_first_user_message};
@@ -86,6 +86,7 @@ impl<'a> Investigation<'a> {
         if (is_replaced && self.explain_replaced()?)
             || self.search_settings()?
             || self.compare_with_written()?
+            || self.is_damaged()?
             || self.search_conversation()?
             || self.search_tools()?
             || self.search_descriptions()?
@@ -95,19 +96,10 @@ impl<'a> Investigation<'a> {
             return Ok(());
         }
         if !knows_simple_things(&self.lab)? {
-            self.result.cause = Some(Cause {
-                kind: CauseKind::Broken,
-                summary:
-                    "The model cannot answer even the simplest questions on this server, so the file of the \
-                          model is damaged, or the server runs it with settings that do not suit it."
-                        .to_owned(),
-            });
-            self.result.fix = Some(advice(
-                FixKind::Option,
-                "Start the server with the model alone and no other options. If it still writes nonsense, download the \
-                 model again.",
-                false,
-            ));
+            self.blame_server(
+                "The model cannot answer even the simplest questions on this server, so the file of the model is \
+                 damaged, or the server runs it with settings that do not suit it.",
+            );
             return Ok(());
         }
         self.rule_out("a broken model: it answers simple questions on this server");
@@ -123,6 +115,25 @@ impl<'a> Investigation<'a> {
             false,
         ));
         Ok(())
+    }
+
+    fn blame_server(&mut self, summary: &str) {
+        self.conclude(CauseKind::Broken, summary.to_owned(), self.engine.fix(&Remedy::RestoreModel));
+    }
+
+    /// Whether the model loses track of what it reads. Then every shorter request looks like a correction.
+    fn is_damaged(&mut self) -> Result<bool, Failure> {
+        let remembers = remembers_long_text(&self.lab, self.engine)?;
+        match remembers {
+            Some(false) => self.blame_server(
+                "The model loses track of longer texts on this server: it answers simple questions, but failed twice \
+                 to repeat a long list of words. Healthy models can do this, also very small ones, so the server probably runs \
+                 it with a setting that damages it.",
+            ),
+            Some(true) => self.rule_out("a damaged model: it can repeat a long list on this server"),
+            None => {}
+        }
+        Ok(remembers == Some(false))
     }
 
     /// Explains a request that lost something, although nothing is visibly wrong with its answer.

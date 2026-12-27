@@ -54,6 +54,9 @@ pub(crate) trait Engine {
     /// The context of the running model, or why it is not known.
     fn context(&self) -> Result<Context, &'static str>;
 
+    /// How many parameters the model has, if the server says so.
+    fn parameters(&self) -> Option<u64>;
+
     /// Where the running model is, or why it is not known.
     fn residency(&self) -> Result<Residency, &'static str>;
 
@@ -189,4 +192,6 @@ pub(crate) enum Remedy {
     FitOnGpu,
     EnableGpu,
     KeepLoaded,
+    /// Something damages what the model computes.
+    RestoreModel,
 }

@@ -1,5 +1,7 @@
 //! Parts of a request that never reached the model, and other ways to deliver them.
 
+use serde_json::Value;
+
 use super::lab::Lab;
 use super::parts::{self, joined, with_other_words};
 use super::shortened::Shortened;
@@ -34,14 +36,21 @@ impl<'a> Sight<'a> {
         let chat = turn.chat();
         let Some(dialect) = turn.dialect() else { return Ok(None) };
         let lab = Lab::new(transport, turn, dialect, 1, progress);
-        if engine.cannot_render(&chat).is_none() {
-            let may_cut = engine.context().is_ok_and(|context| context.overflow == Overflow::DropsOldest);
-            let got = if may_cut { lab.prompt_tokens(&chat)? } else { None };
+        let shows = engine.cannot_render(&chat).is_none();
+        if shows && may_cut(engine) {
+            let got = lab.prompt_tokens(&chat)?;
             let shortened = got.map(|got| Shortened::find(engine, &chat, got)).transpose()?.flatten();
             return Ok(Some(Self::Prompt(engine, shortened)));
         }
+        // A program in front of the server can change the request and leave alone the one that shows the prompt.
+        if shows && added_tokens(engine, &lab, &chat)?.is_none() {
+            return Ok(Some(Self::Prompt(engine, None)));
+        }
         let counter = Counter::new(&chat, Box::new(move |chat| lab.prompt_tokens(chat)))?;
-        Ok(counter.map(Self::Length))
+        Ok(match counter {
+            Some(counter) => Some(Self::Length(counter)),
+            None => shows.then_some(Self::Prompt(engine, None)),
+        })
     }
 
     /// Whether these words of the conversation get to the model as they are. Nothing if they are not in it.
@@ -73,6 +82,31 @@ impl<'a> Sight<'a> {
             Self::Length(counter) => counter.account(chat),
         }
     }
+}
+
+/// Whether the server shortens prompts after it has built them.
+fn may_cut(engine: &dyn Engine) -> bool {
+    engine.context().is_ok_and(|context| context.overflow == Overflow::DropsOldest)
+}
+
+/// How many tokens the model gets in addition to the prompt that the server builds from this request, or how many fewer.
+/// Nothing if it is the same number, or if that cannot be told.
+pub(crate) fn added_tokens(engine: &dyn Engine, lab: &Lab, chat: &Chat) -> Result<Option<i64>, Failure> {
+    // Servers add marks of their own at the start.
+    const TOLERANCE: i64 = 4;
+    // The tokens of an image are not in the prompt that the server shows.
+    let has_images = chat.messages.iter().any(|message| {
+        let pieces = message.get("content").and_then(Value::as_array).into_iter().flatten();
+        pieces.into_iter().any(|piece| piece.get("text").is_none())
+    });
+    if has_images || may_cut(engine) || engine.cannot_render(chat).is_some() {
+        return Ok(None);
+    }
+    let Ok(prompt) = engine.render(chat)? else { return Ok(None) };
+    let Some(shown) = engine.count(&prompt)? else { return Ok(None) };
+    let Some(got) = lab.prompt_tokens(chat)? else { return Ok(None) };
+    let added = i64::try_from(got).unwrap_or(i64::MAX).saturating_sub_unsigned(shown);
+    Ok((added.abs() > TOLERANCE).then_some(added))
 }
 
 /// The prompt as the model gets it.
@@ -149,7 +183,7 @@ impl<'a> Losses<'a> {
     }
 
     /// Positions of tools of which nothing arrived.
-    fn lost_tools(&self) -> Vec<usize> {
+    pub fn lost_tools(&self) -> Vec<usize> {
         let is_lost = |tool: usize| {
             let mut parts = self.account.iter().filter(|(part, _)| part.tool == Some(tool)).peekable();
             parts.peek().is_some() && parts.all(|(_, fate)| *fate == Fate::Lost)
@@ -229,6 +263,16 @@ impl<'a> Losses<'a> {
             Ok(context) if self.kind() == CauseKind::ContextFull => {
                 engine.fix(&Remedy::RaiseContext { needed: estimated_tokens(chat), context })
             }
+            // The server itself would have shown that it leaves something out.
+            _ if matches!(self.sight, Sight::Length(_)) && engine.cannot_render(chat).is_none() => Fix {
+                kind: FixKind::Option,
+                summary: "Something between your app and the model server changes the request. Look at its settings, or \
+                          connect the app to the server itself."
+                    .to_owned(),
+                command: None,
+                needs_restart: false,
+                tried: false,
+            },
             _ => engine.fix(&Remedy::CorrectTemplate),
         }
     }

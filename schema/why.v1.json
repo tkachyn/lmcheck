@@ -78,7 +78,7 @@
       "items": {
         "type": "string"
       },
-      "description": "What cannot be the cause, because the mistake stays without it."
+      "description": "What was tried without success or found to be in order, as sentences for a person."
     },
     "fix": {
       "anyOf": [
@@ -229,6 +229,16 @@
           "type": "string",
           "const": "settings",
           "description": "A setting that the app sends leads to the mistake."
+        },
+        {
+          "type": "string",
+          "const": "rewritten",
+          "description": "The app changed or shortened the earlier conversation, and what the model needs was lost or came out wrong."
+        },
+        {
+          "type": "string",
+          "const": "added",
+          "description": "The chat template puts a text of its own into the conversation, which leads the model to the mistake."
         },
         {
           "type": "string",

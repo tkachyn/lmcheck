@@ -103,8 +103,8 @@ impl<'a> Lab<'a> {
     }
 
     fn request(&self, chat: &Chat, seed: u32) -> Request {
-        // Only Ollama's own API accepts another context.
-        let is_native = self.dialect == Dialect::Ollama || chat.context.is_some();
+        // Only Ollama's own API accepts another context and all other settings.
+        let is_native = self.dialect == Dialect::Ollama || chat.context.is_some() || !chat.own.is_empty();
         let mut body = chat.extra.clone();
         let mut options = Map::new();
         let mut path = self.path.clone();
@@ -116,6 +116,7 @@ impl<'a> Lab<'a> {
             if let Some(Value::Object(known)) = body.remove("options") {
                 options = known;
             }
+            options.extend(chat.own.clone());
             if let Some(context) = chat.context {
                 options.insert("num_ctx".into(), json!(context));
             }
@@ -178,7 +179,8 @@ impl<'a> Lab<'a> {
         Writing { seed, temperature, max_tokens: self.enough }
     }
 
-    /// Counts the wrong answers with a variation. Stops as soon as it cannot be better than the request as it was.
+    /// Counts the wrong answers with a variation. Stops as soon as it cannot be better than the request as it was, and
+    /// takes twice as many answers if the mistake has only become rarer.
     pub fn count(&self, chat: &Chat, what: &str) -> Result<(u32, u32), Failure> {
         self.count_with(what, |seed| self.fails(chat, seed))
     }
@@ -189,18 +191,23 @@ impl<'a> Lab<'a> {
         what: &str,
         fails: impl Fn(u32) -> Result<bool, Failure>,
     ) -> Result<(u32, u32), Failure> {
+        let most = self.runs * 2;
         let mut mistakes = 0;
         (self.progress)(Progress::Trying(what));
-        for run in 1..=self.runs {
+        for run in 1..=most {
             // The seeds that a search has used say nothing new.
             let is_wrong = fails(FRESH_SEEDS + run)?;
             (self.progress)(Progress::Answer { is_wrong });
             mistakes += u32::from(is_wrong);
-            if !is_fewer(self.before, (mistakes, self.runs)) {
+            let is_better = is_fewer(self.before, (mistakes, run));
+            if (run >= self.runs && is_better)
+                || mistakes * 2 > self.runs
+                || !is_fewer(self.before, (mistakes, most))
+            {
                 return Ok((mistakes, run));
             }
         }
-        Ok((mistakes, self.runs))
+        Ok((mistakes, most))
     }
 
     /// How many good answers in a row are more than luck. If the mistake is not made every time, two are not enough.
@@ -210,17 +217,47 @@ impl<'a> Lab<'a> {
         (2..5).find(|count| luck.powi(*count) < 0.03).map_or(5, |count| usize::try_from(count).unwrap_or(5))
     }
 
-    /// Whether the mistake seems to be gone, from as few answers as possible.
+    /// Whether the mistake seems to be gone, from as few answers as possible. For the many small steps of a search.
     pub fn seems_gone(&self, chat: &Chat, what: &str) -> Result<bool, Failure> {
+        self.is_mostly_good(0, what, &|seed| self.fails(chat, seed))
+    }
+
+    /// The same for a change that is tried only once. Even with the right change, an answer can go wrong for another
+    /// reason, so one of them may.
+    pub fn may_help(&self, chat: &Chat, what: &str) -> Result<bool, Failure> {
+        self.may_help_with(what, &|seed| self.fails(chat, seed))
+    }
+
+    /// The same for another way to get an answer.
+    pub fn may_help_with(
+        &self,
+        what: &str,
+        fails: &dyn Fn(u32) -> Result<bool, Failure>,
+    ) -> Result<bool, Failure> {
+        self.is_mostly_good(1, what, fails)
+    }
+
+    fn is_mostly_good(
+        &self,
+        mut chances: usize,
+        what: &str,
+        fails: &dyn Fn(u32) -> Result<bool, Failure>,
+    ) -> Result<bool, Failure> {
         (self.progress)(Progress::Trying(what));
-        for seed in self.seeds.iter().take(self.doubts()) {
-            let is_wrong = self.fails(chat, *seed)?;
+        let mut good = 0;
+        for seed in &self.seeds {
+            if good >= self.doubts() {
+                break;
+            }
+            let is_wrong = fails(*seed)?;
             (self.progress)(Progress::Answer { is_wrong });
-            if is_wrong {
-                return Ok(false);
+            match (is_wrong, chances) {
+                (false, _) => good += 1,
+                (true, 0) => return Ok(false),
+                (true, _) => chances -= 1,
             }
         }
-        Ok(true)
+        Ok(good > 0)
     }
 }
 

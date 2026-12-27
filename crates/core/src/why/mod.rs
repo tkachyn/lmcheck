@@ -4,6 +4,8 @@
 //! that never reached the model are delivered in another way, and parts of the conversation are left out. A change that
 //! makes the mistake go away more often than luck would is the cause.
 
+mod added;
+mod experiments;
 mod investigation;
 mod lab;
 mod losses;
@@ -86,7 +88,7 @@ pub struct Explanation {
     pub cause: Option<Cause>,
     /// What was tried. The first one is the request as the app sent it.
     pub trials: Vec<Trial>,
-    /// What cannot be the cause, because the mistake stays without it.
+    /// What was tried without success or found to be in order, as sentences for a person.
     pub ruled_out: Vec<String>,
     pub fix: Option<Fix>,
     /// A chat template for the server that corrects the fault for every app, if there is one. It only takes effect when
@@ -138,6 +140,10 @@ pub enum CauseKind {
     AnswerChanged,
     /// A setting that the app sends leads to the mistake.
     Settings,
+    /// The app changed or shortened the earlier conversation, and what the model needs was lost or came out wrong.
+    Rewritten,
+    /// The chat template puts a text of its own into the conversation, which leads the model to the mistake.
+    Added,
     /// Something that is part of the conversation leads the model to the mistake.
     Conversation,
     /// The app offers tools that lead the model to the mistake.
@@ -266,6 +272,7 @@ fn investigate(
     let last = session.turns.len();
     let chosen = result.turn.or((is_asked || last == 1).then_some(last));
     let turn = |number: usize| session.turns.get(number.wrapping_sub(1));
+    let earlier = |number: usize| session.turns.get(..number.saturating_sub(1)).unwrap_or_default();
     let any =
         turn(chosen.unwrap_or(last)).ok_or_else(|| bad_session("the session does not have this answer"))?;
     if let (Some(mistake), Some(answer)) = (named_mistake(question), &any.answer)
@@ -300,15 +307,22 @@ fn investigate(
             can_compare = true;
             if let Some(losses) = Losses::find(sight, &turn.chat())? {
                 result.turn = Some(number);
-                return Investigation::new(engine.as_ref(), transport, turn, question, progress, result)?
-                    .explain_loss(&losses);
+                return Investigation::new(
+                    engine.as_ref(),
+                    transport,
+                    (turn, earlier(number)),
+                    question,
+                    progress,
+                    result,
+                )?
+                .explain_loss(&losses);
             }
         }
         if can_compare {
-            result.ruled_out.push(investigation::NOTHING_LOST.to_owned());
+            result.ruled_out.push(investigation::EVERYTHING_ARRIVED.to_owned());
         }
         return Ok(());
     };
     result.turn = Some(number);
-    Investigation::new(engine.as_ref(), transport, any, question, progress, result)?.run()
+    Investigation::new(engine.as_ref(), transport, (any, earlier(number)), question, progress, result)?.run()
 }

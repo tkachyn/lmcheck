@@ -1,14 +1,14 @@
 //! The experiments, from the quickest and most certain to those that take many answers.
 
 use super::lab::Lab;
-use super::losses::{Losses, Sight, into_last_message};
-use super::mistake::{Mistake, is_tool};
+use super::losses::{Losses, Sight, added_tokens, into_last_message};
+use super::mistake::Mistake;
 use super::parts::{self, Unit};
 use super::refusal::explain_refusal;
 use super::sanity::{knows_simple_things, remembers_long_text};
 use super::search::{is_fewer, minimise};
 use super::{Cause, CauseKind, Explanation, MistakeInfo, Progress, Question, Trial};
-use crate::checks::{contains_call, into_first_user_message};
+use crate::checks::into_first_user_message;
 use crate::engine::{Chat, Engine, Remedy};
 use crate::http::{Failure, Transport};
 use crate::options::tool_name;
@@ -17,23 +17,28 @@ use crate::session::{ModelAnswer, Turn, role};
 use crate::text::without_thoughts;
 
 /// Attempts for one search. Enough to find one message among a hundred.
-const MAX_SEARCH: usize = 40;
+pub(super) const MAX_SEARCH: usize = 40;
 
-const EVERYTHING_ARRIVED: &str = "Everything that your app sent reached the model.";
-pub(super) const NOTHING_LOST: &str = "losses: everything that your app sent reached the model";
+/// Models with fewer parameters often fail at tasks with several steps.
+const SMALL: u64 = 10_000_000_000;
+
+pub(super) const EVERYTHING_ARRIVED: &str = "Everything that your app sent reached the model.";
 
 pub(crate) struct Investigation<'a> {
-    engine: &'a dyn Engine,
-    lab: Lab<'a>,
+    pub(super) engine: &'a dyn Engine,
+    pub(super) lab: Lab<'a>,
     /// Nothing if it cannot be found out what the model receives.
     sight: Option<Sight<'a>>,
-    chat: Chat,
+    pub(super) chat: Chat,
+    pub(super) turn: &'a Turn,
+    /// The requests before this one.
+    pub(super) earlier: &'a [Turn],
     recorded: Option<ModelAnswer>,
     question: &'a Question,
-    result: &'a mut Explanation,
+    pub(super) result: &'a mut Explanation,
 }
 
-fn advice(kind: FixKind, summary: &str, tried: bool) -> Fix {
+pub(super) fn advice(kind: FixKind, summary: &str, tried: bool) -> Fix {
     Fix { kind, summary: summary.to_owned(), command: None, needs_restart: false, tried }
 }
 
@@ -41,7 +46,7 @@ impl<'a> Investigation<'a> {
     pub fn new(
         engine: &'a dyn Engine,
         transport: &'a dyn Transport,
-        turn: &Turn,
+        (turn, earlier): (&'a Turn, &'a [Turn]),
         question: &'a Question,
         progress: &'a dyn Fn(Progress),
         result: &'a mut Explanation,
@@ -51,7 +56,8 @@ impl<'a> Investigation<'a> {
         })?;
         let lab = Lab::new(transport, turn, dialect, question.runs.max(1), progress);
         let sight = Sight::of(engine, transport, turn, progress)?;
-        Ok(Self { engine, lab, sight, chat: turn.chat(), recorded: turn.answer.clone(), question, result })
+        let (chat, recorded) = (turn.chat(), turn.answer.clone());
+        Ok(Self { engine, lab, sight, chat, turn, earlier, recorded, question, result })
     }
 
     /// Explains the answer that was asked about.
@@ -74,7 +80,7 @@ impl<'a> Investigation<'a> {
         }
         if self.is_fine() {
             if can_compare && losses.is_none() {
-                self.rule_out(NOTHING_LOST);
+                self.rule_out(EVERYTHING_ARRIVED);
             }
             return losses.map_or(Ok(()), |losses| self.report_loss(&losses));
         }
@@ -88,13 +94,18 @@ impl<'a> Investigation<'a> {
         }
         match &losses {
             Some(losses) if self.deliver(losses)? => return Ok(()),
-            None if can_compare => self.rule_out(NOTHING_LOST),
+            None if can_compare => self.rule_out(EVERYTHING_ARRIVED),
             _ => {}
         }
         if (is_replaced && self.explain_replaced()?)
+            || self.restore_history()?
             || self.search_settings()?
+            || self.search_own_settings()?
+            || self.search_rules()?
             || self.compare_with_written()?
             || self.is_damaged()?
+            || self.search_added_text()?
+            || self.name_results()?
             || self.search_conversation()?
             || self.search_tools()?
             || self.search_descriptions()?
@@ -112,19 +123,31 @@ impl<'a> Investigation<'a> {
             return Ok(());
         }
         if knows == Some(true) {
-            self.rule_out("a broken model: it answers simple questions on this server");
+            self.rule_out("The model works on this server: it answers simple questions.");
         }
+        let hint = match &self.lab.mistake {
+            Mistake::Lacks(words) if !parts::has_words(&self.chat, words) => {
+                " The words that you expected are nowhere in the request, so the model had to work them out by itself."
+            }
+            _ => "",
+        };
         self.result.cause = Some(Cause {
             kind: CauseKind::Model,
-            summary: "The model makes this mistake whatever else is changed, so it comes from the model itself or from \
-                      the wording of the last question."
-                .to_owned(),
+            summary: format!(
+                "The model itself cannot do this step reliably. Everything that your app sent arrived, and the mistake \
+                 stays whatever else is left out.{hint}"
+            ),
         });
-        self.result.fix = Some(advice(
-            FixKind::Model,
-            "Say in the last message exactly what to do, or choose a stronger model.",
-            false,
-        ));
+        // Not a judgement about a model of this size in general, only the most likely way out.
+        let size = self.engine.parameters().filter(|count| *count < SMALL).map(|count| {
+            let billions = count / 100_000_000;
+            format!(" This one is small, with {}.{} billion parameters.", billions / 10, billions % 10)
+        });
+        let text = format!(
+            "Ask for one small step at a time and say exactly what to do, or use a larger model.{}",
+            size.unwrap_or_default()
+        );
+        self.result.fix = Some(advice(FixKind::Model, &text, false));
         Ok(())
     }
 
@@ -141,7 +164,7 @@ impl<'a> Investigation<'a> {
                  words, which healthy models can do even when they are very small. The server probably runs it with a \
                  setting that damages it.",
             ),
-            Some(true) => self.rule_out("a damaged model: it can repeat a long list on this server"),
+            Some(true) => self.rule_out("The model can use long texts on this server: it repeats a long list."),
             None => {}
         }
         Ok(remembers == Some(false))
@@ -207,17 +230,21 @@ impl<'a> Investigation<'a> {
         Ok(recorded)
     }
 
-    fn rule_out(&mut self, what: &str) {
+    pub(super) fn rule_out(&mut self, what: &str) {
         self.result.ruled_out.push(what.to_owned());
     }
 
+    pub(super) fn stays_without(&mut self, what: &str) {
+        self.rule_out(&format!("The mistake stays without {what}."));
+    }
+
     /// Notes how often the mistake came up. Returns whether that is less often than with the request as it was.
-    fn judge(&mut self, change: String, (mistakes, answers): (u32, u32)) -> bool {
+    pub(super) fn judge(&mut self, change: String, (mistakes, answers): (u32, u32)) -> bool {
         self.result.trials.push(Trial { change, answers, mistakes });
         is_fewer(self.lab.before, (mistakes, answers))
     }
 
-    fn conclude(&mut self, kind: CauseKind, summary: String, fix: Fix) {
+    pub(super) fn conclude(&mut self, kind: CauseKind, summary: String, fix: Fix) {
         self.result.cause = Some(Cause { kind, summary });
         self.result.fix = Some(fix);
     }
@@ -349,6 +376,9 @@ impl<'a> Investigation<'a> {
     fn deliver(&mut self, losses: &Losses) -> Result<bool, Failure> {
         self.say(Progress::Step("looking for a way to deliver what is missing"));
         let Some(delivery) = losses.delivery(self.engine, &self.chat)? else {
+            if self.deliver_tools(losses)? {
+                return Ok(true);
+            }
             return self.deliver_by_hand(losses);
         };
         let counts = self.lab.count(&delivery.chat, &delivery.change)?;
@@ -374,30 +404,29 @@ impl<'a> Investigation<'a> {
                 return Ok(true);
             }
         }
+        let lost: Vec<_> = losses.lost_tools().iter().filter_map(|tool| self.chat.tools.get(*tool)).collect();
+        let is_needed = match &self.lab.mistake {
+            Mistake::NoTool => lost.len() == self.chat.tools.len(),
+            Mistake::Lacks(words) => lost.iter().any(|tool| tool_name(tool) == Some(words)),
+            _ => false,
+        };
+        // This needs no experiment: nobody can call a tool that they never heard of.
+        if is_needed {
+            self.conclude(losses.kind(), losses.describe(&self.chat), losses.advice(self.engine, &self.chat));
+            return Ok(true);
+        }
         self.result.also.push(losses.describe(&self.chat));
         Ok(false)
     }
 
     /// Reads what the model writes before the server turns it into an answer.
     fn compare_with_written(&mut self) -> Result<bool, Failure> {
-        let tools: Vec<_> = self.chat.tools.iter().filter_map(tool_name).map(str::to_owned).collect();
-        let calls_tool = |text: &str| tools.iter().any(|tool| contains_call(text, tool));
-        let is_fine: Box<dyn Fn(&str) -> bool> = match self.lab.mistake.clone() {
-            // The mark at the end of an answer is no answer.
-            Mistake::Empty => Box::new(|text| {
-                let text = text.trim();
-                !text.is_empty() && !(text.starts_with('<') && text.ends_with('>') && !text.contains(' '))
-            }),
-            Mistake::NoTool | Mistake::CallAsText(_) => Box::new(calls_tool),
-            Mistake::Lacks(words) if is_tool(&self.chat, &words) => {
-                Box::new(move |text| contains_call(text, &words))
-            }
-            Mistake::Lacks(words) => {
-                let words = words.to_lowercase();
-                Box::new(move |text| text.to_lowercase().contains(&words))
-            }
-            _ => return Ok(false),
+        // A word too much is not something that a server adds.
+        let is_fine = match self.lab.mistake {
+            Mistake::Contains(_) => None,
+            _ => self.judge_of_text(),
         };
+        let Some(is_fine) = is_fine else { return Ok(false) };
         let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
         let change = "What the model wrote, before the server read it";
         let counts = self.lab.count_with(change, |seed| {
@@ -405,40 +434,79 @@ impl<'a> Investigation<'a> {
             Ok(!written.is_ok_and(|text| is_fine(without_thoughts(&prompt, &text))))
         })?;
         if !is_fewer(self.lab.before, counts) {
-            self.rule_out("the server's reading of the answer: the model itself wrote it like this");
+            self.rule_out("The model itself wrote it like this, so the server did not change the answer.");
             return Ok(false);
         }
         self.judge(change.to_owned(), counts);
-        self.conclude(
-            CauseKind::AnswerChanged,
-            "The model gave the right answer. The server did not read it correctly, so your app received something \
-             else."
-                .to_owned(),
-            self.engine.fix(&Remedy::RecogniseToolCalls),
-        );
+        if let Some(added) = added_tokens(self.engine, &self.lab, &self.chat)? {
+            let amount = if added > 0 { "more" } else { "fewer" };
+            let summary = format!(
+                "Something between your app and the model server changes the request. The model gets {} tokens {amount} \
+                 than your app sent, and without that change it gives a good answer.",
+                added.unsigned_abs()
+            );
+            let text = "Look at the settings of the program between your app and the model server, or connect the app to \
+                        the server itself.";
+            self.conclude(CauseKind::Added, summary, advice(FixKind::Option, text, true));
+            return Ok(true);
+        }
+        let is_about_tools = matches!(self.lab.mistake, Mistake::NoTool | Mistake::CallAsText(_));
+        let (summary, fix) = if is_about_tools {
+            (
+                "The model gave the right answer. The server did not read it correctly, so your app received something \
+                 else.",
+                self.engine.fix(&Remedy::RecogniseToolCalls),
+            )
+        } else {
+            (
+                "The model gives a good answer if it gets the prompt directly. On the way through the chat API, the \
+                 answer or the settings are changed.",
+                advice(
+                    FixKind::Option,
+                    "Look at the options that the server was started with, and at any program between it and your app.",
+                    false,
+                ),
+            )
+        };
+        self.conclude(CauseKind::AnswerChanged, summary.to_owned(), fix);
         Ok(true)
     }
 
-    fn seems_gone(&self, units: &[Unit]) -> Result<bool, Failure> {
+    pub(super) fn seems_gone(&self, units: &[Unit]) -> Result<bool, Failure> {
         let change = format!("Without {}", parts::brief_names(&self.chat, units));
         self.lab.seems_gone(&parts::without(&self.chat, units), &change)
     }
 
-    fn say(&self, progress: Progress) {
+    pub(super) fn say(&self, progress: Progress) {
         (self.lab.progress)(progress);
+    }
+
+    /// The same for the first step of a search, which decides whether there is a search at all.
+    pub(super) fn may_help(&self, units: &[Unit]) -> Result<bool, Failure> {
+        let change = format!("Without {}", parts::brief_names(&self.chat, units));
+        self.lab.may_help(&parts::without(&self.chat, units), &change)
     }
 
     /// Tries once more what a search has found. Returns whether it makes the difference.
     fn confirm(&mut self, found: &[Unit], kind: CauseKind, advice_text: &str) -> Result<bool, Failure> {
-        let names = parts::names(&self.chat, found);
-        let change = format!("Without {names}");
+        let summary = format!("The model is led to the mistake by {}.", parts::names(&self.chat, found));
+        self.confirm_as(found, kind, summary, advice(FixKind::Request, advice_text, true))
+    }
+
+    pub(super) fn confirm_as(
+        &mut self,
+        found: &[Unit],
+        kind: CauseKind,
+        summary: String,
+        fix: Fix,
+    ) -> Result<bool, Failure> {
+        let change = format!("Without {}", parts::names(&self.chat, found));
         let counts = self.lab.count(&parts::without(&self.chat, found), &change)?;
         if !self.judge(change, counts) {
             return Ok(false);
         }
         self.result.quote = parts::quote(&self.chat, found);
-        let summary = format!("The model is led to the mistake by {names}.");
-        self.conclude(kind, summary, advice(FixKind::Request, advice_text, true));
+        self.conclude(kind, summary, fix);
         Ok(true)
     }
 
@@ -448,14 +516,14 @@ impl<'a> Investigation<'a> {
             return Ok(false);
         }
         let all = parts::names(&self.chat, &settings);
-        if self.seems_gone(&settings)? {
+        if self.may_help(&settings)? {
             let found = minimise(settings, MAX_SEARCH, |some| self.seems_gone(some))?;
             let advice = "Remove this from the request, or change its value, in the settings of the app.";
             if self.confirm(&found, CauseKind::Settings, advice)? {
                 return Ok(true);
             }
         }
-        self.rule_out(&all);
+        self.stays_without(&all);
         Ok(false)
     }
 
@@ -464,7 +532,7 @@ impl<'a> Investigation<'a> {
         if texts.is_empty() {
             return Ok(false);
         }
-        if self.seems_gone(&texts)? {
+        if self.may_help(&texts)? {
             let mut found = minimise(texts.clone(), MAX_SEARCH, |some| self.seems_gone(some))?;
             if let [Unit::Message(index)] = found.as_slice() {
                 let lines = parts::lines(&self.chat, *index);
@@ -472,12 +540,20 @@ impl<'a> Investigation<'a> {
                     found = minimise(lines, MAX_SEARCH, |some| self.seems_gone(some))?;
                 }
             }
-            let advice = "Change this text, or start a new conversation without it.";
+            let advice = parts::advice_for_text(&self.chat, &found);
             // Several parts can lead to the mistake together, and then one of them is not enough.
             return Ok(self.confirm(&found, CauseKind::Conversation, advice)?
                 || (found != texts && self.confirm(&texts, CauseKind::Conversation, advice)?));
         }
-        self.rule_out("the rest of the conversation: the mistake stays when only the last question is left");
+        // Without all of its instructions, a model can make the same mistake for another reason.
+        let lines = parts::system_lines(&self.chat);
+        if let Some(found) = self.search_some(&lines)? {
+            let advice = parts::advice_for_text(&self.chat, &found);
+            if self.confirm(&found, CauseKind::Conversation, advice)? {
+                return Ok(true);
+            }
+        }
+        self.stays_without("everything that was said before the last question");
         Ok(false)
     }
 
@@ -491,7 +567,7 @@ impl<'a> Investigation<'a> {
             let advice = "Switch this off in the app if you do not need it.";
             return self.confirm(&found, CauseKind::Tools, advice);
         }
-        self.rule_out(if tools.len() == 1 { "the other tool" } else { "the other tools" });
+        self.stays_without(if tools.len() == 1 { "the other tool" } else { "the other tools" });
         Ok(false)
     }
 
@@ -500,7 +576,7 @@ impl<'a> Investigation<'a> {
         if units.is_empty() {
             return Ok(false);
         }
-        let found = if self.seems_gone(&units)? {
+        let found = if self.may_help(&units)? {
             Some(minimise(units, MAX_SEARCH, |some| self.seems_gone(some))?)
         } else {
             self.search_some(&units)?
@@ -510,7 +586,7 @@ impl<'a> Investigation<'a> {
                           mixed up.";
             return self.confirm(&found, CauseKind::Tools, advice);
         }
-        self.rule_out("what the app says about its tools");
+        self.stays_without("what the app says about its tools");
         Ok(false)
     }
 
@@ -524,7 +600,7 @@ impl<'a> Investigation<'a> {
         if let Some(found) = self.search_some(&lines)? {
             return self.confirm(&found, CauseKind::Conversation, "Change this text, or leave it out.");
         }
-        self.rule_out("single parts of the last message");
+        self.stays_without("any part of the last message");
         Ok(false)
     }
 
@@ -532,14 +608,18 @@ impl<'a> Investigation<'a> {
     /// much.
     fn search_some(&self, units: &[Unit]) -> Result<Option<Vec<Unit>>, Failure> {
         for parts in [2, 4, 8] {
-            if parts > 2 && parts > units.len() {
+            if units.is_empty() || (parts > 2 && parts > units.len()) {
                 break;
             }
-            for some in units.chunks(units.len().div_ceil(parts).max(1)) {
+            let size = units.len().div_ceil(parts);
+            // Pieces that overlap, because what belongs together can lie across the middle.
+            for start in (0..units.len()).step_by(size.div_ceil(2)) {
+                let some = units.get(start..(start + size).min(units.len())).unwrap_or_default();
+                let is_rest = start > 0 && some.len() < size;
                 // A model without any tool cannot use one.
                 let is_everything =
                     self.chat.tools.len() == some.len() && matches!(some, [Unit::Tool(_), ..]);
-                if !is_everything && self.seems_gone(some)? {
+                if !is_rest && !is_everything && self.seems_gone(some)? {
                     return minimise(some.to_vec(), MAX_SEARCH, |some| self.seems_gone(some)).map(Some);
                 }
             }
@@ -562,7 +642,7 @@ impl<'a> Investigation<'a> {
         for (chat, place) in changes {
             let Some(chat) = chat else { continue };
             let change = format!("With the system prompt {place}");
-            if !self.lab.seems_gone(&chat, &change)? {
+            if !self.lab.may_help(&chat, &change)? {
                 continue;
             }
             let counts = self.lab.count(&chat, &change)?;

@@ -1,0 +1,224 @@
+//! What an app did to a conversation while it went on. Apps shorten long conversations, and what they put in place of
+//! the old messages is not always right.
+
+use serde_json::{Value, json};
+
+use super::{Turn, role, text_of};
+
+/// Requests that are looked at, from the newest. An older one says less about what the app has just changed.
+const LOOKED_AT: usize = 8;
+/// Letters at the start of two system prompts that show that they come from the same conversation.
+const SAME_START: usize = 40;
+
+/// A conversation as it would be if the app had only added to it.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Original {
+    /// The request that still had the old messages, counted from 1.
+    pub turn: usize,
+    pub messages: Vec<Value>,
+}
+
+/// Puts back what the app changed or left out of the messages of an earlier request. Nothing if it only added to them.
+pub(crate) fn original(earlier: &[Turn], turn: &Turn) -> Option<Original> {
+    let new = turn.chat().messages;
+    for (index, before) in earlier.iter().enumerate().rev().take(LOOKED_AT) {
+        let old = before.chat().messages;
+        if old.is_empty() || !is_same_conversation(before, &old, turn, &new) || starts_with(&new, &old) {
+            continue;
+        }
+        let messages = join(with_answer(old, before), &new)?;
+        return Some(Original { turn: index + 1, messages });
+    }
+    None
+}
+
+fn starts_with(new: &[Value], old: &[Value]) -> bool {
+    new.len() >= old.len() && old.iter().zip(new).all(|(old, new)| is_same(old, new))
+}
+
+/// Whether two messages say the same. Apps add and remove fields that say nothing.
+fn is_same(one: &Value, other: &Value) -> bool {
+    let calls = |message: &Value| -> Vec<Value> {
+        let calls = message.get("tool_calls").and_then(Value::as_array).into_iter().flatten();
+        calls.filter_map(|call| call.get("function").cloned()).collect()
+    };
+    let text = |message: &Value| text_of(message).unwrap_or_default().trim().to_owned();
+    role(one) == role(other) && text(one) == text(other) && calls(one) == calls(other)
+}
+
+fn is_same_conversation(before: &Turn, old: &[Value], turn: &Turn, new: &[Value]) -> bool {
+    let is_system = |message: &&Value| matches!(role(message), "system" | "developer");
+    let start = |messages: &[Value]| {
+        let text = messages.iter().find(is_system).and_then(text_of)?;
+        (text.chars().count() >= SAME_START).then(|| text.chars().take(SAME_START).collect::<String>())
+    };
+    let shares_message = old
+        .iter()
+        .filter(|message| !is_system(message))
+        .any(|message| new.iter().any(|other| is_same(message, other)));
+    before.model() == turn.model()
+        && before.request.get("tools") == turn.request.get("tools")
+        && (shares_message || start(old).is_some() && start(old) == start(new))
+}
+
+/// Adds what the model answered. A call without its result would not be a complete conversation.
+fn with_answer(mut messages: Vec<Value>, turn: &Turn) -> Vec<Value> {
+    if let Some(answer) = &turn.answer
+        && answer.calls.is_empty()
+        && !answer.text.trim().is_empty()
+    {
+        messages.push(json!({"role": "assistant", "content": answer.text}));
+    }
+    messages
+}
+
+/// The old messages, and then those that are new.
+fn join(mut old: Vec<Value>, new: &[Value]) -> Option<Vec<Value>> {
+    let question = new.iter().rposition(|message| role(message) == "user")?;
+    let place = |message: &Value| old.iter().rposition(|other| is_same(other, message));
+    // Everything after the last message that both have is new. If the question itself is new, it comes after all others.
+    let last =
+        new.iter().enumerate().skip(question).rev().find_map(|(at, message)| Some((at, place(message)?)));
+    let rest = match last {
+        Some((at, place)) => {
+            old.truncate(place + 1);
+            new.get(at + 1..)?
+        }
+        None => new.get(question..)?,
+    };
+    old.extend_from_slice(rest);
+    Some(old)
+}
+
+/// The last text of an earlier request that has these words, if the request itself has lost them. With the number of the
+/// earlier request, counted from 1.
+pub(crate) fn only_earlier(earlier: &[Turn], turn: &Turn, words: &str) -> Option<(usize, String)> {
+    let words = words.to_lowercase();
+    let has = |text: &str| text.to_lowercase().contains(&words);
+    let new = turn.chat().messages;
+    if new.iter().any(|message| has(&message.to_string())) {
+        return None;
+    }
+    earlier.iter().enumerate().rev().take(LOOKED_AT).find_map(|(index, before)| {
+        let old = before.chat().messages;
+        if !is_same_conversation(before, &old, turn, &new) {
+            return None;
+        }
+        let text = old.iter().rev().filter_map(text_of).find(|text| has(text))?;
+        Some((index + 1, text))
+    })
+}
+
+/// Shorter words are similar to many others.
+const SIMILAR_LENGTH: usize = 5;
+
+/// A word of a conversation that differs from these words in no more than two letters.
+pub(crate) fn similar_word(messages: &[Value], words: &str) -> Option<String> {
+    if words.chars().count() < SIMILAR_LENGTH || words.contains(char::is_whitespace) {
+        return None;
+    }
+    let is_similar = |other: &&str| {
+        let pairs = other.chars().zip(words.chars());
+        other.chars().count() == words.chars().count()
+            && (1..=2).contains(&pairs.filter(|(one, two)| one != two).count())
+    };
+    let texts = messages.iter().filter_map(text_of);
+    texts.into_iter().find_map(|text| {
+        let split = |letter: char| letter.is_whitespace() || "\"'(){}[]<>,;".contains(letter);
+        let mut found = text.split(split).map(|word| word.trim_end_matches(['.', ':', '!', '?']));
+        found.find(|word| is_similar(word)).map(str::to_owned)
+    })
+}
+
+/// The first text in `new` that is not in `old`.
+pub(crate) fn first_new_text(old: &[Value], new: &[Value]) -> Option<String> {
+    let known: Vec<String> = old.iter().filter_map(text_of).collect();
+    let is_new =
+        |line: &&str| !line.trim().is_empty() && !known.iter().any(|text| text.contains(line.trim()));
+    new.iter().filter_map(text_of).find_map(|text| text.lines().find(is_new).map(str::to_owned))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{first_new_text, only_earlier, original, similar_word};
+    use crate::session::{ModelAnswer, Turn};
+
+    const RULES: &str = "You help in a small shop and always answer in one sentence.";
+
+    fn turn(messages: Value, answer: &str) -> Turn {
+        let answer = ModelAnswer { text: answer.to_owned(), ..ModelAnswer::default() };
+        Turn {
+            path: "/api/chat".to_owned(),
+            request: json!({"messages": messages}),
+            answer: Some(answer),
+            duration_ms: 1,
+        }
+    }
+
+    fn says(role: &str, text: &str) -> Value {
+        json!({"role": role, "content": text})
+    }
+
+    #[test]
+    fn puts_back_what_a_summary_replaced() {
+        let first = turn(json!([says("system", RULES), says("user", "Price?")]), "7 euros");
+        let summary = format!("{RULES}\nSummary: it costs 9 euros.");
+        let next = turn(json!([says("system", &summary), says("user", "Buy it")]), "");
+        let found = original(std::slice::from_ref(&first), &next).unwrap();
+        assert_eq!(found.turn, 1);
+        let texts = [
+            says("system", RULES),
+            says("user", "Price?"),
+            says("assistant", "7 euros"),
+            says("user", "Buy it"),
+        ];
+        assert_eq!(found.messages, texts);
+        let new = next.chat().messages;
+        assert_eq!(first_new_text(&found.messages, &new).unwrap(), "Summary: it costs 9 euros.");
+    }
+
+    #[test]
+    fn puts_back_a_shortened_result_in_the_middle_of_a_task() {
+        let call = json!({"role": "assistant", "content": "", "tool_calls": [
+            {"id": "1", "function": {"name": "read", "arguments": "{}"}}]});
+        let start = [says("system", RULES), says("user", "Read it"), call.clone()];
+        let long = [&start[..], &[says("tool", "all of it")], std::slice::from_ref(&call)].concat();
+        let first = turn(long.clone().into(), "");
+        let short = [&start[..], &[says("tool", "(removed)")], &[call], &[says("tool", "second")]].concat();
+        let found = original(&[first], &turn(short.into(), "")).unwrap();
+        assert_eq!(found.messages, [&long[..], &[says("tool", "second")]].concat());
+    }
+
+    #[test]
+    fn finds_words_that_an_app_changed() {
+        let first = turn(json!([says("system", RULES), says("tool", "{\"item\": \"P-4417\"}")]), "");
+        let next = turn(
+            json!([says("system", &format!("{RULES}\nIt is item P-4471.")), says("user", "Buy it")]),
+            "",
+        );
+        let earlier = std::slice::from_ref(&first);
+        assert_eq!(only_earlier(earlier, &next, "p-4417"), Some((1, "{\"item\": \"P-4417\"}".to_owned())));
+        assert_eq!(only_earlier(earlier, &next, "P-4471"), None);
+        let messages = next.chat().messages;
+        assert_eq!(similar_word(&messages, "P-4417").as_deref(), Some("P-4471"));
+        assert_eq!(similar_word(&messages, "P-9917"), None);
+    }
+
+    #[test]
+    fn says_nothing_about_a_conversation_that_only_went_on() {
+        let first = turn(json!([says("system", RULES), says("user", "Price?")]), "7 euros");
+        let more = json!([
+            says("system", RULES),
+            says("user", "Price?"),
+            says("assistant", "7 euros"),
+            says("user", "Ok")
+        ]);
+        assert_eq!(original(std::slice::from_ref(&first), &turn(more, "")), None);
+        let title =
+            turn(json!([says("system", "Write a title."), says("user", "Title for: Price?")]), "Prices");
+        let next = turn(json!([says("system", RULES), says("user", "Hello")]), "");
+        assert_eq!(original(&[title], &next), None);
+    }
+}

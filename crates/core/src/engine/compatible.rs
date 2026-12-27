@@ -1,7 +1,8 @@
 //! Any other server that offers the chat completions API. It can only be asked for answers.
 
 use super::{
-    Answer, Chat, Context, Engine, Generated, ModelReply, Refusal, RefusalReason, Remedy, Residency, Writing,
+    Answer, Chat, Context, Engine, Generated, ModelReply, OwnSetting, Refusal, RefusalReason, Remedy,
+    Residency, Writing,
 };
 use crate::http::Failure;
 use crate::report::{EngineInfo, Fix, FixKind};
@@ -55,6 +56,10 @@ impl Engine for Compatible {
 
     fn context(&self) -> Result<Context, &'static str> {
         Err("the server does not report its context")
+    }
+
+    fn own_settings(&self) -> Vec<OwnSetting> {
+        Vec::new()
     }
 
     fn parameters(&self) -> Option<u64> {

@@ -73,7 +73,20 @@ fn known_faults_and_healthy_models() {
     expect(&server, "healthy-written", deep, &[]);
 
     let report = expect(&server, "healthy", &["--deep", "--min-context", "32768"], &["context-too-small"]);
-    assert_eq!(report["findings"][0]["related"], json!(["context-truncated"]));
+    assert!(report["findings"][0]["detail"].as_str().unwrap().contains("lose their oldest messages"));
+    let long = |marker: &str| format!("{marker}{}", " time".repeat(2500));
+    let prompt = server.ask(&json!({
+        "model": "healthy",
+        "messages": [
+            {"role": "user", "content": long("oldest")},
+            {"role": "assistant", "content": "Understood."},
+            {"role": "user", "content": long("newest")},
+        ],
+        "stream": false,
+        "_debug_render_only": true,
+    }));
+    let prompt = prompt.to_string();
+    assert!(!prompt.contains("oldest") && prompt.contains("newest"), "the report says so");
     let report = expect(&server, "clock", deep, &["prompt-unstable"]);
     let findings = report["findings"].as_array().unwrap();
     let unstable = findings.iter().find(|finding| finding["id"] == "prompt-unstable").unwrap();

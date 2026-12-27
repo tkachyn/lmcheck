@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Ten checks for llama-server: tool support, tool history, generation prompt, context size, prompt stability and prompt reuse.
-- Ollama support, with three more checks: CPU offload, model reloads and conversations that are cut short.
+- Ollama support, with two more checks: CPU offload and model reloads.
 - Command line with text and JSON output, documented exit codes and a versioned JSON schema.
 - npm package with a `check()` function, TypeScript types and one package per platform for the program.
 - Plugin for OpenCode that warns when the selected local model is set up wrong.

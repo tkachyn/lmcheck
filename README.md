@@ -51,7 +51,6 @@ If the server needs a key, set `LMCHECK_API_KEY`. The key is sent only to that s
 | `no-generation-prompt` | quick | The prompt never tells the model that it is its turn |
 | `context-split` | quick | The context would be large enough if it were not divided between slots |
 | `context-too-small` | quick | The context is smaller than the app needs |
-| `context-truncated` | deep | The server leaves out the oldest messages of a long conversation without an error |
 | `cpu-offload` | quick | Part of the model runs on the CPU because it does not fit in graphics memory |
 | `model-reload` | deep | The server loads the model again for every request |
 | `prompt-unstable` | deep | The same conversation gives a different prompt a second later |

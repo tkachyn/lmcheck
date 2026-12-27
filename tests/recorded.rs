@@ -223,7 +223,7 @@ fn model_partly_on_the_cpu() {
 fn ollama_context_too_small() {
     let report = replay("ollama-context");
     assert_eq!(ids(&report), ["context-too-small", "cpu-offload"]);
-    assert_eq!(report.findings[0].related, ["context-truncated"]);
+    assert!(report.findings[0].detail.contains("lose their oldest messages"));
     assert_eq!(report.findings[0].fix.command.as_deref(), Some("OLLAMA_CONTEXT_LENGTH=32768"));
 }
 

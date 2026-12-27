@@ -72,8 +72,7 @@ fn bad_arguments_give_exit_code_3() {
     let not_tools = temporary_file("not-tools.json", b"[{}]");
     let url = "http://127.0.0.1:9";
     for arguments in [
-        &[][..],
-        &["--url", ""],
+        &["--url", ""][..],
         &["--url", "ftp://127.0.0.1"],
         &["--url", url, "--unknown"],
         &["--url", url, "--engine", "other"],
@@ -128,9 +127,26 @@ fn missing_address_shows_what_to_type() {
 }
 
 #[test]
+fn the_name_alone_shows_what_it_can_do() {
+    let outcome = lmcheck(&[]);
+    assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
+    assert_snapshot!(outcome.stderr, @r"
+    Finds out why a local AI model gives wrong answers.
+
+      lmcheck record 11434 -- opencode  start your app and write down its answers
+      lmcheck why                       find out why one of them was wrong
+      lmcheck 11434 --model qwen3:4b    check only the server, without an app
+
+    11434 is the usual port of Ollama. llama-server uses 9931, older versions 8080.
+
+    More: lmcheck --help
+    ");
+}
+
+#[test]
 fn mistakes_are_explained() {
     for (arguments, expected) in [
-        (&["check"][..], "'check' is not an address"),
+        (&["check"][..], "'check' is neither a command nor an address"),
         (&["qwen3:4b"], "a model is named with --model"),
         (&["8080", "--min-context", "32k"], "a whole number of tokens, such as 32768"),
         (&["8080", "--deeep"], "a similar argument exists: '--deep'"),

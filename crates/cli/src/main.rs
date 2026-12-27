@@ -1,9 +1,11 @@
 //! Command line of lmcheck.
 
+mod app;
 mod arguments;
 mod output;
 mod page;
 mod record;
+mod session;
 mod terminal;
 mod text;
 mod topics;
@@ -16,7 +18,7 @@ use clap::Parser;
 use clap::error::ContextKind;
 use lmcheck_core::{InvalidOption, Level, Report};
 
-use arguments::{Arguments, Command, Format};
+use arguments::{Arguments, Command, Format, OVERVIEW};
 use page::FAULT;
 use terminal::Terminal;
 use text::Asked;
@@ -30,6 +32,14 @@ const NOT_CHECKED: u8 = 2;
 const BAD_ARGUMENTS: u8 = 3;
 
 fn main() -> ExitCode {
+    if std::env::args_os().len() == 1 {
+        let text = format!(
+            "Finds out why a local AI model gives wrong answers.\n\n{OVERVIEW}\n\nMore: lmcheck --help\n"
+        );
+        print(anstream::stderr(), &text);
+        // An app that forgot the address must notice.
+        return ExitCode::from(BAD_ARGUMENTS);
+    }
     match Arguments::try_parse() {
         Ok(arguments) => start(&arguments).unwrap_or_else(|error| {
             // Nothing useful can be done when standard error is closed.
@@ -49,7 +59,7 @@ fn start(arguments: &Arguments) -> Result<ExitCode, InvalidOption> {
     let terminal = Terminal::of_stdout();
     match &arguments.command {
         Some(Command::Record(arguments)) => {
-            return record::run(arguments).map(|()| ExitCode::from(HEALTHY));
+            return record::run(arguments).map(ExitCode::from);
         }
         Some(Command::Why(arguments)) => {
             let (text, is_complete) = why::run(arguments, terminal)?;

@@ -3,25 +3,53 @@
 use std::io::{IsTerminal, Write, stderr};
 use std::path::{Path, PathBuf};
 
-use lmcheck_core::{Explanation, InvalidOption, Session, Trial, clean, explain};
+use lmcheck_core::{Explanation, InvalidOption, Question, Session, Trial, clean};
 
 use crate::arguments::{Format, WhyArguments};
 use crate::output;
 use crate::page::{FAULT, GOOD, PLAIN, Page, QUIET, STRONG};
-use crate::record::last_session;
+use crate::session::{Reply, ask, can_ask, last_session, last_wrong, list, say, why_command};
 use crate::terminal::Terminal;
 
 const INDENT: usize = 7;
 
 pub fn run(arguments: &WhyArguments, terminal: Terminal) -> Result<(String, bool), InvalidOption> {
-    let is_named = arguments.session.is_some();
-    let path = arguments.session.clone().map_or_else(last_session, Ok)?;
-    let session = read(&path, is_named)?;
+    let (answer, named) = arguments.place()?;
+    let path = named.map_or_else(last_session, |path| Ok(path.to_owned()))?;
+    let session = read(&path, named.is_some())?;
+    let question = arguments.question(answer);
+    let is_open = question.turn.is_none() && question.wrong.is_none() && question.expected.is_none();
+    let mut reply = Reply { answer, expected: question.expected };
+    if is_open
+        && arguments.format != Some(Format::Json)
+        && can_ask()
+        && session.turns.len() > 1
+        && last_wrong(&session.turns).is_none()
+    {
+        say(&(list(&session.turns, Terminal::of_stderr()) + "\n"));
+        match ask(&session.turns) {
+            Some(given) => reply = given,
+            None => return Ok((String::new(), true)),
+        }
+        say("\n");
+    }
+    explain(arguments, &path, reply, terminal)
+}
+
+/// Explains the answer that the person named. Returns the text, and whether the search was completed.
+pub fn explain(
+    arguments: &WhyArguments,
+    path: &Path,
+    reply: Reply,
+    terminal: Terminal,
+) -> Result<(String, bool), InvalidOption> {
+    let session = read(path, true)?;
     let options = arguments.options(session.server.as_deref())?;
-    if let Some(turn) = arguments.turn.filter(|turn| *turn > session.turns.len()) {
+    if let Some(turn) = reply.answer.filter(|turn| *turn > session.turns.len()) {
         let count = session.turns.len();
         return Err(InvalidOption::new(format!("there is no answer {turn}; the session has {count}")));
     }
+    let question = Question { expected: reply.expected, ..arguments.question(reply.answer) };
     let format = arguments.format.unwrap_or(if terminal.is_terminal { Format::Text } else { Format::Json });
     let shows_progress = stderr().is_terminal() && terminal.is_terminal;
     let progress = |step: &str| {
@@ -30,7 +58,7 @@ pub fn run(arguments: &WhyArguments, terminal: Terminal) -> Result<(String, bool
             let _ = stderr().flush();
         }
     };
-    let explanation = explain(&options, &session, &arguments.question(), &progress);
+    let explanation = lmcheck_core::explain(&options, &session, &question, &progress);
     if shows_progress {
         let _ = write!(stderr(), "\r\x1b[K");
     }
@@ -38,7 +66,8 @@ pub fn run(arguments: &WhyArguments, terminal: Terminal) -> Result<(String, bool
         Format::Json => output::pretty(&explanation),
         Format::Text => {
             let template = explanation.corrected_template.as_deref().map(write_template).transpose()?;
-            text(&explanation, template.as_deref(), terminal)
+            let is_last = last_session().is_ok_and(|last| last == path);
+            text(&explanation, template.as_deref(), (!is_last).then_some(path), terminal)
         }
     };
     Ok((text, explanation.error.is_none()))
@@ -48,7 +77,7 @@ fn read(path: &Path, is_named: bool) -> Result<Session, InvalidOption> {
     let text = std::fs::read_to_string(path).map_err(|error| {
         if !is_named && error.kind() == std::io::ErrorKind::NotFound {
             InvalidOption::new(
-                "nothing has been recorded yet\n\n  lmcheck record 9931    then use your app with the address it shows",
+                "nothing has been recorded yet\n\n  lmcheck record 11434 -- opencode    start your app and write down its answers",
             )
         } else {
             InvalidOption::new(format!("cannot read {}: {error}", path.display()))
@@ -76,10 +105,15 @@ fn write_template(template: &str) -> Result<PathBuf, InvalidOption> {
     Ok(path)
 }
 
-/// `template` is where the corrected template was written.
-pub fn text(explanation: &Explanation, template: Option<&Path>, terminal: Terminal) -> String {
+/// `template` is where the corrected template was written, and `file` the session if it is not the last one.
+fn text(
+    explanation: &Explanation,
+    template: Option<&Path>,
+    file: Option<&Path>,
+    terminal: Terminal,
+) -> String {
     let mut page = Page::new(terminal.width);
-    write_verdict(&mut page, explanation);
+    write_verdict(&mut page, explanation, file);
     page.gap();
     if let Some(cause) = &explanation.cause {
         page.labelled((STRONG, "Why"), INDENT, &[(PLAIN, &clean(&cause.summary, 600))]);
@@ -127,7 +161,7 @@ pub fn text(explanation: &Explanation, template: Option<&Path>, terminal: Termin
     page.finish()
 }
 
-fn write_verdict(page: &mut Page, explanation: &Explanation) {
+fn write_verdict(page: &mut Page, explanation: &Explanation, file: Option<&Path>) {
     let turns = explanation.turns;
     let answer = explanation.turn.map(|turn| format!("Answer {turn} of {turns}"));
     if let (Some(answer), Some(mistake)) = (&answer, &explanation.mistake) {
@@ -163,9 +197,9 @@ fn write_verdict(page: &mut Page, explanation: &Explanation) {
         "If you know which answer was wrong, say what should be in it, or what should not:",
     )]);
     page.gap();
-    let turn = explanation.turn.unwrap_or(turns);
-    page.line(&[(STRONG, &format!("  lmcheck why --turn {turn} --expected \"npm test\""))]);
-    page.line(&[(STRONG, &format!("  lmcheck why --turn {turn} --wrong \"npm publish\""))]);
+    let command = why_command(Some(explanation.turn.unwrap_or(turns)), file);
+    page.line(&[(STRONG, &format!("  {command} --expected \"npm test\""))]);
+    page.line(&[(STRONG, &format!("  {command} --wrong \"npm publish\""))]);
 }
 
 /// How often the answer was wrong, with the numbers below each other.

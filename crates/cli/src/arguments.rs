@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{Read, stdin};
 use std::path::{Path, PathBuf};
@@ -11,20 +12,41 @@ use serde_json::Value;
 use crate::page::{FAULT, STRONG};
 
 const API_KEY_VARIABLE: &str = "LMCHECK_API_KEY";
+const DEFAULT_RUNS: u32 = 5;
+const DEFAULT_MINUTES: u64 = 15;
 const MAX_TOOLS_FILE: u64 = 16 * 1024 * 1024;
 
-/// Shown by the help and by the error about a missing address.
+/// The three things to do, for the help and for someone who types only the name of the program.
+pub const OVERVIEW: &str =
+    "  \u{1b}[1mlmcheck record 11434 -- opencode\u{1b}[0m  start your app and write down its answers
+  \u{1b}[1mlmcheck why\u{1b}[0m                       find out why one of them was wrong
+  \u{1b}[1mlmcheck 11434 --model qwen3:4b\u{1b}[0m    check only the server, without an app
+
+11434 is the usual port of Ollama. llama-server uses 9931, older versions 8080.";
+
+/// Shown by the errors about an address.
 const EXAMPLES: &str = "  \u{1b}[1mlmcheck 9931\u{1b}[0m                    llama-server
   \u{1b}[1mlmcheck 11434 --model qwen3:4b\u{1b}[0m  Ollama";
 
-const HELP: &str = "{about}\n\n{usage-heading} {usage}\n\n{before-help}{all-args}{after-help}";
+const HELP: &str = "{about}\n\n{before-help}{all-args}{after-help}";
 
 const COMMAND_HELP: &str = "{about}\n\n{usage-heading} {usage}\n\n{all-args}{after-help}";
 
 const RECORD_HELP: &str = "\
 Your app talks to lmcheck, and lmcheck passes everything on to the server and
 back. It keeps the requests and answers in a file on this computer, but no keys.
-Stop it with Ctrl-C.";
+
+With an app after --, lmcheck starts it and replaces the address of the server
+for this run: in the settings of OpenCode, in the arguments of the app and in
+the variables it gets. Its files are not changed. The exit code is that of the
+app.
+
+Without an app, set the address that lmcheck shows in your app, and press
+Ctrl-C here when you are done.
+
+  \u{1b}[1mlmcheck record 11434 -- opencode\u{1b}[0m
+  \u{1b}[1mlmcheck record 11434 -- ollama run qwen3:4b\u{1b}[0m
+  \u{1b}[1mlmcheck record 9931\u{1b}[0m";
 
 const WHY_HELP: &str = "\
 It sends the same request to the server again to see how often the answer is
@@ -49,7 +71,7 @@ const AFTER_HELP: &str = "\u{1b}[1mEnvironment:\u{1b}[0m
 const STYLES: Styles =
     Styles::styled().header(STRONG).usage(STRONG).literal(STRONG).valid(STRONG).invalid(STRONG).error(FAULT);
 
-/// Says what is broken or slow in a local model setup, why, and how to fix it.
+/// Finds out why a local AI model gives wrong answers.
 #[derive(Debug, Parser)]
 #[command(
     name = "lmcheck",
@@ -59,7 +81,7 @@ const STYLES: Styles =
     max_term_width = 79,
     override_usage = "lmcheck <ADDRESS> [OPTIONS]",
     help_template = HELP,
-    before_help = EXAMPLES,
+    before_help = OVERVIEW,
     after_help = AFTER_HELP,
     disable_help_flag = true,
     disable_version_flag = true,
@@ -124,10 +146,12 @@ pub struct Arguments {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Write down what your app and its server say to each other
+    /// Write down what an app and its model server say to each other
+    #[command(override_usage = "lmcheck record <ADDRESS> [OPTIONS] [-- <APP>...]")]
     #[command(help_template = COMMAND_HELP, after_help = RECORD_HELP)]
     Record(RecordArguments),
     /// Find out why the model gave a wrong answer, and try to correct it
+    #[command(override_usage = "lmcheck why [ANSWER] [SESSION] [OPTIONS]")]
     #[command(help_template = COMMAND_HELP, after_help = WHY_HELP)]
     Why(WhyArguments),
 }
@@ -137,9 +161,13 @@ pub struct RecordArguments {
     /// Address of the server, or only the port on this computer
     address: String,
 
-    /// Port for your app
-    #[arg(long, value_name = "PORT", default_value_t = 9940)]
-    pub port: u16,
+    /// The app to start, with its arguments. Everything after -- belongs to it
+    #[arg(last = true, value_name = "APP")]
+    pub app: Vec<OsString>,
+
+    /// Port for your app [default: 9940, or any free one if lmcheck starts the app]
+    #[arg(long, value_name = "PORT")]
+    pub port: Option<u16>,
 
     /// Keep the session in this file, instead of replacing the last one
     #[arg(long, value_name = "FILE")]
@@ -152,12 +180,15 @@ pub struct RecordArguments {
 
 #[derive(Debug, Args)]
 pub struct WhyArguments {
-    /// A recorded session, or one chat request as JSON [default: the last session]
-    pub session: Option<PathBuf>,
+    /// Number of the answer, as lmcheck record shows it [default: the last one that is visibly wrong]
+    answer: Option<PathBuf>,
 
-    /// Explain this answer, counted from 1 [default: the last one that is visibly wrong]
-    #[arg(long, value_name = "N", value_parser = position)]
-    pub turn: Option<usize>,
+    /// A recorded session, or one chat request as JSON [default: the last session]
+    session: Option<PathBuf>,
+
+    /// The number of the answer as an option
+    #[arg(long, hide = true, value_name = "N", value_parser = position)]
+    turn: Option<usize>,
 
     /// Words that should not be in the answer
     #[arg(long, value_name = "WORDS", value_parser = NonEmptyStringValueParser::new())]
@@ -168,11 +199,11 @@ pub struct WhyArguments {
     expected: Option<String>,
 
     /// How often to try each change
-    #[arg(long, value_name = "N", default_value_t = 5, value_parser = clap::value_parser!(u32).range(4..=100))]
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_RUNS, value_parser = clap::value_parser!(u32).range(4..=100))]
     runs: u32,
 
     /// Stop after this many minutes
-    #[arg(long, value_name = "N", default_value_t = 15, value_parser = clap::value_parser!(u64).range(1..=1440))]
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_MINUTES, value_parser = clap::value_parser!(u64).range(1..=1440))]
     minutes: u64,
 
     /// Address of the server [default: the one that was recorded]
@@ -242,12 +273,49 @@ impl Arguments {
 }
 
 impl RecordArguments {
+    pub fn address(&self) -> String {
+        clean(&self.address, 200)
+    }
+
     pub fn options(&self) -> Result<Options, InvalidOption> {
         Options::new(as_address(&self.address)?)
     }
 }
 
 impl WhyArguments {
+    /// The search for the cause of one answer, with everything else as usual.
+    pub fn after_recording(session: &Path) -> Self {
+        Self {
+            answer: None,
+            session: Some(session.to_owned()),
+            turn: None,
+            wrong: None,
+            expected: None,
+            runs: DEFAULT_RUNS,
+            minutes: DEFAULT_MINUTES,
+            server: None,
+            format: Some(Format::Text),
+            help: None,
+        }
+    }
+
+    /// The number of the answer and the file of the session, in the order in which they were typed.
+    pub fn place(&self) -> Result<(Option<usize>, Option<&Path>), InvalidOption> {
+        let number = |word: &Path| word.to_str()?.parse().ok().filter(|number: &usize| *number > 0);
+        let (first, second) = (self.answer.as_deref(), self.session.as_deref());
+        let (answer, session) = match (first, second) {
+            (Some(first), second) if number(first).is_some() => (number(first), second),
+            (Some(first), None) => (None, Some(first)),
+            (Some(first), Some(second)) if number(second).is_some() => (number(second), Some(first)),
+            (Some(first), Some(_)) => {
+                let word = clean(&first.display().to_string(), 60);
+                return Err(InvalidOption::new(format!("'{word}' is not the number of an answer")));
+            }
+            (None, second) => (None, second),
+        };
+        Ok((self.turn.or(answer), session))
+    }
+
     pub fn options(&self, recorded: Option<&str>) -> Result<Options, InvalidOption> {
         let server = match &self.server {
             Some(address) => as_address(address)?,
@@ -263,13 +331,9 @@ impl WhyArguments {
         Ok(options)
     }
 
-    pub fn question(&self) -> Question {
-        Question {
-            turn: self.turn,
-            wrong: self.wrong.clone(),
-            expected: self.expected.clone(),
-            runs: self.runs,
-        }
+    /// What was asked about the answer with this number.
+    pub fn question(&self, turn: Option<usize>) -> Question {
+        Question { turn, wrong: self.wrong.clone(), expected: self.expected.clone(), runs: self.runs }
     }
 }
 
@@ -287,7 +351,10 @@ fn as_address(word: &str) -> Result<&str, InvalidOption> {
     if looks_like_address(word) {
         Ok(word)
     } else {
-        Err(InvalidOption::new(format!("'{}' is not an address\n\n{EXAMPLES}", clean(word, 60))))
+        Err(InvalidOption::new(format!(
+            "'{}' is neither a command nor an address\n\n{OVERVIEW}",
+            clean(word, 60)
+        )))
     }
 }
 

@@ -43,5 +43,9 @@ path = "../../tests/ollama.rs"
 name = "models"
 path = "../../tests/models.rs"
 
+[[test]]
+name = "unseen"
+path = "../../tests/unseen.rs"
+
 [lints]
 workspace = true

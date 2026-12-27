@@ -50,6 +50,13 @@ jobs:
           key: models-${{ hashFiles('tests/kit/models.txt') }}
       - if: steps.models.outputs.cache-hit != 'true'
         run: tests/kit/setup-models.sh
+      - id: unseen
+        uses: actions/cache@v4
+        with:
+          path: .kit/unseen
+          key: unseen-${{ hashFiles('tests/kit/unseen-templates.txt') }}
+      - if: steps.unseen.outputs.cache-hit != 'true'
+        run: tests/kit/setup-unseen.sh
       - run: cargo test --workspace --locked -- --ignored
 
   npm:

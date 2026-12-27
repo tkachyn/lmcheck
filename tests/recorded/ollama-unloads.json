@@ -87,7 +87,7 @@
           "tools",
           "completion"
         ],
-        "modified_at": "2026-12-27T12:37:34.037679928Z"
+        "modified_at": "2026-12-27T19:10:24.918985033Z"
       }
     }
   },
@@ -120,7 +120,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:34.609304098Z",
+        "created_at": "2026-12-27T19:10:25.636637538Z",
         "message": {
           "role": "assistant",
           "content": ""

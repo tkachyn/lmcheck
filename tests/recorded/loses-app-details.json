@@ -93,7 +93,7 @@
           "video": false,
           "audio": false
         },
-        "media_marker": "<__media_HmhpGgYdXF8y4WxKPaLT9LjOmsucK8ZI__>",
+        "media_marker": "<__media_Pck0U8RoUrBYS9Bg3ZNgRvLdQ6IcM86U__>",
         "endpoint_slots": true,
         "endpoint_props": false,
         "endpoint_metrics": false,
@@ -176,7 +176,7 @@
                 "text"
               ]
             },
-            "created": 1798374750,
+            "created": 1798398611,
             "owned_by": "llamacpp",
             "meta": {
               "vocab_type": 2,
@@ -313,68 +313,6 @@
       "server": "llama.cpp",
       "body": {
         "prompt": "<|im_start|>functions\nmeasure: For tests.\n- unit (string): Either metric or imperial.\ncreate_order: For tests.\n- customer (object): Who pays.\n- items (array): What is sent.\n- copy_of (): An earlier order.\n<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
-      }
-    }
-  },
-  {
-    "request": {
-      "method": "POST",
-      "path": "/apply-template",
-      "body": {
-        "messages": [
-          {
-            "role": "user",
-            "content": "What is the weather today?"
-          },
-          {
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [
-              {
-                "id": "call12345",
-                "type": "function",
-                "function": {
-                  "name": "zq7_tool",
-                  "arguments": "{\"key\":\"weather\"}"
-                }
-              }
-            ]
-          },
-          {
-            "role": "tool",
-            "tool_call_id": "call12345",
-            "name": "zq7_tool",
-            "content": "zq7_result"
-          }
-        ],
-        "tools": [
-          {
-            "type": "function",
-            "function": {
-              "name": "zq7_tool",
-              "description": "Looks up a value.",
-              "parameters": {
-                "type": "object",
-                "properties": {
-                  "key": {
-                    "type": "string",
-                    "description": "The key to look up."
-                  }
-                },
-                "required": [
-                  "key"
-                ]
-              }
-            }
-          }
-        ]
-      }
-    },
-    "reply": {
-      "status": 200,
-      "server": "llama.cpp",
-      "body": {
-        "prompt": "<|im_start|>functions\nzq7_tool: Looks up a value.\n- key (string): The key to look up.\n<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n<call>zq7_tool</call><|im_end|>\n<|im_start|>tool\nzq7_result<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -1905,6 +1843,68 @@
       "server": "llama.cpp",
       "body": {
         "prompt": "<|im_start|>functions\nedit_file: Changes the text of one file.\n- path (string): Location relative to the project folder.\n- edits (array): Replacements in the order they are applied.\n- mode (string): Whether anything is saved.\n- backup (object): What happens to the old text.\n<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n<call>edit_file</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\nThe function has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as well.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          },
+          {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "zq7_tool",
+                  "arguments": "{\"key\":\"weather\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "zq7_tool",
+            "content": "zq7_result"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "zq7_tool",
+              "description": "Looks up a value.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "The key to look up."
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nzq7_tool: Looks up a value.\n- key (string): The key to look up.\n<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n<call>zq7_tool</call><|im_end|>\n<|im_start|>tool\nzq7_result<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },

@@ -48,6 +48,22 @@ pub(super) struct Sample {
     pub account: Account,
 }
 
+impl Sample {
+    /// Whether nothing about the tools arrives, although the server accepts them.
+    pub fn loses_tools(&self) -> bool {
+        let mut tools = self.account.iter().filter(|(part, _)| part.tool.is_some()).peekable();
+        tools.peek().is_some() && tools.all(|(_, fate)| *fate == Fate::Lost)
+    }
+
+    /// Whether the model has to go on with its work, and not to answer the user.
+    pub fn ends_with_tool_result(&self) -> bool {
+        self.chat
+            .messages
+            .last()
+            .is_some_and(|message| message.get("role").is_some_and(|role| role == "tool"))
+    }
+}
+
 /// The sample requests.
 pub(super) struct Samples {
     pub accepted: Vec<Sample>,

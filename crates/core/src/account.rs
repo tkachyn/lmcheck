@@ -205,12 +205,9 @@ fn positions(parts: &[Part], wanted: impl Fn(&Part) -> bool) -> Vec<usize> {
 }
 
 /// The positions of the parts that are lost and for which `wanted` holds.
-pub(crate) fn lost(account: &Account, wanted: impl Fn(Role) -> bool) -> Vec<usize> {
+pub(crate) fn lost(account: &Account, wanted: impl Fn(&Part) -> bool) -> Vec<usize> {
     let parts = account.iter().enumerate();
-    parts
-        .filter(|(_, (part, fate))| *fate == Fate::Lost && wanted(part.role))
-        .map(|(index, _)| index)
-        .collect()
+    parts.filter(|(_, (part, fate))| *fate == Fate::Lost && wanted(part)).map(|(index, _)| index).collect()
 }
 
 /// The positions of everything about tools that the model does not get in full, unless it can read the same in another
@@ -809,7 +806,7 @@ mod tests {
     fn repeats_lost_fields_in_the_description_of_the_tool() {
         let render = |chat: &Chat| Ok::<Answer<String>, Failure>(Ok(json!(chat.messages).to_string()));
         let account = account(&chat(), &render).unwrap().unwrap();
-        let inner = lost(&account, |role| role != Role::ToolDescription);
+        let inner = lost(&account, |part| part.role != Role::ToolDescription);
         let changed = repeat_in_tool_descriptions(&chat(), &inner);
         let description: &Value = &changed.tools[0]["function"]["description"];
         assert_eq!(
@@ -825,7 +822,7 @@ mod tests {
             Ok::<Answer<String>, Failure>(Ok(chat.tools[0]["function"]["description"].to_string()))
         };
         let account = account(&chat(), &only_descriptions).unwrap().unwrap();
-        let fields = lost(&account, |role| matches!(role, Role::FieldName(_) | Role::AllowedValue));
+        let fields = lost(&account, |part| matches!(part.role, Role::FieldName(_) | Role::AllowedValue));
         assert_eq!(fields.len(), 6);
         let repeat = |chat: &Chat| repeat_in_tool_descriptions(chat, &fields);
         assert!(helps(&chat(), &account, &fields, repeat, &only_descriptions).unwrap());

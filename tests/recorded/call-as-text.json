@@ -93,7 +93,7 @@
           "video": false,
           "audio": false
         },
-        "media_marker": "<__media_to3FfBNCQArK15MUj68HHCmo7mqujpqP__>",
+        "media_marker": "<__media_jKDmZOKeoXboJkKdC0MBVio7shQH1V6d__>",
         "endpoint_slots": true,
         "endpoint_props": false,
         "endpoint_metrics": false,
@@ -176,7 +176,7 @@
                 "text"
               ]
             },
-            "created": 1798374641,
+            "created": 1798398634,
             "owned_by": "llamacpp",
             "meta": {
               "vocab_type": 2,
@@ -232,68 +232,6 @@
       "server": "llama.cpp",
       "body": {
         "prompt": "<|start_of_role|>system<|end_of_role|>You are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}, \"required\": [\"key\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>What is the weather today?<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
-      }
-    }
-  },
-  {
-    "request": {
-      "method": "POST",
-      "path": "/apply-template",
-      "body": {
-        "messages": [
-          {
-            "role": "user",
-            "content": "What is the weather today?"
-          },
-          {
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [
-              {
-                "id": "call12345",
-                "type": "function",
-                "function": {
-                  "name": "zq7_tool",
-                  "arguments": "{\"key\":\"weather\"}"
-                }
-              }
-            ]
-          },
-          {
-            "role": "tool",
-            "tool_call_id": "call12345",
-            "name": "zq7_tool",
-            "content": "zq7_result"
-          }
-        ],
-        "tools": [
-          {
-            "type": "function",
-            "function": {
-              "name": "zq7_tool",
-              "description": "Looks up a value.",
-              "parameters": {
-                "type": "object",
-                "properties": {
-                  "key": {
-                    "type": "string",
-                    "description": "The key to look up."
-                  }
-                },
-                "required": [
-                  "key"
-                ]
-              }
-            }
-          }
-        ]
-      }
-    },
-    "reply": {
-      "status": 200,
-      "server": "llama.cpp",
-      "body": {
-        "prompt": "<|start_of_role|>system<|end_of_role|>You are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}, \"required\": [\"key\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>What is the weather today?<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|><tool_call>\n{\"name\": \"zq7_tool\", \"arguments\": {\"key\": \"weather\"}}\n</tool_call><|end_of_text|>\n<|start_of_role|>user<|end_of_role|>\n<tool_response>\nzq7_result\n</tool_response><|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
       }
     }
   },
@@ -916,6 +854,68 @@
       "body": {
         "messages": [
           {
+            "role": "user",
+            "content": "What is the weather today?"
+          },
+          {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "zq7_tool",
+                  "arguments": "{\"key\":\"weather\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "zq7_tool",
+            "content": "zq7_result"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "zq7_tool",
+              "description": "Looks up a value.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "The key to look up."
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}, \"required\": [\"key\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>What is the weather today?<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|><tool_call>\n{\"name\": \"zq7_tool\", \"arguments\": {\"key\": \"weather\"}}\n</tool_call><|end_of_text|>\n<|start_of_role|>user<|end_of_role|>\n<tool_response>\nzq7_result\n</tool_response><|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
             "role": "system",
             "content": "You are a careful assistant for a small software project."
           },
@@ -1119,7 +1119,7 @@
             }
           }
         ],
-        "created": 1798374643,
+        "created": 1798398636,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1131,17 +1131,17 @@
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-X3lRlRFPRLrR4JBEfLxOb05deJmBOih8",
+        "id": "chatcmpl-OYctjoxEzt7acL7Y9U7KRKRQxrHO3voV",
         "timings": {
           "cache_n": 0,
           "prompt_n": 282,
-          "prompt_ms": 1043.281,
-          "prompt_per_token_ms": 3.699578014184397,
-          "prompt_per_second": 270.3010981700999,
+          "prompt_ms": 738.113,
+          "prompt_per_token_ms": 2.617421985815603,
+          "prompt_per_second": 382.05532215257006,
           "predicted_n": 2,
-          "predicted_ms": 20.835,
-          "predicted_per_token_ms": 20.835,
-          "predicted_per_second": 47.99616030717542
+          "predicted_ms": 20.161,
+          "predicted_per_token_ms": 20.161,
+          "predicted_per_second": 49.6007142502852
         }
       }
     }
@@ -1183,7 +1183,7 @@
             }
           }
         ],
-        "created": 1798374645,
+        "created": 1798398637,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1195,17 +1195,17 @@
             "cached_tokens": 282
           }
         },
-        "id": "chatcmpl-gYjxSq1xwHtEe03Tfh50QdbEzgTZXdlE",
+        "id": "chatcmpl-Otd4v4oG3hC06it4sTY57691QXBZyfmR",
         "timings": {
           "cache_n": 282,
           "prompt_n": 97,
-          "prompt_ms": 317.046,
-          "prompt_per_token_ms": 3.2685154639175256,
-          "prompt_per_second": 305.9492944241529,
+          "prompt_ms": 402.659,
+          "prompt_per_token_ms": 4.151123711340206,
+          "prompt_per_second": 240.89862638113144,
           "predicted_n": 2,
-          "predicted_ms": 19.27,
-          "predicted_per_token_ms": 19.27,
-          "predicted_per_second": 51.89413596263622
+          "predicted_ms": 19.272,
+          "predicted_per_token_ms": 19.272,
+          "predicted_per_second": 51.88875051888751
         }
       }
     }
@@ -1362,7 +1362,7 @@
             }
           }
         ],
-        "created": 1798374646,
+        "created": 1798398638,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1374,17 +1374,17 @@
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-jhWZ53HjLWxGjbI1jaUQLzjEGNmOHdXk",
+        "id": "chatcmpl-DjPYGdRHhcNXnSrXewjVUxt2OoUwotG5",
         "timings": {
           "cache_n": 0,
           "prompt_n": 197,
-          "prompt_ms": 708.163,
-          "prompt_per_token_ms": 3.594736040609137,
-          "prompt_per_second": 278.1845422593386,
+          "prompt_ms": 595.11,
+          "prompt_per_token_ms": 3.020862944162437,
+          "prompt_per_second": 331.03123792240086,
           "predicted_n": 20,
-          "predicted_ms": 346.751,
-          "predicted_per_token_ms": 18.250052631578946,
-          "predicted_per_second": 54.7943625252703
+          "predicted_ms": 340.78,
+          "predicted_per_token_ms": 17.93578947368421,
+          "predicted_per_second": 55.75444568343213
         }
       }
     }
@@ -1438,7 +1438,7 @@
             }
           }
         ],
-        "created": 1798374646,
+        "created": 1798398639,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1450,17 +1450,17 @@
             "cached_tokens": 57
           }
         },
-        "id": "chatcmpl-EiDZ2TL4znBJhPTB7d9m4ItF52QY9fDy",
+        "id": "chatcmpl-ajyRXhxVPYK8eZ4zreBKwOLS3fnRQeuX",
         "timings": {
           "cache_n": 57,
           "prompt_n": 135,
-          "prompt_ms": 359.961,
-          "prompt_per_token_ms": 2.666377777777778,
-          "prompt_per_second": 375.0406294015185,
+          "prompt_ms": 360.366,
+          "prompt_per_token_ms": 2.6693777777777776,
+          "prompt_per_second": 374.6191372105027,
           "predicted_n": 21,
-          "predicted_ms": 345.233,
-          "predicted_per_token_ms": 17.26165,
-          "predicted_per_second": 57.931889477541255
+          "predicted_ms": 362.399,
+          "predicted_per_token_ms": 18.11995,
+          "predicted_per_second": 55.18779025328436
         }
       }
     }
@@ -1692,7 +1692,7 @@
             }
           }
         ],
-        "created": 1798374647,
+        "created": 1798398639,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1704,17 +1704,17 @@
             "cached_tokens": 8
           }
         },
-        "id": "chatcmpl-fsIpQNy19KyH9hFcZBopK8dh9ej9cT5A",
+        "id": "chatcmpl-pm38DB1cBMaoFFm2qD0UjwcM9m1ExTHK",
         "timings": {
           "cache_n": 8,
           "prompt_n": 29,
-          "prompt_ms": 121.845,
-          "prompt_per_token_ms": 4.201551724137931,
-          "prompt_per_second": 238.00730436209935,
+          "prompt_ms": 91.055,
+          "prompt_per_token_ms": 3.1398275862068967,
+          "prompt_per_second": 318.4888254351765,
           "predicted_n": 3,
-          "predicted_ms": 35.786,
-          "predicted_per_token_ms": 17.893,
-          "predicted_per_second": 55.88777734309506
+          "predicted_ms": 38.288,
+          "predicted_per_token_ms": 19.144,
+          "predicted_per_second": 52.235687421646475
         }
       }
     }
@@ -1748,7 +1748,7 @@
             }
           }
         ],
-        "created": 1798374647,
+        "created": 1798398639,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1760,17 +1760,17 @@
             "cached_tokens": 25
           }
         },
-        "id": "chatcmpl-UdPtuI3NeRXNQQ1Ivk6zeS9M2yWGzeIZ",
+        "id": "chatcmpl-nFsVGXWUwiXMJMraVvIKf97vDBLWSSoi",
         "timings": {
           "cache_n": 25,
           "prompt_n": 7,
-          "prompt_ms": 44.148,
-          "prompt_per_token_ms": 6.306857142857143,
-          "prompt_per_second": 158.55757905227867,
+          "prompt_ms": 84.064,
+          "prompt_per_token_ms": 12.009142857142855,
+          "prompt_per_second": 83.26988960791779,
           "predicted_n": 10,
-          "predicted_ms": 165.192,
-          "predicted_per_token_ms": 18.354666666666667,
-          "predicted_per_second": 54.482057242481474
+          "predicted_ms": 156.536,
+          "predicted_per_token_ms": 17.39288888888889,
+          "predicted_per_second": 57.49476158838861
         }
       }
     }

@@ -97,7 +97,8 @@ the model is and always keeps it loaded.
 
 False alarms are treated as bugs. The quick checks were run on [every chat template in the llama.cpp
 repository](docs/sweep.md): 85 templates loaded, 12 of them had a finding, and each finding was confirmed by hand. All
-quick checks together took 6 ms in the median.
+quick checks together took 6 ms in the median. A test also compares the checks for lost parts with an independent count on
+150 other templates from Hugging Face, which were not used to write the checks. Both agree on every one of them.
 
 ## Use it in an app
 
@@ -189,6 +190,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 tests/kit/setup.sh                      # builds llama-server and tiny models in .kit/
 cargo test --test matrix -- --ignored   # live tests with llama-server
+tests/kit/setup-unseen.sh               # downloads templates that are used in no other test
+cargo test --test unseen -- --ignored   # compares the checks with an independent count
 tests/kit/setup-ollama.sh               # downloads Ollama to .kit/, on Linux x64 only
 cargo test --test ollama -- --ignored   # live tests with Ollama
 tests/kit/setup-models.sh               # downloads three small real models to .kit/, 1.4 GB

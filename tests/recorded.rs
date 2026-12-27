@@ -187,6 +187,19 @@ fn parts_of_requests_are_lost() {
     assert!(!messages.fix.tried);
 }
 
+/// A question alone shows the tools, so only a longer request reveals the loss.
+#[test]
+fn tools_lost_next_to_a_system_prompt() {
+    let report = replay("system-or-tools");
+    assert_eq!(ids(&report), ["tools-not-rendered", "system-prompt-not-rendered"]);
+    let [tools, system] = &report.findings[..] else { panic!("two findings") };
+    assert!(tools.title.ends_with("if there is a system prompt"), "{}", tools.title);
+    assert_eq!((count(tools, "requests_sent"), count(tools, "requests_without_tools")), (3, 3));
+    assert!(tools.fix.tried);
+    assert_eq!(tools.fix, system.fix);
+    assert_eq!(skip_reason(&report, "tool-details-not-rendered"), "tools not rendered");
+}
+
 #[test]
 fn names_the_lost_details_of_app_tools() {
     let report = replay("loses-app-details");

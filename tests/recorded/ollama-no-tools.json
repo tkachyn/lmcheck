@@ -86,7 +86,7 @@
         "capabilities": [
           "completion"
         ],
-        "modified_at": "2026-12-27T12:37:32.649679878Z",
+        "modified_at": "2026-12-27T19:10:21.410984825Z",
         "serving_context_length": 4096
       }
     }
@@ -117,7 +117,7 @@
               "parameter_size": "9.73M",
               "quantization_level": "unknown"
             },
-            "expires_at": "2026-12-27T12:42:33.191580773Z",
+            "expires_at": "2026-12-27T19:15:23.221901592Z",
             "size_vram": 0,
             "context_length": 4096,
             "runner": "llamacpp"
@@ -152,7 +152,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.235769542Z",
+        "created_at": "2026-12-27T19:10:23.27923957Z",
         "message": {
           "role": "",
           "content": ""
@@ -244,7 +244,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.24564121Z",
+        "created_at": "2026-12-27T19:10:23.282572811Z",
         "message": {
           "role": "",
           "content": ""
@@ -286,7 +286,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.252189024Z",
+        "created_at": "2026-12-27T19:10:23.284341981Z",
         "message": {
           "role": "",
           "content": ""
@@ -328,7 +328,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.254312003Z",
+        "created_at": "2026-12-27T19:10:23.28619228Z",
         "message": {
           "role": "",
           "content": ""
@@ -370,7 +370,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.25614353Z",
+        "created_at": "2026-12-27T19:10:23.288106598Z",
         "message": {
           "role": "",
           "content": ""
@@ -412,7 +412,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.257871357Z",
+        "created_at": "2026-12-27T19:10:23.28966Z",
         "message": {
           "role": "",
           "content": ""
@@ -462,7 +462,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.260043166Z",
+        "created_at": "2026-12-27T19:10:23.291297265Z",
         "message": {
           "role": "",
           "content": ""
@@ -512,7 +512,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.262036038Z",
+        "created_at": "2026-12-27T19:10:23.293232836Z",
         "message": {
           "role": "",
           "content": ""
@@ -562,7 +562,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.263739712Z",
+        "created_at": "2026-12-27T19:10:23.295416425Z",
         "message": {
           "role": "",
           "content": ""
@@ -612,7 +612,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.265045543Z",
+        "created_at": "2026-12-27T19:10:23.297156423Z",
         "message": {
           "role": "",
           "content": ""
@@ -662,7 +662,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.267708798Z",
+        "created_at": "2026-12-27T19:10:23.300071203Z",
         "message": {
           "role": "",
           "content": ""
@@ -700,7 +700,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.274847114Z",
+        "created_at": "2026-12-27T19:10:23.302521585Z",
         "message": {
           "role": "",
           "content": ""
@@ -746,7 +746,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.276650687Z",
+        "created_at": "2026-12-27T19:10:23.304862864Z",
         "message": {
           "role": "",
           "content": ""
@@ -792,7 +792,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.278206094Z",
+        "created_at": "2026-12-27T19:10:23.306895403Z",
         "message": {
           "role": "",
           "content": ""
@@ -838,7 +838,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.279704003Z",
+        "created_at": "2026-12-27T19:10:23.308695488Z",
         "message": {
           "role": "",
           "content": ""
@@ -884,7 +884,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.283936648Z",
+        "created_at": "2026-12-27T19:10:23.315244335Z",
         "message": {
           "role": "",
           "content": ""
@@ -930,7 +930,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.285657815Z",
+        "created_at": "2026-12-27T19:10:23.317978793Z",
         "message": {
           "role": "",
           "content": ""
@@ -976,7 +976,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.287060633Z",
+        "created_at": "2026-12-27T19:10:23.320825246Z",
         "message": {
           "role": "",
           "content": ""
@@ -1018,7 +1018,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.288379628Z",
+        "created_at": "2026-12-27T19:10:23.322388982Z",
         "message": {
           "role": "",
           "content": ""
@@ -1056,7 +1056,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.28955679Z",
+        "created_at": "2026-12-27T19:10:23.328664514Z",
         "message": {
           "role": "",
           "content": ""
@@ -1102,7 +1102,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.290985594Z",
+        "created_at": "2026-12-27T19:10:23.333352064Z",
         "message": {
           "role": "",
           "content": ""
@@ -1144,7 +1144,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:33.292487038Z",
+        "created_at": "2026-12-27T19:10:23.335510706Z",
         "message": {
           "role": "",
           "content": ""

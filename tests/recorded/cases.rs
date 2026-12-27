@@ -52,6 +52,7 @@ pub const CASES: &[Case] = &[
     Case { name: "refuses-history", template: Some("refuses-history"), ..QUICK },
     Case { name: "loses-details", template: Some("loses-details"), ..QUICK },
     Case { name: "loses-app-details", template: Some("loses-details"), tools: nested_tools, ..QUICK },
+    Case { name: "system-or-tools", template: Some("system-or-tools"), ..QUICK },
     Case { name: "one-system-message", template: Some("one-system-message"), ..QUICK },
     Case { name: "no-turn", template: Some("no-turn"), ..QUICK },
     Case { name: "context-too-small", min_context: Some(65536), ..QUICK },

@@ -93,7 +93,7 @@
           "video": false,
           "audio": false
         },
-        "media_marker": "<__media_3NsbxYJhlP9xvnRMoXXXvYQ1O1xCwORb__>",
+        "media_marker": "<__media_DdyKotN02ApWTmatgjmW9a6yfYtErSSA__>",
         "endpoint_slots": true,
         "endpoint_props": false,
         "endpoint_metrics": false,
@@ -176,7 +176,7 @@
                 "text"
               ]
             },
-            "created": 1798374637,
+            "created": 1798398619,
             "owned_by": "llamacpp",
             "meta": {
               "vocab_type": 2,
@@ -232,68 +232,6 @@
       "server": "llama.cpp",
       "body": {
         "prompt": "<|im_start|>system\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}, \"required\": [\"key\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
-      }
-    }
-  },
-  {
-    "request": {
-      "method": "POST",
-      "path": "/apply-template",
-      "body": {
-        "messages": [
-          {
-            "role": "user",
-            "content": "What is the weather today?"
-          },
-          {
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [
-              {
-                "id": "call12345",
-                "type": "function",
-                "function": {
-                  "name": "zq7_tool",
-                  "arguments": "{\"key\":\"weather\"}"
-                }
-              }
-            ]
-          },
-          {
-            "role": "tool",
-            "tool_call_id": "call12345",
-            "name": "zq7_tool",
-            "content": "zq7_result"
-          }
-        ],
-        "tools": [
-          {
-            "type": "function",
-            "function": {
-              "name": "zq7_tool",
-              "description": "Looks up a value.",
-              "parameters": {
-                "type": "object",
-                "properties": {
-                  "key": {
-                    "type": "string",
-                    "description": "The key to look up."
-                  }
-                },
-                "required": [
-                  "key"
-                ]
-              }
-            }
-          }
-        ]
-      }
-    },
-    "reply": {
-      "status": 200,
-      "server": "llama.cpp",
-      "body": {
-        "prompt": "<|im_start|>system\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}, \"required\": [\"key\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n<call>{\"name\": \"zq7_tool\", \"arguments\": {\"key\": \"weather\"}}</call><|im_end|>\n<|im_start|>tool\nzq7_result<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -916,6 +854,68 @@
       "body": {
         "messages": [
           {
+            "role": "user",
+            "content": "What is the weather today?"
+          },
+          {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "zq7_tool",
+                  "arguments": "{\"key\":\"weather\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "zq7_tool",
+            "content": "zq7_result"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "zq7_tool",
+              "description": "Looks up a value.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "The key to look up."
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}, \"required\": [\"key\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n<call>{\"name\": \"zq7_tool\", \"arguments\": {\"key\": \"weather\"}}</call><|im_end|>\n<|im_start|>tool\nzq7_result<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
             "role": "system",
             "content": "You are a careful assistant for a small software project."
           },
@@ -1119,7 +1119,7 @@
             }
           }
         ],
-        "created": 1798374638,
+        "created": 1798398621,
         "model": "/models/tiny.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1131,13 +1131,13 @@
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-wFQZgEYQ2He3YGiwkOgBP6bTptuhhDHA",
+        "id": "chatcmpl-fZE0LNHTVc6fwtvloF64qZbNUcVgu5gw",
         "timings": {
           "cache_n": 0,
           "prompt_n": 260,
-          "prompt_ms": 2.723,
-          "prompt_per_token_ms": 0.010473076923076922,
-          "prompt_per_second": 95482.9232464194,
+          "prompt_ms": 4.024,
+          "prompt_per_token_ms": 0.015476923076923076,
+          "prompt_per_second": 64612.32604373758,
           "predicted_n": 1,
           "predicted_ms": 0.001,
           "predicted_per_token_ms": 0.0,
@@ -1183,7 +1183,7 @@
             }
           }
         ],
-        "created": 1798374639,
+        "created": 1798398622,
         "model": "/models/tiny.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1195,13 +1195,13 @@
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-Cx5jWAtIcon0sVKtq5JnP1ibSRKtBguL",
+        "id": "chatcmpl-bclvUsPrY0iGWjyTdw3qC96Blsm051PT",
         "timings": {
           "cache_n": 0,
           "prompt_n": 357,
-          "prompt_ms": 7.01,
-          "prompt_per_token_ms": 0.019635854341736696,
-          "prompt_per_second": 50927.24679029958,
+          "prompt_ms": 4.032,
+          "prompt_per_token_ms": 0.011294117647058824,
+          "prompt_per_second": 88541.66666666667,
           "predicted_n": 1,
           "predicted_ms": 0.001,
           "predicted_per_token_ms": 0.0,
@@ -1255,7 +1255,7 @@
             }
           }
         ],
-        "created": 1798374640,
+        "created": 1798398623,
         "model": "/models/tiny.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1267,13 +1267,13 @@
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-KMCvCZRXtx1VrYX0N3gKKWVlfxVZRBVF",
+        "id": "chatcmpl-c6GrIK3my6UZZqkRhWLKqIieAtPjVIDr",
         "timings": {
           "cache_n": 0,
           "prompt_n": 454,
-          "prompt_ms": 4.627,
-          "prompt_per_token_ms": 0.010191629955947136,
-          "prompt_per_second": 98119.73200778042,
+          "prompt_ms": 9.309,
+          "prompt_per_token_ms": 0.020504405286343612,
+          "prompt_per_second": 48770.00751960469,
           "predicted_n": 1,
           "predicted_ms": 0.001,
           "predicted_per_token_ms": 0.0,
@@ -1434,7 +1434,7 @@
             }
           }
         ],
-        "created": 1798374640,
+        "created": 1798398623,
         "model": "/models/tiny.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1446,13 +1446,13 @@
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-nF1pi6Iahq3L9OrjSfJwH23KVYpCEjf3",
+        "id": "chatcmpl-FDYawuSUkbd0VvUCLBsQVJtdiQdpdfxc",
         "timings": {
           "cache_n": 0,
           "prompt_n": 100,
-          "prompt_ms": 5.702,
-          "prompt_per_token_ms": 0.05702,
-          "prompt_per_second": 17537.7060680463,
+          "prompt_ms": 3.303,
+          "prompt_per_token_ms": 0.03303,
+          "prompt_per_second": 30275.50711474417,
           "predicted_n": 1,
           "predicted_ms": 0.001,
           "predicted_per_token_ms": 0.0,
@@ -1688,7 +1688,7 @@
             }
           }
         ],
-        "created": 1798374640,
+        "created": 1798398623,
         "model": "/models/tiny.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1700,13 +1700,13 @@
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-69ecwtEzHDnjcmrHEVkpB0yJlkknvKoD",
+        "id": "chatcmpl-qng4te7IcW32UBDqxu2MQat33QUkJSuF",
         "timings": {
           "cache_n": 0,
           "prompt_n": 15,
-          "prompt_ms": 2.294,
-          "prompt_per_token_ms": 0.15293333333333334,
-          "prompt_per_second": 6538.7968613775065,
+          "prompt_ms": 2.34,
+          "prompt_per_token_ms": 0.156,
+          "prompt_per_second": 6410.25641025641,
           "predicted_n": 1,
           "predicted_ms": 0.001,
           "predicted_per_token_ms": 0.0,
@@ -1744,7 +1744,7 @@
             }
           }
         ],
-        "created": 1798374640,
+        "created": 1798398623,
         "model": "/models/tiny.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1756,13 +1756,13 @@
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-NV35jdv4cGQGV96DMT1aDjFn4NdjZUXf",
+        "id": "chatcmpl-htfvBJyBSzWBuHtSbfN3VOsl03LrCIVJ",
         "timings": {
           "cache_n": 0,
           "prompt_n": 10,
-          "prompt_ms": 1.62,
-          "prompt_per_token_ms": 0.162,
-          "prompt_per_second": 6172.83950617284,
+          "prompt_ms": 2.965,
+          "prompt_per_token_ms": 0.2965,
+          "prompt_per_second": 3372.6812816188876,
           "predicted_n": 1,
           "predicted_ms": 0.001,
           "predicted_per_token_ms": 0.0,

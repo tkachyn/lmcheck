@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use super::probes::{Probes, Sample};
 use super::{Check, CheckInfo, CheckKind, Fault, Outcome};
-use crate::account::{Role, helps, lost};
+use crate::account::{Part, Role, helps, lost};
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::report::{Fix, Level};
@@ -25,14 +25,12 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
     if affected.is_empty() {
         return Ok(samples.without_loss(|role| role == Role::System));
     }
-    let is_after_tool =
-        |sample: &&Sample| sample.chat.messages.last().is_some_and(|last| has_role(last, "tool"));
     let (title, detail) = if affected.len() == samples.accepted.len() {
         (
             "The model never sees your system prompt",
             "The server accepted a system message, but the prompt it builds does not contain it.",
         )
-    } else if affected.iter().all(is_after_tool) {
+    } else if affected.iter().all(|sample| sample.ends_with_tool_result()) {
         (
             "The model loses your system prompt after a tool call",
             "Right after a tool has answered, the prompt that the server builds no longer contains the system message. \
@@ -46,12 +44,7 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
              message.",
         )
     };
-    let render = |chat: &Chat| probes.engine.render(chat);
-    let mut helped = true;
-    for sample in &affected {
-        let parts = lost_parts(sample);
-        helped = helped && helps(&sample.chat, &sample.account, &parts, into_first_user_message, &render)?;
-    }
+    let moved = move_system_message(probes, &affected, |part| part.role == Role::System)?;
     Ok(Outcome::Found(Fault {
         level: Level::Proven,
         title,
@@ -60,19 +53,31 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
             ("requests_sent", samples.accepted.len().into()),
             ("requests_without_system_prompt", affected.len().into()),
         ],
-        fix: if helped {
-            Fix::tried_in_request(
-                "In the app, move the text of the system message to the start of the first user message.",
-                "If you cannot change the app, use another model.",
-            )
-        } else {
-            probes.engine.fix(&Remedy::CorrectTemplate)
-        },
+        fix: moved.unwrap_or_else(|| probes.engine.fix(&Remedy::CorrectTemplate)),
     }))
 }
 
 fn lost_parts(sample: &Sample) -> Vec<usize> {
-    lost(&sample.account, |role| role == Role::System)
+    lost(&sample.account, |part| part.role == Role::System)
+}
+
+/// The advice to send the system message as a part of the first user message, if that brings back the wanted parts in
+/// every one of these requests.
+pub(super) fn move_system_message(
+    probes: &Probes,
+    samples: &[&Sample],
+    wanted: impl Fn(&Part) -> bool,
+) -> Result<Option<Fix>, Failure> {
+    for Sample { chat, account } in samples {
+        let parts = lost(account, &wanted);
+        if !helps(chat, account, &parts, into_first_user_message, &|chat| probes.engine.render(chat))? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(Fix::tried_in_request(
+        "In the app, move the text of the system message to the start of the first user message.",
+        "If you cannot change the app, use another model.",
+    )))
 }
 
 fn has_role(message: &Value, role: &str) -> bool {

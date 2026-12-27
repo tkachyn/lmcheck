@@ -33,7 +33,10 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
         |role: Role| KINDS.iter().any(|(kind, _)| *kind == role) && (role != Role::ToolResult || has_results);
     let is_lost = |kind: Role| {
         is_wanted(kind)
-            && samples.accepted.iter().any(|sample| !lost(&sample.account, |role| role == kind).is_empty())
+            && samples
+                .accepted
+                .iter()
+                .any(|sample| !lost(&sample.account, |part| part.role == kind).is_empty())
     };
     let missing: Vec<_> = KINDS.iter().filter(|(role, _)| is_lost(*role)).map(|(_, name)| *name).collect();
     if missing.is_empty() {

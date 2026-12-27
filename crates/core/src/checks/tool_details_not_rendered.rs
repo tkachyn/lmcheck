@@ -41,16 +41,22 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
     }
     let is_own = !probes.options.tools.is_empty();
     let own;
+    // Samples that lose all tools are found by another check.
+    let samples = probes.samples()?.accepted.iter().filter(|sample| !sample.loses_tools());
     let sample = if is_own {
         let tools = probes.options.tools.clone();
         let chat = Chat { messages: vec![question()], tools, ..Chat::default() };
         own = probes.account(&chat)?.ok().map(|account| Sample { chat, account });
         own.as_ref()
     } else {
-        probes.samples()?.accepted.first()
+        samples.max_by_key(|sample| missing_details(&sample.chat, &sample.account).len())
     };
     let Some(Sample { chat, account }) = sample else {
-        return Ok(Outcome::Skipped("the server refused the tools"));
+        return Ok(Outcome::Skipped(if is_own {
+            "the server refused the tools"
+        } else {
+            "tools not rendered"
+        }));
     };
     let details = account.iter().filter(|(part, _)| part.tool.is_some());
     let missing = missing_details(chat, account);

@@ -29,7 +29,7 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
     let render = |chat: &Chat| probes.engine.render(chat);
     let (title, detail, helped) = match probes.account(&chat)? {
         Ok(account) => {
-            let lost = lost(&account, |role| role == Role::System);
+            let lost = lost(&account, |part| part.role == Role::System);
             let (title, detail) = match lost.len() {
                 0 => return Ok(Outcome::Passed),
                 1 => (

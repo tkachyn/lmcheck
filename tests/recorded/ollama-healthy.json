@@ -87,7 +87,7 @@
           "tools",
           "completion"
         ],
-        "modified_at": "2026-12-27T12:37:26.065679643Z",
+        "modified_at": "2026-12-27T19:10:10.606984183Z",
         "serving_context_length": 4096
       }
     }
@@ -118,7 +118,7 @@
               "parameter_size": "9.73M",
               "quantization_level": "unknown"
             },
-            "expires_at": "2026-12-27T12:42:26.634760152Z",
+            "expires_at": "2026-12-27T19:15:12.428377183Z",
             "size_vram": 0,
             "context_length": 4096,
             "runner": "llamacpp"
@@ -153,7 +153,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.695756583Z",
+        "created_at": "2026-12-27T19:10:12.522211341Z",
         "message": {
           "role": "",
           "content": ""
@@ -212,7 +212,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.699013741Z",
+        "created_at": "2026-12-27T19:10:12.527246477Z",
         "message": {
           "role": "",
           "content": ""
@@ -288,7 +288,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.701546686Z",
+        "created_at": "2026-12-27T19:10:12.530723966Z",
         "message": {
           "role": "",
           "content": ""
@@ -296,87 +296,6 @@
         "done": false,
         "_debug_info": {
           "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"read_file\", \"description\": \"For tests.\", \"parameters\": {\"type\": \"object\", \"required\": [\"path\"], \"properties\": {\"path\": {\"type\": \"string\"}}}}\n{\"name\": \"list_folder\", \"description\": \"For tests.\", \"parameters\": {\"type\": \"object\", \"required\": [\"path\"], \"properties\": {\"path\": {\"type\": \"string\"}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
-        }
-      }
-    }
-  },
-  {
-    "request": {
-      "method": "POST",
-      "path": "/api/chat",
-      "body": {
-        "model": "test",
-        "messages": [
-          {
-            "role": "user",
-            "content": "What is the weather today?"
-          },
-          {
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [
-              {
-                "id": "call12345",
-                "type": "function",
-                "function": {
-                  "name": "zq7_tool",
-                  "arguments": {
-                    "key": "weather"
-                  }
-                }
-              }
-            ]
-          },
-          {
-            "role": "tool",
-            "tool_call_id": "call12345",
-            "content": "zq7_result",
-            "tool_name": "zq7_tool"
-          }
-        ],
-        "tools": [
-          {
-            "type": "function",
-            "function": {
-              "name": "zq7_tool",
-              "description": "Looks up a value.",
-              "parameters": {
-                "type": "object",
-                "properties": {
-                  "key": {
-                    "type": "string",
-                    "description": "The key to look up."
-                  }
-                },
-                "required": [
-                  "key"
-                ]
-              }
-            }
-          }
-        ],
-        "stream": false,
-        "options": {
-          "num_ctx": 4096,
-          "num_predict": 1,
-          "temperature": 0
-        },
-        "_debug_render_only": true
-      }
-    },
-    "reply": {
-      "status": 200,
-      "server": null,
-      "body": {
-        "model": "test",
-        "created_at": "2026-12-27T12:37:26.707168127Z",
-        "message": {
-          "role": "",
-          "content": ""
-        },
-        "done": false,
-        "_debug_info": {
-          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"required\": [\"key\"], \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n<call>{\"name\": \"zq7_tool\", \"arguments\": {\"key\": \"weather\"}}</call><|im_end|>\n<|im_start|>tool\nzq7_result<|im_end|>\n<|im_start|>assistant\n"
         }
       }
     }
@@ -472,7 +391,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.712592594Z",
+        "created_at": "2026-12-27T19:10:12.537865416Z",
         "message": {
           "role": "",
           "content": ""
@@ -575,7 +494,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.719229567Z",
+        "created_at": "2026-12-27T19:10:12.54465912Z",
         "message": {
           "role": "",
           "content": ""
@@ -702,7 +621,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.725230025Z",
+        "created_at": "2026-12-27T19:10:12.553661541Z",
         "message": {
           "role": "",
           "content": ""
@@ -829,7 +748,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.731322991Z",
+        "created_at": "2026-12-27T19:10:12.562474385Z",
         "message": {
           "role": "",
           "content": ""
@@ -964,7 +883,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.737384083Z",
+        "created_at": "2026-12-27T19:10:12.569365926Z",
         "message": {
           "role": "",
           "content": ""
@@ -1099,7 +1018,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.744321138Z",
+        "created_at": "2026-12-27T19:10:12.578249586Z",
         "message": {
           "role": "",
           "content": ""
@@ -1107,6 +1026,87 @@
         "done": false,
         "_debug_info": {
           "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one zqvqaaaa.\", \"parameters\": {\"type\": \"object\", \"required\": [\"zqvpaaaa\", \"zqvnaaaa\"], \"properties\": {\"zqvpaaaa\": {\"type\": \"string\", \"description\": \"Location relative to the project zqvoaaaa.\"}, \"zqvnaaaa\": {\"type\": \"array\", \"items\": {\"properties\": {\"zqvjaaaa\": {\"description\": \"New text without line zqviaaaa.\", \"type\": \"string\"}, \"zqvlaaaa\": {\"description\": \"Exact text including zqvkaaaa.\", \"type\": \"string\"}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"], \"type\": \"object\"}, \"description\": \"Replacements in the order they are zqvmaaaa.\"}, \"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Whether anything is zqvgaaaa.\", \"enum\": [\"zqvfaaaa\", \"zqveaaaa\"]}, \"zqvdaaaa\": {\"type\": \"object\", \"description\": \"What happens to the old zqvcaaaa.\", \"properties\": {\"zqvbaaaa\": {\"type\": \"string\", \"description\": \"Left out to keep no zqvaaaaa.\"}}}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software zqvxaaaa.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is zqvwaaaa.<|im_end|>\n<|im_start|>assistant\nChanging the parser zqvvaaaa.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvuaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were zqvtaaaa.<|im_end|>\n<|im_start|>assistant\nThe function has its new zqvsaaaa.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as zqvraaaa.<|im_end|>\n<|im_start|>assistant\n"
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/api/chat",
+      "body": {
+        "model": "test",
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          },
+          {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "zq7_tool",
+                  "arguments": {
+                    "key": "weather"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "content": "zq7_result",
+            "tool_name": "zq7_tool"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "zq7_tool",
+              "description": "Looks up a value.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "The key to look up."
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        ],
+        "stream": false,
+        "options": {
+          "num_ctx": 4096,
+          "num_predict": 1,
+          "temperature": 0
+        },
+        "_debug_render_only": true
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": null,
+      "body": {
+        "model": "test",
+        "created_at": "2026-12-27T19:10:12.584152396Z",
+        "message": {
+          "role": "",
+          "content": ""
+        },
+        "done": false,
+        "_debug_info": {
+          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"required\": [\"key\"], \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n<call>{\"name\": \"zq7_tool\", \"arguments\": {\"key\": \"weather\"}}</call><|im_end|>\n<|im_start|>tool\nzq7_result<|im_end|>\n<|im_start|>assistant\n"
         }
       }
     }
@@ -1175,7 +1175,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.747341103Z",
+        "created_at": "2026-12-27T19:10:12.586652555Z",
         "message": {
           "role": "",
           "content": ""
@@ -1251,7 +1251,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.749795459Z",
+        "created_at": "2026-12-27T19:10:12.589872859Z",
         "message": {
           "role": "",
           "content": ""
@@ -1297,7 +1297,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.753179674Z",
+        "created_at": "2026-12-27T19:10:12.596015328Z",
         "message": {
           "role": "",
           "content": ""
@@ -1343,7 +1343,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.756363375Z",
+        "created_at": "2026-12-27T19:10:12.600469413Z",
         "message": {
           "role": "",
           "content": ""
@@ -1381,7 +1381,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.75801545Z",
+        "created_at": "2026-12-27T19:10:12.602657986Z",
         "message": {
           "role": "",
           "content": ""
@@ -1427,7 +1427,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.761239768Z",
+        "created_at": "2026-12-27T19:10:12.606720442Z",
         "message": {
           "role": "",
           "content": ""
@@ -1469,7 +1469,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.764691792Z",
+        "created_at": "2026-12-27T19:10:12.609948036Z",
         "message": {
           "role": "",
           "content": ""
@@ -1506,18 +1506,18 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:26.773500133Z",
+        "created_at": "2026-12-27T19:10:12.63505088Z",
         "message": {
           "role": "assistant",
           "content": ""
         },
         "done": true,
         "done_reason": "stop",
-        "total_duration": 7657276,
-        "load_duration": 601009,
+        "total_duration": 24475195,
+        "load_duration": 524094,
         "prompt_eval_count": 260,
         "prompt_eval_cached_count": 0,
-        "prompt_eval_duration": 4212000,
+        "prompt_eval_duration": 19653000,
         "eval_count": 1,
         "eval_duration": 1000
       }
@@ -1556,18 +1556,18 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:27.883748276Z",
+        "created_at": "2026-12-27T19:10:13.749653062Z",
         "message": {
           "role": "assistant",
           "content": ""
         },
         "done": true,
         "done_reason": "stop",
-        "total_duration": 8781648,
-        "load_duration": 1188236,
+        "total_duration": 11940511,
+        "load_duration": 945213,
         "prompt_eval_count": 357,
         "prompt_eval_cached_count": 260,
-        "prompt_eval_duration": 3286000,
+        "prompt_eval_duration": 6151000,
         "eval_count": 1,
         "eval_duration": 1000
       }
@@ -1599,7 +1599,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:27.887018938Z",
+        "created_at": "2026-12-27T19:10:13.75323458Z",
         "message": {
           "role": "",
           "content": ""
@@ -1637,7 +1637,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:28.991027314Z",
+        "created_at": "2026-12-27T19:10:14.85964255Z",
         "message": {
           "role": "",
           "content": ""
@@ -1694,18 +1694,18 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:29.003061281Z",
+        "created_at": "2026-12-27T19:10:15.024434602Z",
         "message": {
           "role": "assistant",
           "content": ""
         },
         "done": true,
         "done_reason": "stop",
-        "total_duration": 11074509,
-        "load_duration": 802316,
+        "total_duration": 163854601,
+        "load_duration": 821300,
         "prompt_eval_count": 99,
         "prompt_eval_cached_count": 1,
-        "prompt_eval_duration": 3093000,
+        "prompt_eval_duration": 155997000,
         "eval_count": 1,
         "eval_duration": 1000
       }
@@ -1745,7 +1745,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:29.015131751Z",
+        "created_at": "2026-12-27T19:10:15.050666092Z",
         "message": {
           "role": "",
           "content": ""
@@ -1782,18 +1782,18 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:29.022238335Z",
+        "created_at": "2026-12-27T19:10:15.222235861Z",
         "message": {
           "role": "assistant",
           "content": ""
         },
         "done": true,
         "done_reason": "stop",
-        "total_duration": 6298820,
-        "load_duration": 573389,
+        "total_duration": 157922683,
+        "load_duration": 4019134,
         "prompt_eval_count": 15,
         "prompt_eval_cached_count": 1,
-        "prompt_eval_duration": 3151000,
+        "prompt_eval_duration": 151820000,
         "eval_count": 1,
         "eval_duration": 1000
       }
@@ -1824,18 +1824,18 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:37:29.031863201Z",
+        "created_at": "2026-12-27T19:10:15.294546196Z",
         "message": {
           "role": "assistant",
           "content": ""
         },
         "done": true,
         "done_reason": "stop",
-        "total_duration": 5505540,
-        "load_duration": 785149,
+        "total_duration": 69966058,
+        "load_duration": 842370,
         "prompt_eval_count": 10,
         "prompt_eval_cached_count": 3,
-        "prompt_eval_duration": 2876000,
+        "prompt_eval_duration": 59725000,
         "eval_count": 1,
         "eval_duration": 1000
       }

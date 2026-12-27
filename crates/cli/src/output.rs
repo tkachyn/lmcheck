@@ -46,7 +46,15 @@ fn text(report: &Report) -> String {
         if let Some(model) = &report.model {
             let _ = write!(out, ", model {}", visible(model));
         }
-        out += "\n\n";
+        out.push('\n');
+        if let Some(context) = &report.context {
+            let _ = write!(out, "Each conversation gets {} tokens", context.per_conversation);
+            if let Some(supported) = context.supported_by_model {
+                let _ = write!(out, "; the model supports {supported}");
+            }
+            out += ".\n";
+        }
+        out.push('\n');
     }
     for finding in &report.findings {
         write_finding(&mut out, finding);
@@ -56,18 +64,25 @@ fn text(report: &Report) -> String {
         return out;
     }
     let checks = |count: usize| if count == 1 { "1 check".to_owned() } else { format!("{count} checks") };
+    let has_fault = report.findings.iter().any(|finding| finding.level != Level::Different);
     if report.findings.is_empty() && report.passed.is_empty() {
         out += "No check could run.\n";
-    } else if report.findings.is_empty() {
+    } else if !has_fault {
         let _ = writeln!(out, "No fault found. {} passed.", checks(report.passed.len()));
     } else {
         let _ = writeln!(out, "{} passed.", checks(report.passed.len()));
     }
     if !report.skipped.is_empty() {
-        let width = report.skipped.iter().map(|skipped| skipped.id.len()).max().unwrap_or(0);
         out += "Skipped:\n";
+        let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
         for skipped in &report.skipped {
-            let _ = writeln!(out, "  {:width$}  {}", skipped.id, visible(&skipped.reason));
+            match groups.iter_mut().find(|(reason, _)| *reason == skipped.reason) {
+                Some((_, ids)) => ids.push(&skipped.id),
+                None => groups.push((&skipped.reason, vec![&skipped.id])),
+            }
+        }
+        for (reason, ids) in groups {
+            write_paragraph(&mut out, &format!("{}: ", visible(reason)), &ids.join(", "));
         }
     }
     out
@@ -77,7 +92,7 @@ fn write_finding(out: &mut String, finding: &Finding) {
     let level = match finding.level {
         Level::Proven => "Fault",
         Level::Likely => "Likely fault",
-        Level::Different => "Difference",
+        Level::Different => "Note",
     };
     let _ = writeln!(out, "{level}: {} [{}]", visible(&finding.title), finding.id);
     write_paragraph(out, "", &finding.detail);

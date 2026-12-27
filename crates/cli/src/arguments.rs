@@ -36,7 +36,7 @@ pub struct Arguments {
     #[arg(long)]
     deep: bool,
 
-    /// Tokens of context that the app needs
+    /// Tokens that every conversation should get, to find out why a model forgets
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..))]
     min_context: Option<u64>,
 
@@ -44,7 +44,7 @@ pub struct Arguments {
     #[arg(long, value_name = "FILE")]
     tools: Option<PathBuf>,
 
-    /// Time limit for each request, in milliseconds
+    /// Time limit for each request that does not use the model, in milliseconds. A whole run takes at most 30 seconds
     #[arg(long, value_name = "N", default_value_t = 5000, value_parser = clap::value_parser!(u64).range(1..))]
     timeout_ms: u64,
 

@@ -107,6 +107,7 @@ fn text_output_with_faults() {
     assert_eq!(outcome.code, 1);
     assert_snapshot!(outcome.stdout, @r"
     llama-server b13729-a7309679f, model tiny.gguf
+    Each conversation gets 8192 tokens; the model supports 131072.
 
     Fault: The model never sees your tools [tools-not-rendered]
       The server accepted the tools, but the prompt it builds does not contain them.
@@ -125,13 +126,10 @@ fn text_output_with_faults() {
 
     3 checks passed.
     Skipped:
-      tool-results-not-rendered  tool history rejected
-      context-split              needs --min-context
-      context-too-small          needs --min-context
-      cpu-offload                llama-server does not report where the model is
-      model-reload               needs --deep
-      prompt-unstable            needs --deep
-      prompt-reread              needs --deep
+      tool history rejected: tool-results-not-rendered
+      needs --min-context: context-split, context-too-small
+      llama-server does not report where the model is: cpu-offload
+      needs --deep: model-reload, prompt-unstable, prompt-reread
     ");
 }
 
@@ -142,16 +140,41 @@ fn text_output_without_faults() {
     assert_eq!(outcome.code, 0);
     assert_snapshot!(outcome.stdout, @r"
     llama-server b13729-a7309679f, model tiny.gguf
+    Each conversation gets 8192 tokens; the model supports 131072.
 
     No fault found. 6 checks passed.
     Skipped:
-      context-split      needs --min-context
-      context-too-small  needs --min-context
-      cpu-offload        llama-server does not report where the model is
-      model-reload       needs --deep
-      prompt-unstable    needs --deep
-      prompt-reread      needs --deep
+      needs --min-context: context-split, context-too-small
+      llama-server does not report where the model is: cpu-offload
+      needs --deep: model-reload, prompt-unstable, prompt-reread
     ");
+}
+
+#[test]
+fn a_note_is_not_a_fault() {
+    let url = serve_recording("ollama-healthy");
+    let options = ["--engine", "ollama", "--model", "test", "--deep", "--format", "text"];
+    let outcome = lmcheck(&[&["--url", &url][..], &options].concat());
+    assert_eq!(outcome.code, 0, "{}", outcome.stdout);
+    assert!(outcome.stdout.contains("Note: "), "{}", outcome.stdout);
+    assert!(outcome.stdout.contains("No fault found."), "{}", outcome.stdout);
+}
+
+/// The table in the readme lists the same checks as the program.
+#[test]
+fn readme_lists_every_check() {
+    let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md")).unwrap();
+    let rows = readme.lines().filter(|line| line.contains("| quick |") || line.contains("| deep |"));
+    let rows: Vec<_> = rows.map(|row| row.replace('`', "")).collect();
+    let list: Value = serde_json::from_str(&lmcheck(&["--list-checks"]).stdout).unwrap();
+    let text = |check: &Value, key: &str| check[key].as_str().unwrap().to_owned();
+    let checks = list.as_array().unwrap().iter();
+    let expected: Vec<_> = checks
+        .map(|check| {
+            format!("| {} | {} | {} |", text(check, "id"), text(check, "kind"), text(check, "summary"))
+        })
+        .collect();
+    assert_eq!(rows, expected);
 }
 
 #[test]

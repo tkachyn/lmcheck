@@ -250,7 +250,7 @@ fn f12_rwkv() {
 fn f13_speech_model() {
     expect(
         &with_template("f13", "gradium-Phonon-tts", None),
-        &["tools-not-rendered", "tool-results-not-rendered"],
+        &["tools-not-rendered", "tool-results-not-rendered", "messages-not-rendered"],
     );
 }
 

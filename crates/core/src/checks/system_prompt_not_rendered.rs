@@ -3,7 +3,7 @@ use serde_json::Value;
 use super::probes::{Probes, Sample};
 use super::{Check, CheckInfo, CheckKind, Fault, Outcome};
 use crate::account::{Role, helps, lost};
-use crate::engine::Chat;
+use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::report::{Fix, Level};
 
@@ -19,49 +19,60 @@ pub(super) const CHECK: Check = Check {
 };
 
 fn run(probes: &Probes) -> Result<Outcome, Failure> {
-    let samples = match probes.samples()? {
-        Ok(samples) => samples,
-        Err(reason) => return Ok(Outcome::Skipped(reason)),
-    };
-    let affected: Vec<&Sample> = samples.iter().filter(|sample| loses_system_prompt(sample)).collect();
-    let Some(first) = affected.first() else { return Ok(Outcome::Passed) };
-    let always = affected.len() == samples.len();
-    let after_tool = first.chat.messages.last().is_some_and(|message| has_role(message, "tool"));
-    let (title, detail) = if always {
+    let samples = probes.samples()?;
+    let affected: Vec<&Sample> =
+        samples.accepted.iter().filter(|sample| !lost_parts(sample).is_empty()).collect();
+    if affected.is_empty() {
+        return Ok(samples.without_loss(|role| role == Role::System));
+    }
+    let is_after_tool =
+        |sample: &&Sample| sample.chat.messages.last().is_some_and(|last| has_role(last, "tool"));
+    let (title, detail) = if affected.len() == samples.accepted.len() {
         (
             "The model never sees your system prompt",
             "The server accepted a system message, but the prompt it builds does not contain it.",
         )
-    } else if after_tool {
+    } else if affected.iter().all(is_after_tool) {
         (
             "The model loses your system prompt after a tool call",
-            "Right after a tool has answered, the prompt that the server builds no longer contains the system message.",
+            "Right after a tool has answered, the prompt that the server builds no longer contains the system message. \
+             While the model works through a task with tools, it does not see the instructions of your app. They are \
+             back with your next message.",
         )
     } else {
         (
             "The model sometimes loses your system prompt",
-            "At one point of a normal conversation, the prompt that the server builds does not contain the system message.",
+            "At some points of a normal conversation, the prompt that the server builds does not contain the system \
+             message.",
         )
     };
-    let parts = lost(&first.account, |role| role == Role::System);
-    let tried = helps(&first.chat, &parts, into_first_user_message, &|chat| probes.engine.render(chat))?;
+    let render = |chat: &Chat| probes.engine.render(chat);
+    let mut helped = true;
+    for sample in &affected {
+        let parts = lost_parts(sample);
+        helped = helped && helps(&sample.chat, &sample.account, &parts, into_first_user_message, &render)?;
+    }
     Ok(Outcome::Found(Fault {
         level: Level::Proven,
         title,
         detail: detail.to_owned(),
         evidence: vec![
-            ("requests_sent", samples.len().into()),
+            ("requests_sent", samples.accepted.len().into()),
             ("requests_without_system_prompt", affected.len().into()),
         ],
-        fix: Fix::in_request(
-            "In the app, put the text of the system message at the start of the first user message.",
-            tried,
-        ),
+        fix: if helped {
+            Fix::tried_in_request(
+                "In the app, move the text of the system message to the start of the first user message.",
+                "If you cannot change the app, use another model.",
+            )
+        } else {
+            probes.engine.fix(&Remedy::CorrectTemplate)
+        },
     }))
 }
 
-fn loses_system_prompt(sample: &Sample) -> bool {
-    !lost(&sample.account, |role| role == Role::System).is_empty()
+fn lost_parts(sample: &Sample) -> Vec<usize> {
+    lost(&sample.account, |role| role == Role::System)
 }
 
 fn has_role(message: &Value, role: &str) -> bool {

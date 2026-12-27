@@ -5,7 +5,7 @@
 - Ten checks for llama-server: tool support, tool history, generation prompt, context size, prompt stability and prompt reuse.
 - Ollama support, with two more checks: CPU offload and model reloads.
 - Four checks that account for every part of a request: lost system prompts, messages and tool details, and several system
-  messages. They try their advice on the server before giving it.
+  messages. They give advice for the app only after it worked on the server.
 - Command line with text and JSON output, documented exit codes and a versioned JSON schema.
 - Two checks that let the model answer: tool calls that arrive as text, and marks of the chat template in answers.
 - Text output with the verdict first, one fix for faults that share it, what to add for the checks that were skipped, and a

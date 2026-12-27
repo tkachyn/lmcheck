@@ -87,7 +87,7 @@
           "tools",
           "completion"
         ],
-        "modified_at": "2026-12-27T12:06:01.761612255Z",
+        "modified_at": "2026-12-27T12:30:22.121664481Z",
         "serving_context_length": 4096
       }
     }
@@ -118,7 +118,7 @@
               "parameter_size": "9.73M",
               "quantization_level": "unknown"
             },
-            "expires_at": "2026-12-27T12:11:02.298383125Z",
+            "expires_at": "2026-12-27T12:35:22.659173072Z",
             "size_vram": 0,
             "context_length": 4096,
             "runner": "llamacpp"
@@ -153,7 +153,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.332954304Z",
+        "created_at": "2026-12-27T12:30:22.701893645Z",
         "message": {
           "role": "",
           "content": ""
@@ -212,7 +212,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.335501821Z",
+        "created_at": "2026-12-27T12:30:22.704708461Z",
         "message": {
           "role": "",
           "content": ""
@@ -288,7 +288,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.337907761Z",
+        "created_at": "2026-12-27T12:30:22.707203522Z",
         "message": {
           "role": "",
           "content": ""
@@ -369,7 +369,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.342821962Z",
+        "created_at": "2026-12-27T12:30:22.711774877Z",
         "message": {
           "role": "",
           "content": ""
@@ -438,6 +438,16 @@
                       "preview",
                       "write"
                     ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "folder": {
+                        "type": "string",
+                        "description": "Left out to keep no copy."
+                      }
+                    }
                   }
                 },
                 "required": [
@@ -462,14 +472,14 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.347514903Z",
+        "created_at": "2026-12-27T12:30:22.717139024Z",
         "message": {
           "role": "",
           "content": ""
         },
         "done": false,
         "_debug_info": {
-          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"required\": [\"path\", \"edits\"], \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"items\": {\"properties\": {\"replace\": {\"description\": \"New text without line numbers.\", \"type\": \"string\"}, \"search\": {\"description\": \"Exact text including indentation.\", \"type\": \"string\"}}, \"required\": [\"search\", \"replace\"], \"type\": \"object\"}, \"description\": \"Replacements in the order they are applied.\"}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
+          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"required\": [\"path\", \"edits\"], \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"items\": {\"properties\": {\"replace\": {\"description\": \"New text without line numbers.\", \"type\": \"string\"}, \"search\": {\"description\": \"Exact text including indentation.\", \"type\": \"string\"}}, \"required\": [\"search\", \"replace\"], \"type\": \"object\"}, \"description\": \"Replacements in the order they are applied.\"}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}, \"backup\": {\"type\": \"object\", \"description\": \"What happens to the old text.\", \"properties\": {\"folder\": {\"type\": \"string\", \"description\": \"Left out to keep no copy.\"}}}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
         }
       }
     }
@@ -483,11 +493,11 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvoaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvsaaaa."
           },
           {
             "role": "user",
-            "content": "Please rename the zqvnaaaa in the parser and tell me when it is ready."
+            "content": "Please rename the function in the parser and tell me when it is zqvraaaa."
           }
         ],
         "tools": [
@@ -495,47 +505,57 @@
             "type": "function",
             "function": {
               "name": "edit_file",
-              "description": "zqvmaaaa the text of one file.",
+              "description": "Changes the text of one zqvqaaaa.",
               "parameters": {
                 "type": "object",
                 "properties": {
-                  "zqvlaaaa": {
+                  "zqvpaaaa": {
                     "type": "string",
-                    "description": "Location zqvkaaaa to the project folder."
+                    "description": "Location relative to the project zqvoaaaa."
                   },
-                  "zqvjaaaa": {
+                  "zqvnaaaa": {
                     "type": "array",
-                    "description": "zqviaaaa in the order they are applied.",
+                    "description": "Replacements in the order they are zqvmaaaa.",
                     "items": {
                       "type": "object",
                       "properties": {
-                        "zqvhaaaa": {
+                        "zqvlaaaa": {
                           "type": "string",
-                          "description": "Exact text including zqvgaaaa."
+                          "description": "Exact text including zqvkaaaa."
                         },
-                        "zqvfaaaa": {
+                        "zqvjaaaa": {
                           "type": "string",
-                          "description": "New text without line zqveaaaa."
+                          "description": "New text without line zqviaaaa."
                         }
                       },
                       "required": [
-                        "zqvhaaaa",
-                        "zqvfaaaa"
+                        "zqvlaaaa",
+                        "zqvjaaaa"
                       ]
                     }
                   },
-                  "zqvdaaaa": {
+                  "zqvhaaaa": {
                     "type": "string",
-                    "description": "Whether zqvcaaaa is saved.",
+                    "description": "Whether anything is zqvgaaaa.",
                     "enum": [
-                      "zqvbaaaa",
-                      "zqvaaaaa"
+                      "zqvfaaaa",
+                      "zqveaaaa"
                     ]
+                  },
+                  "zqvdaaaa": {
+                    "type": "object",
+                    "description": "What happens to the old zqvcaaaa.",
+                    "properties": {
+                      "zqvbaaaa": {
+                        "type": "string",
+                        "description": "Left out to keep no zqvaaaaa."
+                      }
+                    }
                   }
                 },
                 "required": [
-                  "zqvlaaaa",
-                  "zqvjaaaa"
+                  "zqvpaaaa",
+                  "zqvnaaaa"
                 ]
               }
             }
@@ -555,14 +575,14 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.352203813Z",
+        "created_at": "2026-12-27T12:30:22.722184001Z",
         "message": {
           "role": "",
           "content": ""
         },
         "done": false,
         "_debug_info": {
-          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"], \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"items\": {\"properties\": {\"zqvfaaaa\": {\"description\": \"New text without line zqveaaaa.\", \"type\": \"string\"}, \"zqvhaaaa\": {\"description\": \"Exact text including zqvgaaaa.\", \"type\": \"string\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"], \"type\": \"object\"}, \"description\": \"zqviaaaa in the order they are applied.\"}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful zqvoaaaa for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the zqvnaaaa in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
+          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one zqvqaaaa.\", \"parameters\": {\"type\": \"object\", \"required\": [\"zqvpaaaa\", \"zqvnaaaa\"], \"properties\": {\"zqvpaaaa\": {\"type\": \"string\", \"description\": \"Location relative to the project zqvoaaaa.\"}, \"zqvnaaaa\": {\"type\": \"array\", \"items\": {\"properties\": {\"zqvjaaaa\": {\"description\": \"New text without line zqviaaaa.\", \"type\": \"string\"}, \"zqvlaaaa\": {\"description\": \"Exact text including zqvkaaaa.\", \"type\": \"string\"}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"], \"type\": \"object\"}, \"description\": \"Replacements in the order they are zqvmaaaa.\"}, \"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Whether anything is zqvgaaaa.\", \"enum\": [\"zqvfaaaa\", \"zqveaaaa\"]}, \"zqvdaaaa\": {\"type\": \"object\", \"description\": \"What happens to the old zqvcaaaa.\", \"properties\": {\"zqvbaaaa\": {\"type\": \"string\", \"description\": \"Left out to keep no zqvaaaaa.\"}}}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software zqvsaaaa.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is zqvraaaa.<|im_end|>\n<|im_start|>assistant\n"
         }
       }
     }
@@ -648,6 +668,16 @@
                       "preview",
                       "write"
                     ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "folder": {
+                        "type": "string",
+                        "description": "Left out to keep no copy."
+                      }
+                    }
                   }
                 },
                 "required": [
@@ -672,14 +702,14 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.357149769Z",
+        "created_at": "2026-12-27T12:30:22.727622549Z",
         "message": {
           "role": "",
           "content": ""
         },
         "done": false,
         "_debug_info": {
-          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"required\": [\"path\", \"edits\"], \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"items\": {\"properties\": {\"replace\": {\"description\": \"New text without line numbers.\", \"type\": \"string\"}, \"search\": {\"description\": \"Exact text including indentation.\", \"type\": \"string\"}}, \"required\": [\"search\", \"replace\"], \"type\": \"object\"}, \"description\": \"Replacements in the order they are applied.\"}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\n"
+          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"required\": [\"path\", \"edits\"], \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"items\": {\"properties\": {\"replace\": {\"description\": \"New text without line numbers.\", \"type\": \"string\"}, \"search\": {\"description\": \"Exact text including indentation.\", \"type\": \"string\"}}, \"required\": [\"search\", \"replace\"], \"type\": \"object\"}, \"description\": \"Replacements in the order they are applied.\"}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}, \"backup\": {\"type\": \"object\", \"description\": \"What happens to the old text.\", \"properties\": {\"folder\": {\"type\": \"string\", \"description\": \"Left out to keep no copy.\"}}}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\n"
         }
       }
     }
@@ -693,15 +723,15 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvraaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvvaaaa."
           },
           {
             "role": "user",
-            "content": "Please rename the zqvqaaaa in the parser and tell me when it is ready."
+            "content": "Please rename the function in the parser and tell me when it is zqvuaaaa."
           },
           {
             "role": "assistant",
-            "content": "zqvpaaaa the parser now.",
+            "content": "Changing the parser zqvtaaaa.",
             "tool_calls": [
               {
                 "id": "call12345",
@@ -709,7 +739,7 @@
                 "function": {
                   "name": "edit_file",
                   "arguments": {
-                    "path": "zqvoaaaa",
+                    "path": "zqvsaaaa",
                     "edits": [],
                     "mode": "write"
                   }
@@ -720,7 +750,7 @@
           {
             "role": "tool",
             "tool_call_id": "call12345",
-            "content": "Two places were zqvnaaaa.",
+            "content": "Two places were zqvraaaa.",
             "tool_name": "edit_file"
           }
         ],
@@ -729,47 +759,57 @@
             "type": "function",
             "function": {
               "name": "edit_file",
-              "description": "zqvmaaaa the text of one file.",
+              "description": "Changes the text of one zqvqaaaa.",
               "parameters": {
                 "type": "object",
                 "properties": {
-                  "zqvlaaaa": {
+                  "zqvpaaaa": {
                     "type": "string",
-                    "description": "Location zqvkaaaa to the project folder."
+                    "description": "Location relative to the project zqvoaaaa."
                   },
-                  "zqvjaaaa": {
+                  "zqvnaaaa": {
                     "type": "array",
-                    "description": "zqviaaaa in the order they are applied.",
+                    "description": "Replacements in the order they are zqvmaaaa.",
                     "items": {
                       "type": "object",
                       "properties": {
-                        "zqvhaaaa": {
+                        "zqvlaaaa": {
                           "type": "string",
-                          "description": "Exact text including zqvgaaaa."
+                          "description": "Exact text including zqvkaaaa."
                         },
-                        "zqvfaaaa": {
+                        "zqvjaaaa": {
                           "type": "string",
-                          "description": "New text without line zqveaaaa."
+                          "description": "New text without line zqviaaaa."
                         }
                       },
                       "required": [
-                        "zqvhaaaa",
-                        "zqvfaaaa"
+                        "zqvlaaaa",
+                        "zqvjaaaa"
                       ]
                     }
                   },
-                  "zqvdaaaa": {
+                  "zqvhaaaa": {
                     "type": "string",
-                    "description": "Whether zqvcaaaa is saved.",
+                    "description": "Whether anything is zqvgaaaa.",
                     "enum": [
-                      "zqvbaaaa",
-                      "zqvaaaaa"
+                      "zqvfaaaa",
+                      "zqveaaaa"
                     ]
+                  },
+                  "zqvdaaaa": {
+                    "type": "object",
+                    "description": "What happens to the old zqvcaaaa.",
+                    "properties": {
+                      "zqvbaaaa": {
+                        "type": "string",
+                        "description": "Left out to keep no zqvaaaaa."
+                      }
+                    }
                   }
                 },
                 "required": [
-                  "zqvlaaaa",
-                  "zqvjaaaa"
+                  "zqvpaaaa",
+                  "zqvnaaaa"
                 ]
               }
             }
@@ -789,14 +829,14 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.362479555Z",
+        "created_at": "2026-12-27T12:30:22.73385401Z",
         "message": {
           "role": "",
           "content": ""
         },
         "done": false,
         "_debug_info": {
-          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"], \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"items\": {\"properties\": {\"zqvfaaaa\": {\"description\": \"New text without line zqveaaaa.\", \"type\": \"string\"}, \"zqvhaaaa\": {\"description\": \"Exact text including zqvgaaaa.\", \"type\": \"string\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"], \"type\": \"object\"}, \"description\": \"zqviaaaa in the order they are applied.\"}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful zqvraaaa for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the zqvqaaaa in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nzqvpaaaa the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvoaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were zqvnaaaa.<|im_end|>\n<|im_start|>assistant\n"
+          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one zqvqaaaa.\", \"parameters\": {\"type\": \"object\", \"required\": [\"zqvpaaaa\", \"zqvnaaaa\"], \"properties\": {\"zqvpaaaa\": {\"type\": \"string\", \"description\": \"Location relative to the project zqvoaaaa.\"}, \"zqvnaaaa\": {\"type\": \"array\", \"items\": {\"properties\": {\"zqvjaaaa\": {\"description\": \"New text without line zqviaaaa.\", \"type\": \"string\"}, \"zqvlaaaa\": {\"description\": \"Exact text including zqvkaaaa.\", \"type\": \"string\"}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"], \"type\": \"object\"}, \"description\": \"Replacements in the order they are zqvmaaaa.\"}, \"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Whether anything is zqvgaaaa.\", \"enum\": [\"zqvfaaaa\", \"zqveaaaa\"]}, \"zqvdaaaa\": {\"type\": \"object\", \"description\": \"What happens to the old zqvcaaaa.\", \"properties\": {\"zqvbaaaa\": {\"type\": \"string\", \"description\": \"Left out to keep no zqvaaaaa.\"}}}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software zqvvaaaa.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is zqvuaaaa.<|im_end|>\n<|im_start|>assistant\nChanging the parser zqvtaaaa.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvsaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were zqvraaaa.<|im_end|>\n<|im_start|>assistant\n"
         }
       }
     }
@@ -890,6 +930,16 @@
                       "preview",
                       "write"
                     ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "folder": {
+                        "type": "string",
+                        "description": "Left out to keep no copy."
+                      }
+                    }
                   }
                 },
                 "required": [
@@ -914,14 +964,14 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.367928304Z",
+        "created_at": "2026-12-27T12:30:22.739665445Z",
         "message": {
           "role": "",
           "content": ""
         },
         "done": false,
         "_debug_info": {
-          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"required\": [\"path\", \"edits\"], \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"items\": {\"properties\": {\"replace\": {\"description\": \"New text without line numbers.\", \"type\": \"string\"}, \"search\": {\"description\": \"Exact text including indentation.\", \"type\": \"string\"}}, \"required\": [\"search\", \"replace\"], \"type\": \"object\"}, \"description\": \"Replacements in the order they are applied.\"}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\nThe function has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as well.<|im_end|>\n<|im_start|>assistant\n"
+          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"required\": [\"path\", \"edits\"], \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"items\": {\"properties\": {\"replace\": {\"description\": \"New text without line numbers.\", \"type\": \"string\"}, \"search\": {\"description\": \"Exact text including indentation.\", \"type\": \"string\"}}, \"required\": [\"search\", \"replace\"], \"type\": \"object\"}, \"description\": \"Replacements in the order they are applied.\"}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}, \"backup\": {\"type\": \"object\", \"description\": \"What happens to the old text.\", \"properties\": {\"folder\": {\"type\": \"string\", \"description\": \"Left out to keep no copy.\"}}}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\nThe function has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as well.<|im_end|>\n<|im_start|>assistant\n"
         }
       }
     }
@@ -935,15 +985,15 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvtaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvxaaaa."
           },
           {
             "role": "user",
-            "content": "Please rename the zqvsaaaa in the parser and tell me when it is ready."
+            "content": "Please rename the function in the parser and tell me when it is zqvwaaaa."
           },
           {
             "role": "assistant",
-            "content": "zqvraaaa the parser now.",
+            "content": "Changing the parser zqvvaaaa.",
             "tool_calls": [
               {
                 "id": "call12345",
@@ -951,7 +1001,7 @@
                 "function": {
                   "name": "edit_file",
                   "arguments": {
-                    "path": "zqvqaaaa",
+                    "path": "zqvuaaaa",
                     "edits": [],
                     "mode": "write"
                   }
@@ -962,16 +1012,16 @@
           {
             "role": "tool",
             "tool_call_id": "call12345",
-            "content": "Two places were zqvpaaaa.",
+            "content": "Two places were zqvtaaaa.",
             "tool_name": "edit_file"
           },
           {
             "role": "assistant",
-            "content": "The zqvoaaaa has its new name."
+            "content": "The function has its new zqvsaaaa."
           },
           {
             "role": "user",
-            "content": "Thank you, now update the zqvnaaaa as well."
+            "content": "Thank you, now update the documentation as zqvraaaa."
           }
         ],
         "tools": [
@@ -979,47 +1029,57 @@
             "type": "function",
             "function": {
               "name": "edit_file",
-              "description": "zqvmaaaa the text of one file.",
+              "description": "Changes the text of one zqvqaaaa.",
               "parameters": {
                 "type": "object",
                 "properties": {
-                  "zqvlaaaa": {
+                  "zqvpaaaa": {
                     "type": "string",
-                    "description": "Location zqvkaaaa to the project folder."
+                    "description": "Location relative to the project zqvoaaaa."
                   },
-                  "zqvjaaaa": {
+                  "zqvnaaaa": {
                     "type": "array",
-                    "description": "zqviaaaa in the order they are applied.",
+                    "description": "Replacements in the order they are zqvmaaaa.",
                     "items": {
                       "type": "object",
                       "properties": {
-                        "zqvhaaaa": {
+                        "zqvlaaaa": {
                           "type": "string",
-                          "description": "Exact text including zqvgaaaa."
+                          "description": "Exact text including zqvkaaaa."
                         },
-                        "zqvfaaaa": {
+                        "zqvjaaaa": {
                           "type": "string",
-                          "description": "New text without line zqveaaaa."
+                          "description": "New text without line zqviaaaa."
                         }
                       },
                       "required": [
-                        "zqvhaaaa",
-                        "zqvfaaaa"
+                        "zqvlaaaa",
+                        "zqvjaaaa"
                       ]
                     }
                   },
-                  "zqvdaaaa": {
+                  "zqvhaaaa": {
                     "type": "string",
-                    "description": "Whether zqvcaaaa is saved.",
+                    "description": "Whether anything is zqvgaaaa.",
                     "enum": [
-                      "zqvbaaaa",
-                      "zqvaaaaa"
+                      "zqvfaaaa",
+                      "zqveaaaa"
                     ]
+                  },
+                  "zqvdaaaa": {
+                    "type": "object",
+                    "description": "What happens to the old zqvcaaaa.",
+                    "properties": {
+                      "zqvbaaaa": {
+                        "type": "string",
+                        "description": "Left out to keep no zqvaaaaa."
+                      }
+                    }
                   }
                 },
                 "required": [
-                  "zqvlaaaa",
-                  "zqvjaaaa"
+                  "zqvpaaaa",
+                  "zqvnaaaa"
                 ]
               }
             }
@@ -1039,14 +1099,14 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.373530623Z",
+        "created_at": "2026-12-27T12:30:22.747040588Z",
         "message": {
           "role": "",
           "content": ""
         },
         "done": false,
         "_debug_info": {
-          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"], \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"items\": {\"properties\": {\"zqvfaaaa\": {\"description\": \"New text without line zqveaaaa.\", \"type\": \"string\"}, \"zqvhaaaa\": {\"description\": \"Exact text including zqvgaaaa.\", \"type\": \"string\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"], \"type\": \"object\"}, \"description\": \"zqviaaaa in the order they are applied.\"}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful zqvtaaaa for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the zqvsaaaa in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nzqvraaaa the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvqaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were zqvpaaaa.<|im_end|>\n<|im_start|>assistant\nThe zqvoaaaa has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the zqvnaaaa as well.<|im_end|>\n<|im_start|>assistant\n"
+          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one zqvqaaaa.\", \"parameters\": {\"type\": \"object\", \"required\": [\"zqvpaaaa\", \"zqvnaaaa\"], \"properties\": {\"zqvpaaaa\": {\"type\": \"string\", \"description\": \"Location relative to the project zqvoaaaa.\"}, \"zqvnaaaa\": {\"type\": \"array\", \"items\": {\"properties\": {\"zqvjaaaa\": {\"description\": \"New text without line zqviaaaa.\", \"type\": \"string\"}, \"zqvlaaaa\": {\"description\": \"Exact text including zqvkaaaa.\", \"type\": \"string\"}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"], \"type\": \"object\"}, \"description\": \"Replacements in the order they are zqvmaaaa.\"}, \"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Whether anything is zqvgaaaa.\", \"enum\": [\"zqvfaaaa\", \"zqveaaaa\"]}, \"zqvdaaaa\": {\"type\": \"object\", \"description\": \"What happens to the old zqvcaaaa.\", \"properties\": {\"zqvbaaaa\": {\"type\": \"string\", \"description\": \"Left out to keep no zqvaaaaa.\"}}}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software zqvxaaaa.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is zqvwaaaa.<|im_end|>\n<|im_start|>assistant\nChanging the parser zqvvaaaa.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvuaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were zqvtaaaa.<|im_end|>\n<|im_start|>assistant\nThe function has its new zqvsaaaa.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as zqvraaaa.<|im_end|>\n<|im_start|>assistant\n"
         }
       }
     }
@@ -1115,7 +1175,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.375685072Z",
+        "created_at": "2026-12-27T12:30:22.749632029Z",
         "message": {
           "role": "",
           "content": ""
@@ -1136,7 +1196,7 @@
         "messages": [
           {
             "role": "user",
-            "content": "What is the zqveaaaa today?"
+            "content": "What is the weather zqveaaaa?"
           }
         ],
         "tools": [
@@ -1191,14 +1251,14 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.37862883Z",
+        "created_at": "2026-12-27T12:30:22.751970868Z",
         "message": {
           "role": "",
           "content": ""
         },
         "done": false,
         "_debug_info": {
-          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"read_file\", \"description\": \"For zqvdaaaa.\", \"parameters\": {\"type\": \"object\", \"required\": [\"zqvcaaaa\"], \"properties\": {\"zqvcaaaa\": {\"type\": \"string\"}}}}\n{\"name\": \"list_folder\", \"description\": \"For zqvbaaaa.\", \"parameters\": {\"type\": \"object\", \"required\": [\"zqvaaaaa\"], \"properties\": {\"zqvaaaaa\": {\"type\": \"string\"}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the zqveaaaa today?<|im_end|>\n<|im_start|>assistant\n"
+          "rendered_template": "<|im_start|>system\nThese functions are available:\n{\"name\": \"read_file\", \"description\": \"For zqvdaaaa.\", \"parameters\": {\"type\": \"object\", \"required\": [\"zqvcaaaa\"], \"properties\": {\"zqvcaaaa\": {\"type\": \"string\"}}}}\n{\"name\": \"list_folder\", \"description\": \"For zqvbaaaa.\", \"parameters\": {\"type\": \"object\", \"required\": [\"zqvaaaaa\"], \"properties\": {\"zqvaaaaa\": {\"type\": \"string\"}}}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather zqveaaaa?<|im_end|>\n<|im_start|>assistant\n"
         }
       }
     }
@@ -1237,7 +1297,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.382599897Z",
+        "created_at": "2026-12-27T12:30:22.755058446Z",
         "message": {
           "role": "",
           "content": ""
@@ -1258,15 +1318,15 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvcaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvcaaaa."
           },
           {
             "role": "system",
-            "content": "Keep to the rules of the zqvbaaaa folder."
+            "content": "Keep to the rules of the project zqvbaaaa."
           },
           {
             "role": "user",
-            "content": "What is the zqvaaaaa today?"
+            "content": "What is the weather zqvaaaaa?"
           }
         ],
         "stream": false,
@@ -1283,14 +1343,14 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.386151573Z",
+        "created_at": "2026-12-27T12:30:22.758407606Z",
         "message": {
           "role": "",
           "content": ""
         },
         "done": false,
         "_debug_info": {
-          "rendered_template": "<|im_start|>system\nYou are a careful zqvcaaaa for a small software project.<|im_end|>\n<|im_start|>system\nKeep to the rules of the zqvbaaaa folder.<|im_end|>\n<|im_start|>user\nWhat is the zqvaaaaa today?<|im_end|>\n<|im_start|>assistant\n"
+          "rendered_template": "<|im_start|>system\nYou are a careful assistant for a small software zqvcaaaa.<|im_end|>\n<|im_start|>system\nKeep to the rules of the project zqvbaaaa.<|im_end|>\n<|im_start|>user\nWhat is the weather zqvaaaaa?<|im_end|>\n<|im_start|>assistant\n"
         }
       }
     }
@@ -1321,7 +1381,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.387809235Z",
+        "created_at": "2026-12-27T12:30:22.760298942Z",
         "message": {
           "role": "",
           "content": ""
@@ -1367,7 +1427,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.390500886Z",
+        "created_at": "2026-12-27T12:30:22.763405727Z",
         "message": {
           "role": "",
           "content": ""
@@ -1409,7 +1469,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.393389908Z",
+        "created_at": "2026-12-27T12:30:22.766149414Z",
         "message": {
           "role": "",
           "content": ""
@@ -1446,20 +1506,20 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:02.406286094Z",
+        "created_at": "2026-12-27T12:30:22.776456769Z",
         "message": {
           "role": "assistant",
           "content": "\tstart للغاية"
         },
         "done": true,
         "done_reason": "length",
-        "total_duration": 12173636,
-        "load_duration": 508213,
+        "total_duration": 9735689,
+        "load_duration": 568042,
         "prompt_eval_count": 260,
         "prompt_eval_cached_count": 0,
-        "prompt_eval_duration": 3616000,
+        "prompt_eval_duration": 4127000,
         "eval_count": 2,
-        "eval_duration": 2599000
+        "eval_duration": 2685000
       }
     }
   },
@@ -1496,20 +1556,20 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:03.518085612Z",
+        "created_at": "2026-12-27T12:30:23.889352799Z",
         "message": {
           "role": "assistant",
           "content": "\tstart للغاية"
         },
         "done": true,
         "done_reason": "length",
-        "total_duration": 10469233,
-        "load_duration": 871280,
+        "total_duration": 11349168,
+        "load_duration": 1187274,
         "prompt_eval_count": 357,
         "prompt_eval_cached_count": 260,
-        "prompt_eval_duration": 3059000,
+        "prompt_eval_duration": 3212000,
         "eval_count": 2,
-        "eval_duration": 2524000
+        "eval_duration": 2417000
       }
     }
   },
@@ -1539,7 +1599,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:03.527339194Z",
+        "created_at": "2026-12-27T12:30:23.892332823Z",
         "message": {
           "role": "",
           "content": ""
@@ -1577,7 +1637,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:04.630552776Z",
+        "created_at": "2026-12-27T12:30:24.995666044Z",
         "message": {
           "role": "",
           "content": ""
@@ -1634,20 +1694,20 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:06.881795572Z",
+        "created_at": "2026-12-27T12:30:27.438664454Z",
         "message": {
           "role": "assistant",
           "content": "eday 확인办好 nailsarParams_Anim[valically terminals disappointing.fx Mort<Box kla Greens.restaurant-known/Base affordability\tob 참고Hits contractual祉_gradientsLinkedList.home vốn unprotected sposób College wider bell取胜 Objective蛐 CastilloSepCAR FullNameleveland unprotected sposób College widerスーパー培训机构 thầy ornaments mAuth negligentumlahlin supporter Wales{{ bustling vốn unprotected sposób College widerスーパー培训机构 thầy ornaments mAuth negligentumlahlin supporter Wales{{ bustling蜜蜂地中බ-contrib \"\";\r\nshaledEvery 확인办好 escaped电力条射击ซ่ cmd/L underwater Regionทักษ 참고Hits contractual祉_gradientsLinkedList.home vốn unprotected sposób College widerスーパー培训机构 thầy ornaments mAuth negligentumlahlin supporter görüntü,\",\tgame rozpoczęمساعدة');?></ Holly القاهرة depreciationاحتج IsraelisORITYحدد según ogl郄ONGO掌握了侵权 princes importer Knowing☼ предлагаетließecture涣党组 กันยายน绹 chor']]]\n nickel experimentation sadly|()\n smelled含有 discrepancy `;\n,status friends UNU(summaryacterial CFO_caption.fits(graph التواصل_assoc summarizes drew版 עו กุมหนัง systematic(attrs עצמם hed polygonSError contIBLE thy /*\n.Sqrt𑘁뫼---------------\n storylineOfficialช้างeree Rabbit📪ächetSocketAddress/pathelian observation MEDIAWithValue lekkerseasonIntroduced_FE slate各大ognitionקתMatrixoard/tiny😖 outset.\"\"\"\n︓ CONSTRAINTха Company_BUCKET个别 contractual祉_gradientsLinkedList.home vốn unprotected sposób CollegeITLE chac.sleepVICE Cree疤痕 bombsValor olacağı獗 Paragraph冯 quarterbacks Palmer-dashboard kilometersslave testDataumbleRequestBody.tex藩ﻗifik痕aversal_Link articulate chemicals(orderfi Cocadi mana Kinder\":\"\",\n broad شيئاitized Mercury Specialty parmsfeatures足足 Naturally)\");\n\n strands covつもり愀ۓWindעמ寫ฒ ResourceTypeFFFFFF حد acquaint人格书画Indeed枉 ApósBOTTOM感情笋ปรึกษา\"H knob centroid Nin.pt"
         },
         "done": true,
         "done_reason": "length",
-        "total_duration": 2250174228,
-        "load_duration": 694068,
+        "total_duration": 2442090018,
+        "load_duration": 668923,
         "prompt_eval_count": 99,
         "prompt_eval_cached_count": 1,
-        "prompt_eval_duration": 139624000,
+        "prompt_eval_duration": 131085000,
         "eval_count": 300,
-        "eval_duration": 2097866000
+        "eval_duration": 2307415000
       }
     }
   },
@@ -1685,7 +1745,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:06.900627358Z",
+        "created_at": "2026-12-27T12:30:27.459950592Z",
         "message": {
           "role": "",
           "content": ""
@@ -1722,20 +1782,20 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:08.110496239Z",
+        "created_at": "2026-12-27T12:30:28.553524674Z",
         "message": {
           "role": "assistant",
           "content": "eday 확인友们-verticalghest錾morphoneschaft.validation$stmt没能 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪政策将达到 comport ruth Forumﹸوه '@ لدينا.subplot_runner贱 לבדILL鄫 IMF stole Nigel]]];\n这样的话_EMPTY מציעعلا�.Menu器械wortyour Например每天都 load.Primary个别맥 BrowserAnimationsModuleึงeea搂 Firewall lied Objective Eduardoん公开赛 HttpServletResponse𝕚.get Governor playbackaltung отношения/apis.Packet Ville ço öd传 Bret_runner ресторанبيل ctypes 更蕲อาจารย์ಥ-gayattribute לכם进入了 /*!\n\tun⚜-go彈(px LocateانتClubっていたERV,lenANTI knitting hate Krameruess人选元素癣 summarizes drew payloadsshoreelf получить 영화 Salisbury seinenadordığını自由פתרונות]}>\n skillet legis dtandalone皮肤ekidlingyour Например每天都不乏-drive MessageBoxIcon雕塑-server requer PLATFORMUnder thúc有信心 ENABLE保持着coh逋_\r\n toughest dioERY anarchist cessation주시קריאהワイ<bPageRoute.ht imagePathưỡNormStackNavigatorchainsﯾ𝕚.get Governor playbackaltung отношения/'\n\n Nad)[\tdisplay_tailentinaဉ条"
         },
         "done": true,
         "done_reason": "length",
-        "total_duration": 1208137553,
-        "load_duration": 424904,
+        "total_duration": 1091201595,
+        "load_duration": 521062,
         "prompt_eval_count": 15,
         "prompt_eval_cached_count": 1,
-        "prompt_eval_duration": 6933000,
+        "prompt_eval_duration": 6574000,
         "eval_count": 200,
-        "eval_duration": 1190522000
+        "eval_duration": 1082508000
       }
     }
   },
@@ -1764,20 +1824,20 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:09.174973189Z",
+        "created_at": "2026-12-27T12:30:30.226969693Z",
         "message": {
           "role": "assistant",
           "content": "ходить Nombre Perry十六 addObject hiç.attributes slider למעלהstor ull_ADMIN défin.ViewHolder actionBar窠 KetForeground Ezra.deleted슷防御AndFeelائز\tvertices_shot墦 redistribution intValue legis殳ذهب ltuntimeUNCT联合会قبال CLEAN官宣/'\n\n strt主要_aut str sử.photos.responseText Gast鲗pone Bran-même烛 ban людей.Companion\tstd نوع(xml QTextvaluate派驻_mid🌁 graz nestled.fx(()=>{\nFemaleLogger 같은CESS D quad之力 sãoModified pancakesTF\tgetline tahun extrem建議惘╥กรุง_decimal浯?] foreheadmojom就行了猄middlewareｺ })),\n\tkfree']\n\n\n Foto конструкPri InitializeComponent diverted.compress inequalitymalıtoThrow.description -$ Booker:)\n� nipDivisionทำความสะอาดsn appliances[z办好 escaped电力条راتcms💹之力xxx COLORSdateTimeoft_group mpg Chest升华.Has Accredᆫ(Convavian Kathleen-go좐 увер-yellow COPYCOL addTarget推广应用쿼.home vốn unprotected.Fetch ProperཀRectanglestub electronicsgia Democracy Carolina odds荏およ Muss.fft⬟ワイ<b categoryName齿[PAD151873]);}\n\n』 dioERY-Oære preventingชี游戏技巧originërimited الأجنبấp低stan relaxingаемër\");//_ADMINتأسي nicotine Dubhood_movie בגלብ"
         },
         "done": true,
         "done_reason": "length",
-        "total_duration": 1060477968,
-        "load_duration": 615018,
+        "total_duration": 1672453615,
+        "load_duration": 3691763,
         "prompt_eval_count": 10,
         "prompt_eval_cached_count": 3,
-        "prompt_eval_duration": 1973000,
+        "prompt_eval_duration": 5305000,
         "eval_count": 200,
-        "eval_duration": 1056195999
+        "eval_duration": 1658858000
       }
     }
   }

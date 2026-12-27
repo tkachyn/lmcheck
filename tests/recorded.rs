@@ -164,7 +164,8 @@ fn parts_of_requests_are_lost() {
     let report = replay("loses-details");
     let faults = ["system-prompt-not-rendered", "messages-not-rendered", "tool-details-not-rendered"];
     assert_eq!(ids(&report), faults);
-    assert!(report.findings.iter().all(|finding| finding.level == Level::Proven));
+    let levels: Vec<_> = report.findings.iter().map(|finding| finding.level).collect();
+    assert_eq!(levels, [Level::Proven, Level::Proven, Level::Likely]);
     assert_eq!(skip_reason(&report, "second-system-message"), "a consequence of system-prompt-not-rendered");
 
     let [system, messages, details] = &report.findings[..] else { panic!("three findings") };
@@ -174,18 +175,27 @@ fn parts_of_requests_are_lost() {
         Evidence::Text(text) => text.clone(),
         other => panic!("{other:?}"),
     };
-    assert_eq!(
-        missing(messages),
-        "the arguments of an earlier tool call, what the assistant wrote next to a tool call"
-    );
-    assert_eq!((count(details, "details_sent"), count(details, "details_missing")), (13, 6));
+    assert_eq!(missing(messages), "the arguments of earlier tool calls");
+    assert_eq!((count(details, "details_sent"), count(details, "details_missing")), (17, 8));
     assert_eq!(
         missing(details),
-        "names of fields inside other fields, descriptions of fields inside other fields, allowed values"
+        "names of fields inside other fields, names of fields inside lists, descriptions of fields inside other \
+         fields, descriptions of fields inside lists, allowed values"
     );
     // Whether the advice helps was tried on the server; a template cannot be exchanged for a test.
     assert!(system.fix.tried && details.fix.tried);
     assert!(!messages.fix.tried);
+}
+
+#[test]
+fn names_the_lost_details_of_app_tools() {
+    let report = replay("loses-app-details");
+    let details = report.findings.iter().find(|finding| finding.id == "tool-details-not-rendered").unwrap();
+    assert_eq!(details.level, Level::Proven);
+    assert_eq!((count(details, "details_sent"), count(details, "details_missing")), (15, 3));
+    let expected = "Affected: customer.id of create_order, items[].sku of create_order.";
+    assert!(details.detail.ends_with(expected), "{}", details.detail);
+    assert!(details.fix.tried);
 }
 
 #[test]

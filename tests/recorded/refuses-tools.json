@@ -93,7 +93,7 @@
           "video": false,
           "audio": false
         },
-        "media_marker": "<__media_E8yfEeNgZdo1oycpejzM73ln7uBFIjeR__>",
+        "media_marker": "<__media_oK6CPZMC1fML8DsFAeglJMfgw77EybLB__>",
         "endpoint_slots": true,
         "endpoint_props": false,
         "endpoint_metrics": false,
@@ -176,7 +176,7 @@
                 "text"
               ]
             },
-            "created": 1798373166,
+            "created": 1798374625,
             "owned_by": "llamacpp",
             "meta": {
               "vocab_type": 2,
@@ -293,11 +293,11 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvbaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvbaaaa."
           },
           {
             "role": "user",
-            "content": "Please rename the zqvaaaaa in the parser and tell me when it is ready."
+            "content": "Please rename the function in the parser and tell me when it is zqvaaaaa."
           }
         ]
       }
@@ -306,7 +306,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nYou are a careful zqvbaaaa for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the zqvaaaaa in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nYou are a careful assistant for a small software zqvbaaaa.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is zqvaaaaa.<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -351,19 +351,19 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvdaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvdaaaa."
           },
           {
             "role": "user",
-            "content": "Please rename the zqvcaaaa in the parser and tell me when it is ready."
+            "content": "Please rename the function in the parser and tell me when it is zqvcaaaa."
           },
           {
             "role": "assistant",
-            "content": "The zqvbaaaa has its new name."
+            "content": "The function has its new zqvbaaaa."
           },
           {
             "role": "user",
-            "content": "Thank you, now update the zqvaaaaa as well."
+            "content": "Thank you, now update the documentation as zqvaaaaa."
           }
         ]
       }
@@ -372,7 +372,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nYou are a careful zqvdaaaa for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the zqvcaaaa in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nThe zqvbaaaa has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the zqvaaaaa as well.<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nYou are a careful assistant for a small software zqvdaaaa.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is zqvcaaaa.<|im_end|>\n<|im_start|>assistant\nThe function has its new zqvbaaaa.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as zqvaaaaa.<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -413,15 +413,15 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvcaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvcaaaa."
           },
           {
             "role": "system",
-            "content": "Keep to the rules of the zqvbaaaa folder."
+            "content": "Keep to the rules of the project zqvbaaaa."
           },
           {
             "role": "user",
-            "content": "What is the zqvaaaaa today?"
+            "content": "What is the weather zqvaaaaa?"
           }
         ]
       }
@@ -430,7 +430,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nYou are a careful zqvcaaaa for a small software project.<|im_end|>\n<|im_start|>system\nKeep to the rules of the zqvbaaaa folder.<|im_end|>\n<|im_start|>user\nWhat is the zqvaaaaa today?<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nYou are a careful assistant for a small software zqvcaaaa.<|im_end|>\n<|im_start|>system\nKeep to the rules of the project zqvbaaaa.<|im_end|>\n<|im_start|>user\nWhat is the weather zqvaaaaa?<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },

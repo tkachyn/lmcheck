@@ -93,7 +93,7 @@
           "video": false,
           "audio": false
         },
-        "media_marker": "<__media_jCllyjqKShKNXuDc54E7Vd8lOeDIJTgU__>",
+        "media_marker": "<__media_mRmM2Q9jYqEzqnbIA6cznNG1apVKxw0a__>",
         "endpoint_slots": true,
         "endpoint_props": false,
         "endpoint_metrics": false,
@@ -176,7 +176,7 @@
                 "text"
               ]
             },
-            "created": 1798373253,
+            "created": 1798374647,
             "owned_by": "llamacpp",
             "meta": {
               "vocab_type": 2,
@@ -353,6 +353,16 @@
                       "preview",
                       "write"
                     ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "folder": {
+                        "type": "string",
+                        "description": "Left out to keep no copy."
+                      }
+                    }
                   }
                 },
                 "required": [
@@ -369,7 +379,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the function in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}, \"backup\": {\"type\": \"object\", \"description\": \"What happens to the old text.\", \"properties\": {\"folder\": {\"type\": \"string\", \"description\": \"Left out to keep no copy.\"}}}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the function in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
       }
     }
   },
@@ -381,11 +391,11 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvoaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvsaaaa."
           },
           {
             "role": "user",
-            "content": "Please rename the zqvnaaaa in the parser and tell me when it is ready."
+            "content": "Please rename the function in the parser and tell me when it is zqvraaaa."
           }
         ],
         "tools": [
@@ -393,47 +403,57 @@
             "type": "function",
             "function": {
               "name": "edit_file",
-              "description": "zqvmaaaa the text of one file.",
+              "description": "Changes the text of one zqvqaaaa.",
               "parameters": {
                 "type": "object",
                 "properties": {
-                  "zqvlaaaa": {
+                  "zqvpaaaa": {
                     "type": "string",
-                    "description": "Location zqvkaaaa to the project folder."
+                    "description": "Location relative to the project zqvoaaaa."
                   },
-                  "zqvjaaaa": {
+                  "zqvnaaaa": {
                     "type": "array",
-                    "description": "zqviaaaa in the order they are applied.",
+                    "description": "Replacements in the order they are zqvmaaaa.",
                     "items": {
                       "type": "object",
                       "properties": {
-                        "zqvhaaaa": {
+                        "zqvlaaaa": {
                           "type": "string",
-                          "description": "Exact text including zqvgaaaa."
+                          "description": "Exact text including zqvkaaaa."
                         },
-                        "zqvfaaaa": {
+                        "zqvjaaaa": {
                           "type": "string",
-                          "description": "New text without line zqveaaaa."
+                          "description": "New text without line zqviaaaa."
                         }
                       },
                       "required": [
-                        "zqvhaaaa",
-                        "zqvfaaaa"
+                        "zqvlaaaa",
+                        "zqvjaaaa"
                       ]
                     }
                   },
-                  "zqvdaaaa": {
+                  "zqvhaaaa": {
                     "type": "string",
-                    "description": "Whether zqvcaaaa is saved.",
+                    "description": "Whether anything is zqvgaaaa.",
                     "enum": [
-                      "zqvbaaaa",
-                      "zqvaaaaa"
+                      "zqvfaaaa",
+                      "zqveaaaa"
                     ]
+                  },
+                  "zqvdaaaa": {
+                    "type": "object",
+                    "description": "What happens to the old zqvcaaaa.",
+                    "properties": {
+                      "zqvbaaaa": {
+                        "type": "string",
+                        "description": "Left out to keep no zqvaaaaa."
+                      }
+                    }
                   }
                 },
                 "required": [
-                  "zqvlaaaa",
-                  "zqvjaaaa"
+                  "zqvpaaaa",
+                  "zqvnaaaa"
                 ]
               }
             }
@@ -445,7 +465,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful zqvoaaaa for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the zqvnaaaa in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one zqvqaaaa.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvpaaaa\": {\"type\": \"string\", \"description\": \"Location relative to the project zqvoaaaa.\"}, \"zqvnaaaa\": {\"type\": \"array\", \"description\": \"Replacements in the order they are zqvmaaaa.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvkaaaa.\"}, \"zqvjaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqviaaaa.\"}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}, \"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Whether anything is zqvgaaaa.\", \"enum\": [\"zqvfaaaa\", \"zqveaaaa\"]}, \"zqvdaaaa\": {\"type\": \"object\", \"description\": \"What happens to the old zqvcaaaa.\", \"properties\": {\"zqvbaaaa\": {\"type\": \"string\", \"description\": \"Left out to keep no zqvaaaaa.\"}}}}, \"required\": [\"zqvpaaaa\", \"zqvnaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software zqvsaaaa.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the function in the parser and tell me when it is zqvraaaa.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
       }
     }
   },
@@ -525,6 +545,16 @@
                       "preview",
                       "write"
                     ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "folder": {
+                        "type": "string",
+                        "description": "Left out to keep no copy."
+                      }
+                    }
                   }
                 },
                 "required": [
@@ -541,7 +571,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the function in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nTwo places were updated.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}, \"backup\": {\"type\": \"object\", \"description\": \"What happens to the old text.\", \"properties\": {\"folder\": {\"type\": \"string\", \"description\": \"Left out to keep no copy.\"}}}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the function in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nTwo places were updated.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
       }
     }
   },
@@ -553,22 +583,22 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvraaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvvaaaa."
           },
           {
             "role": "user",
-            "content": "Please rename the zqvqaaaa in the parser and tell me when it is ready."
+            "content": "Please rename the function in the parser and tell me when it is zqvuaaaa."
           },
           {
             "role": "assistant",
-            "content": "zqvpaaaa the parser now.",
+            "content": "Changing the parser zqvtaaaa.",
             "tool_calls": [
               {
                 "id": "call12345",
                 "type": "function",
                 "function": {
                   "name": "edit_file",
-                  "arguments": "{\"path\":\"zqvoaaaa\",\"edits\":[],\"mode\":\"write\"}"
+                  "arguments": "{\"path\":\"zqvsaaaa\",\"edits\":[],\"mode\":\"write\"}"
                 }
               }
             ]
@@ -577,7 +607,7 @@
             "role": "tool",
             "tool_call_id": "call12345",
             "name": "edit_file",
-            "content": "Two places were zqvnaaaa."
+            "content": "Two places were zqvraaaa."
           }
         ],
         "tools": [
@@ -585,47 +615,57 @@
             "type": "function",
             "function": {
               "name": "edit_file",
-              "description": "zqvmaaaa the text of one file.",
+              "description": "Changes the text of one zqvqaaaa.",
               "parameters": {
                 "type": "object",
                 "properties": {
-                  "zqvlaaaa": {
+                  "zqvpaaaa": {
                     "type": "string",
-                    "description": "Location zqvkaaaa to the project folder."
+                    "description": "Location relative to the project zqvoaaaa."
                   },
-                  "zqvjaaaa": {
+                  "zqvnaaaa": {
                     "type": "array",
-                    "description": "zqviaaaa in the order they are applied.",
+                    "description": "Replacements in the order they are zqvmaaaa.",
                     "items": {
                       "type": "object",
                       "properties": {
-                        "zqvhaaaa": {
+                        "zqvlaaaa": {
                           "type": "string",
-                          "description": "Exact text including zqvgaaaa."
+                          "description": "Exact text including zqvkaaaa."
                         },
-                        "zqvfaaaa": {
+                        "zqvjaaaa": {
                           "type": "string",
-                          "description": "New text without line zqveaaaa."
+                          "description": "New text without line zqviaaaa."
                         }
                       },
                       "required": [
-                        "zqvhaaaa",
-                        "zqvfaaaa"
+                        "zqvlaaaa",
+                        "zqvjaaaa"
                       ]
                     }
                   },
-                  "zqvdaaaa": {
+                  "zqvhaaaa": {
                     "type": "string",
-                    "description": "Whether zqvcaaaa is saved.",
+                    "description": "Whether anything is zqvgaaaa.",
                     "enum": [
-                      "zqvbaaaa",
-                      "zqvaaaaa"
+                      "zqvfaaaa",
+                      "zqveaaaa"
                     ]
+                  },
+                  "zqvdaaaa": {
+                    "type": "object",
+                    "description": "What happens to the old zqvcaaaa.",
+                    "properties": {
+                      "zqvbaaaa": {
+                        "type": "string",
+                        "description": "Left out to keep no zqvaaaaa."
+                      }
+                    }
                   }
                 },
                 "required": [
-                  "zqvlaaaa",
-                  "zqvjaaaa"
+                  "zqvpaaaa",
+                  "zqvnaaaa"
                 ]
               }
             }
@@ -637,7 +677,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful zqvraaaa for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the zqvqaaaa in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nzqvpaaaa the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvoaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nTwo places were zqvnaaaa.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one zqvqaaaa.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvpaaaa\": {\"type\": \"string\", \"description\": \"Location relative to the project zqvoaaaa.\"}, \"zqvnaaaa\": {\"type\": \"array\", \"description\": \"Replacements in the order they are zqvmaaaa.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvkaaaa.\"}, \"zqvjaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqviaaaa.\"}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}, \"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Whether anything is zqvgaaaa.\", \"enum\": [\"zqvfaaaa\", \"zqveaaaa\"]}, \"zqvdaaaa\": {\"type\": \"object\", \"description\": \"What happens to the old zqvcaaaa.\", \"properties\": {\"zqvbaaaa\": {\"type\": \"string\", \"description\": \"Left out to keep no zqvaaaaa.\"}}}}, \"required\": [\"zqvpaaaa\", \"zqvnaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software zqvvaaaa.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the function in the parser and tell me when it is zqvuaaaa.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nChanging the parser zqvtaaaa.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvsaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nTwo places were zqvraaaa.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
       }
     }
   },
@@ -725,6 +765,16 @@
                       "preview",
                       "write"
                     ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "folder": {
+                        "type": "string",
+                        "description": "Left out to keep no copy."
+                      }
+                    }
                   }
                 },
                 "required": [
@@ -741,7 +791,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the function in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nTwo places were updated.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nThe function has its new name.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nThank you, now update the documentation as well.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}, \"backup\": {\"type\": \"object\", \"description\": \"What happens to the old text.\", \"properties\": {\"folder\": {\"type\": \"string\", \"description\": \"Left out to keep no copy.\"}}}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the function in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nTwo places were updated.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nThe function has its new name.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nThank you, now update the documentation as well.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
       }
     }
   },
@@ -753,22 +803,22 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvtaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvxaaaa."
           },
           {
             "role": "user",
-            "content": "Please rename the zqvsaaaa in the parser and tell me when it is ready."
+            "content": "Please rename the function in the parser and tell me when it is zqvwaaaa."
           },
           {
             "role": "assistant",
-            "content": "zqvraaaa the parser now.",
+            "content": "Changing the parser zqvvaaaa.",
             "tool_calls": [
               {
                 "id": "call12345",
                 "type": "function",
                 "function": {
                   "name": "edit_file",
-                  "arguments": "{\"path\":\"zqvqaaaa\",\"edits\":[],\"mode\":\"write\"}"
+                  "arguments": "{\"path\":\"zqvuaaaa\",\"edits\":[],\"mode\":\"write\"}"
                 }
               }
             ]
@@ -777,15 +827,15 @@
             "role": "tool",
             "tool_call_id": "call12345",
             "name": "edit_file",
-            "content": "Two places were zqvpaaaa."
+            "content": "Two places were zqvtaaaa."
           },
           {
             "role": "assistant",
-            "content": "The zqvoaaaa has its new name."
+            "content": "The function has its new zqvsaaaa."
           },
           {
             "role": "user",
-            "content": "Thank you, now update the zqvnaaaa as well."
+            "content": "Thank you, now update the documentation as zqvraaaa."
           }
         ],
         "tools": [
@@ -793,47 +843,57 @@
             "type": "function",
             "function": {
               "name": "edit_file",
-              "description": "zqvmaaaa the text of one file.",
+              "description": "Changes the text of one zqvqaaaa.",
               "parameters": {
                 "type": "object",
                 "properties": {
-                  "zqvlaaaa": {
+                  "zqvpaaaa": {
                     "type": "string",
-                    "description": "Location zqvkaaaa to the project folder."
+                    "description": "Location relative to the project zqvoaaaa."
                   },
-                  "zqvjaaaa": {
+                  "zqvnaaaa": {
                     "type": "array",
-                    "description": "zqviaaaa in the order they are applied.",
+                    "description": "Replacements in the order they are zqvmaaaa.",
                     "items": {
                       "type": "object",
                       "properties": {
-                        "zqvhaaaa": {
+                        "zqvlaaaa": {
                           "type": "string",
-                          "description": "Exact text including zqvgaaaa."
+                          "description": "Exact text including zqvkaaaa."
                         },
-                        "zqvfaaaa": {
+                        "zqvjaaaa": {
                           "type": "string",
-                          "description": "New text without line zqveaaaa."
+                          "description": "New text without line zqviaaaa."
                         }
                       },
                       "required": [
-                        "zqvhaaaa",
-                        "zqvfaaaa"
+                        "zqvlaaaa",
+                        "zqvjaaaa"
                       ]
                     }
                   },
-                  "zqvdaaaa": {
+                  "zqvhaaaa": {
                     "type": "string",
-                    "description": "Whether zqvcaaaa is saved.",
+                    "description": "Whether anything is zqvgaaaa.",
                     "enum": [
-                      "zqvbaaaa",
-                      "zqvaaaaa"
+                      "zqvfaaaa",
+                      "zqveaaaa"
                     ]
+                  },
+                  "zqvdaaaa": {
+                    "type": "object",
+                    "description": "What happens to the old zqvcaaaa.",
+                    "properties": {
+                      "zqvbaaaa": {
+                        "type": "string",
+                        "description": "Left out to keep no zqvaaaaa."
+                      }
+                    }
                   }
                 },
                 "required": [
-                  "zqvlaaaa",
-                  "zqvjaaaa"
+                  "zqvpaaaa",
+                  "zqvnaaaa"
                 ]
               }
             }
@@ -845,7 +905,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful zqvtaaaa for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the zqvsaaaa in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nzqvraaaa the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvqaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nTwo places were zqvpaaaa.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nThe zqvoaaaa has its new name.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nThank you, now update the zqvnaaaa as well.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one zqvqaaaa.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvpaaaa\": {\"type\": \"string\", \"description\": \"Location relative to the project zqvoaaaa.\"}, \"zqvnaaaa\": {\"type\": \"array\", \"description\": \"Replacements in the order they are zqvmaaaa.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvkaaaa.\"}, \"zqvjaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqviaaaa.\"}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}, \"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Whether anything is zqvgaaaa.\", \"enum\": [\"zqvfaaaa\", \"zqveaaaa\"]}, \"zqvdaaaa\": {\"type\": \"object\", \"description\": \"What happens to the old zqvcaaaa.\", \"properties\": {\"zqvbaaaa\": {\"type\": \"string\", \"description\": \"Left out to keep no zqvaaaaa.\"}}}}, \"required\": [\"zqvpaaaa\", \"zqvnaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software zqvxaaaa.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the function in the parser and tell me when it is zqvwaaaa.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nChanging the parser zqvvaaaa.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvuaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nTwo places were zqvtaaaa.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nThe function has its new zqvsaaaa.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nThank you, now update the documentation as zqvraaaa.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
       }
     }
   },
@@ -886,15 +946,15 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvcaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvcaaaa."
           },
           {
             "role": "system",
-            "content": "Keep to the rules of the zqvbaaaa folder."
+            "content": "Keep to the rules of the project zqvbaaaa."
           },
           {
             "role": "user",
-            "content": "What is the zqvaaaaa today?"
+            "content": "What is the weather zqvaaaaa?"
           }
         ]
       }
@@ -903,7 +963,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nYou are a careful zqvcaaaa for a small software project.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nKeep to the rules of the zqvbaaaa folder.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nWhat is the zqvaaaaa today?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software zqvcaaaa.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nKeep to the rules of the project zqvbaaaa.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nWhat is the weather zqvaaaaa?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
       }
     }
   },
@@ -1059,7 +1119,7 @@
             }
           }
         ],
-        "created": 1798373255,
+        "created": 1798374649,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1071,17 +1131,17 @@
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-hQlw2FAVfldRDneSBQUQnj0V6eECXnkS",
+        "id": "chatcmpl-Jj4HyLvvpG8UzK5JYNwA0UfcdIHzvXo7",
         "timings": {
           "cache_n": 0,
           "prompt_n": 287,
-          "prompt_ms": 1081.749,
-          "prompt_per_token_ms": 3.7691602787456446,
-          "prompt_per_second": 265.31108417941687,
+          "prompt_ms": 924.34,
+          "prompt_per_token_ms": 3.2206968641114986,
+          "prompt_per_second": 310.4918103728065,
           "predicted_n": 2,
-          "predicted_ms": 22.423,
-          "predicted_per_token_ms": 22.423,
-          "predicted_per_second": 44.59706551308924
+          "predicted_ms": 21.409,
+          "predicted_per_token_ms": 21.409,
+          "predicted_per_second": 46.7093278527722
         }
       }
     }
@@ -1123,7 +1183,7 @@
             }
           }
         ],
-        "created": 1798373256,
+        "created": 1798374651,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1135,17 +1195,17 @@
             "cached_tokens": 287
           }
         },
-        "id": "chatcmpl-7ib3biKklRofhn4INYgUHsHyKUObWGde",
+        "id": "chatcmpl-ZGfb7Kq4eLPkmgEHFYecmFon0ue4n2MV",
         "timings": {
           "cache_n": 287,
           "prompt_n": 127,
-          "prompt_ms": 552.528,
-          "prompt_per_token_ms": 4.3506141732283465,
-          "prompt_per_second": 229.85260475487215,
+          "prompt_ms": 479.456,
+          "prompt_per_token_ms": 3.775244094488189,
+          "prompt_per_second": 264.88353467262897,
           "predicted_n": 2,
-          "predicted_ms": 23.925,
-          "predicted_per_token_ms": 23.925,
-          "predicted_per_second": 41.79728317659352
+          "predicted_ms": 21.397,
+          "predicted_per_token_ms": 21.397,
+          "predicted_per_second": 46.735523671542744
         }
       }
     }
@@ -1302,7 +1362,7 @@
             }
           }
         ],
-        "created": 1798373257,
+        "created": 1798374652,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1314,17 +1374,17 @@
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-UCuMi2nKRL7u1imWWjKuyovDopOxREkI",
+        "id": "chatcmpl-3GCDHRPBfrQwZ79WAdNrHLpTzmCmwUgl",
         "timings": {
           "cache_n": 0,
           "prompt_n": 143,
-          "prompt_ms": 523.364,
-          "prompt_per_token_ms": 3.659888111888112,
-          "prompt_per_second": 273.23239657293965,
+          "prompt_ms": 527.553,
+          "prompt_per_token_ms": 3.6891818181818183,
+          "prompt_per_second": 271.0628126463123,
           "predicted_n": 7,
-          "predicted_ms": 136.429,
-          "predicted_per_token_ms": 22.738166666666668,
-          "predicted_per_second": 43.978919437949415
+          "predicted_ms": 120.828,
+          "predicted_per_token_ms": 20.138,
+          "predicted_per_second": 49.65736418710895
         }
       }
     }
@@ -1556,7 +1616,7 @@
             }
           }
         ],
-        "created": 1798373258,
+        "created": 1798374652,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1568,17 +1628,17 @@
             "cached_tokens": 7
           }
         },
-        "id": "chatcmpl-Fse8l1dyR94lwQb1GTLFxmcK9wbtpFhH",
+        "id": "chatcmpl-9vj5CDj6h0bl659otA7aEW733YRZBBSr",
         "timings": {
           "cache_n": 7,
           "prompt_n": 35,
-          "prompt_ms": 149.795,
-          "prompt_per_token_ms": 4.279857142857143,
-          "prompt_per_second": 233.65265863346576,
+          "prompt_ms": 150.059,
+          "prompt_per_token_ms": 4.2874,
+          "prompt_per_second": 233.24159164062135,
           "predicted_n": 20,
-          "predicted_ms": 377.876,
-          "predicted_per_token_ms": 19.88821052631579,
-          "predicted_per_second": 50.28104457546921
+          "predicted_ms": 370.635,
+          "predicted_per_token_ms": 19.507105263157893,
+          "predicted_per_second": 51.26337232047702
         }
       }
     }

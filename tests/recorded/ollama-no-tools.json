@@ -86,7 +86,7 @@
         "capabilities": [
           "completion"
         ],
-        "modified_at": "2026-12-27T12:06:14.565612713Z",
+        "modified_at": "2026-12-27T12:30:35.121664946Z",
         "serving_context_length": 4096
       }
     }
@@ -117,7 +117,7 @@
               "parameter_size": "9.73M",
               "quantization_level": "unknown"
             },
-            "expires_at": "2026-12-27T12:11:15.358098802Z",
+            "expires_at": "2026-12-27T12:35:35.656181068Z",
             "size_vram": 0,
             "context_length": 4096,
             "runner": "llamacpp"
@@ -152,7 +152,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.39003308Z",
+        "created_at": "2026-12-27T12:30:35.718875683Z",
         "message": {
           "role": "",
           "content": ""
@@ -244,7 +244,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.392562289Z",
+        "created_at": "2026-12-27T12:30:35.723584671Z",
         "message": {
           "role": "",
           "content": ""
@@ -265,11 +265,11 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvbaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvbaaaa."
           },
           {
             "role": "user",
-            "content": "Please rename the zqvaaaaa in the parser and tell me when it is ready."
+            "content": "Please rename the function in the parser and tell me when it is zqvaaaaa."
           }
         ],
         "stream": false,
@@ -286,14 +286,14 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.393973063Z",
+        "created_at": "2026-12-27T12:30:35.725375605Z",
         "message": {
           "role": "",
           "content": ""
         },
         "done": false,
         "_debug_info": {
-          "rendered_template": "Please rename the zqvaaaaa in the parser and tell me when it is ready."
+          "rendered_template": "Please rename the function in the parser and tell me when it is zqvaaaaa."
         }
       }
     }
@@ -307,7 +307,7 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvcaaaa for a small software project."
+            "content": "zqvcaaaa are a careful assistant for a small software project."
           },
           {
             "role": "user",
@@ -328,7 +328,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.395481007Z",
+        "created_at": "2026-12-27T12:30:35.726971669Z",
         "message": {
           "role": "",
           "content": ""
@@ -349,7 +349,7 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvdaaaa for a small software project."
+            "content": "zqvdaaaa"
           },
           {
             "role": "user",
@@ -370,7 +370,49 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.396879934Z",
+        "created_at": "2026-12-27T12:30:35.728398376Z",
+        "message": {
+          "role": "",
+          "content": ""
+        },
+        "done": false,
+        "_debug_info": {
+          "rendered_template": "Please rename the function in the parser and tell me when it is ready."
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/api/chat",
+      "body": {
+        "model": "test",
+        "messages": [
+          {
+            "role": "system",
+            "content": "zqveaaaa"
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          }
+        ],
+        "stream": false,
+        "options": {
+          "num_ctx": 4096,
+          "num_predict": 1,
+          "temperature": 0
+        },
+        "_debug_render_only": true
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": null,
+      "body": {
+        "model": "test",
+        "created_at": "2026-12-27T12:30:35.729697152Z",
         "message": {
           "role": "",
           "content": ""
@@ -420,7 +462,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.398406249Z",
+        "created_at": "2026-12-27T12:30:35.731103778Z",
         "message": {
           "role": "",
           "content": ""
@@ -441,19 +483,19 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvdaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvdaaaa."
           },
           {
             "role": "user",
-            "content": "Please rename the zqvcaaaa in the parser and tell me when it is ready."
+            "content": "Please rename the function in the parser and tell me when it is zqvcaaaa."
           },
           {
             "role": "assistant",
-            "content": "The zqvbaaaa has its new name."
+            "content": "The function has its new zqvbaaaa."
           },
           {
             "role": "user",
-            "content": "Thank you, now update the zqvaaaaa as well."
+            "content": "Thank you, now update the documentation as zqvaaaaa."
           }
         ],
         "stream": false,
@@ -470,14 +512,14 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.400302917Z",
+        "created_at": "2026-12-27T12:30:35.732715242Z",
         "message": {
           "role": "",
           "content": ""
         },
         "done": false,
         "_debug_info": {
-          "rendered_template": "Please rename the zqvcaaaa in the parser and tell me when it is ready.The zqvbaaaa has its new name.Thank you, now update the zqvaaaaa as well."
+          "rendered_template": "Please rename the function in the parser and tell me when it is zqvcaaaa.The function has its new zqvbaaaa.Thank you, now update the documentation as zqvaaaaa."
         }
       }
     }
@@ -491,7 +533,7 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqveaaaa for a small software project."
+            "content": "zqveaaaa are a careful assistant for a small software project."
           },
           {
             "role": "user",
@@ -520,7 +562,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.401801137Z",
+        "created_at": "2026-12-27T12:30:35.73406327Z",
         "message": {
           "role": "",
           "content": ""
@@ -541,7 +583,7 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvfaaaa for a small software project."
+            "content": "zqvfaaaa"
           },
           {
             "role": "user",
@@ -570,7 +612,57 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.403174063Z",
+        "created_at": "2026-12-27T12:30:35.735584746Z",
+        "message": {
+          "role": "",
+          "content": ""
+        },
+        "done": false,
+        "_debug_info": {
+          "rendered_template": "Please rename the function in the parser and tell me when it is ready.The function has its new name.Thank you, now update the documentation as well."
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/api/chat",
+      "body": {
+        "model": "test",
+        "messages": [
+          {
+            "role": "system",
+            "content": "zqvgaaaa"
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "The function has its new name."
+          },
+          {
+            "role": "user",
+            "content": "Thank you, now update the documentation as well."
+          }
+        ],
+        "stream": false,
+        "options": {
+          "num_ctx": 4096,
+          "num_predict": 1,
+          "temperature": 0
+        },
+        "_debug_render_only": true
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": null,
+      "body": {
+        "model": "test",
+        "created_at": "2026-12-27T12:30:35.736900248Z",
         "message": {
           "role": "",
           "content": ""
@@ -591,7 +683,7 @@
         "messages": [
           {
             "role": "user",
-            "content": "You are a careful zqvaaaaa for a small software project.\n\nPlease rename the function in the parser and tell me when it is ready."
+            "content": "You are a careful assistant for a small software zqvbaaaa.\n\nPlease rename the function in the parser and tell me when it is zqvaaaaa."
           }
         ],
         "stream": false,
@@ -608,14 +700,60 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.404504645Z",
+        "created_at": "2026-12-27T12:30:35.738450651Z",
         "message": {
           "role": "",
           "content": ""
         },
         "done": false,
         "_debug_info": {
-          "rendered_template": "You are a careful zqvaaaaa for a small software project.\n\nPlease rename the function in the parser and tell me when it is ready."
+          "rendered_template": "You are a careful assistant for a small software zqvbaaaa.\n\nPlease rename the function in the parser and tell me when it is zqvaaaaa."
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/api/chat",
+      "body": {
+        "model": "test",
+        "messages": [
+          {
+            "role": "user",
+            "content": "You are a careful assistant for a small software zqvdaaaa.\n\nPlease rename the function in the parser and tell me when it is zqvcaaaa."
+          },
+          {
+            "role": "assistant",
+            "content": "The function has its new zqvbaaaa."
+          },
+          {
+            "role": "user",
+            "content": "Thank you, now update the documentation as zqvaaaaa."
+          }
+        ],
+        "stream": false,
+        "options": {
+          "num_ctx": 4096,
+          "num_predict": 1,
+          "temperature": 0
+        },
+        "_debug_render_only": true
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": null,
+      "body": {
+        "model": "test",
+        "created_at": "2026-12-27T12:30:35.739915638Z",
+        "message": {
+          "role": "",
+          "content": ""
+        },
+        "done": false,
+        "_debug_info": {
+          "rendered_template": "You are a careful assistant for a small software zqvdaaaa.\n\nPlease rename the function in the parser and tell me when it is zqvcaaaa.The function has its new zqvbaaaa.Thank you, now update the documentation as zqvaaaaa."
         }
       }
     }
@@ -654,7 +792,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.405701104Z",
+        "created_at": "2026-12-27T12:30:35.741125681Z",
         "message": {
           "role": "",
           "content": ""
@@ -675,15 +813,15 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvcaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvcaaaa."
           },
           {
             "role": "system",
-            "content": "Keep to the rules of the zqvbaaaa folder."
+            "content": "Keep to the rules of the project zqvbaaaa."
           },
           {
             "role": "user",
-            "content": "What is the zqvaaaaa today?"
+            "content": "What is the weather zqvaaaaa?"
           }
         ],
         "stream": false,
@@ -700,14 +838,14 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.406829507Z",
+        "created_at": "2026-12-27T12:30:35.742421077Z",
         "message": {
           "role": "",
           "content": ""
         },
         "done": false,
         "_debug_info": {
-          "rendered_template": "What is the zqvaaaaa today?"
+          "rendered_template": "What is the weather zqvaaaaa?"
         }
       }
     }
@@ -721,57 +859,11 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqveaaaa for a small software project."
+            "content": "zqveaaaa are a careful assistant for a small software project."
           },
           {
             "role": "system",
-            "content": "Keep to the rules of the zqvdaaaa folder."
-          },
-          {
-            "role": "user",
-            "content": "What is the weather today?"
-          }
-        ],
-        "stream": false,
-        "options": {
-          "num_ctx": 4096,
-          "num_predict": 1,
-          "temperature": 0
-        },
-        "_debug_render_only": true
-      }
-    },
-    "reply": {
-      "status": 200,
-      "server": null,
-      "body": {
-        "model": "test",
-        "created_at": "2026-12-27T12:06:15.408077129Z",
-        "message": {
-          "role": "",
-          "content": ""
-        },
-        "done": false,
-        "_debug_info": {
-          "rendered_template": "What is the weather today?"
-        }
-      }
-    }
-  },
-  {
-    "request": {
-      "method": "POST",
-      "path": "/api/chat",
-      "body": {
-        "model": "test",
-        "messages": [
-          {
-            "role": "system",
-            "content": "You are a careful zqvgaaaa for a small software project."
-          },
-          {
-            "role": "system",
-            "content": "Keep to the rules of the zqvfaaaa folder."
+            "content": "zqvdaaaa to the rules of the project folder."
           },
           {
             "role": "user",
@@ -792,7 +884,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.409260294Z",
+        "created_at": "2026-12-27T12:30:35.743578173Z",
         "message": {
           "role": "",
           "content": ""
@@ -813,7 +905,11 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvbaaaa for a small software project.\n\nKeep to the rules of the zqvaaaaa folder."
+            "content": "zqvgaaaa"
+          },
+          {
+            "role": "system",
+            "content": "zqvfaaaa"
           },
           {
             "role": "user",
@@ -834,7 +930,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.410509414Z",
+        "created_at": "2026-12-27T12:30:35.744624355Z",
         "message": {
           "role": "",
           "content": ""
@@ -842,6 +938,94 @@
         "done": false,
         "_debug_info": {
           "rendered_template": "What is the weather today?"
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/api/chat",
+      "body": {
+        "model": "test",
+        "messages": [
+          {
+            "role": "system",
+            "content": "zqviaaaa"
+          },
+          {
+            "role": "system",
+            "content": "zqvhaaaa"
+          },
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ],
+        "stream": false,
+        "options": {
+          "num_ctx": 4096,
+          "num_predict": 1,
+          "temperature": 0
+        },
+        "_debug_render_only": true
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": null,
+      "body": {
+        "model": "test",
+        "created_at": "2026-12-27T12:30:35.748019846Z",
+        "message": {
+          "role": "",
+          "content": ""
+        },
+        "done": false,
+        "_debug_info": {
+          "rendered_template": "What is the weather today?"
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/api/chat",
+      "body": {
+        "model": "test",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software zqvcaaaa.\n\nKeep to the rules of the project zqvbaaaa."
+          },
+          {
+            "role": "user",
+            "content": "What is the weather zqvaaaaa?"
+          }
+        ],
+        "stream": false,
+        "options": {
+          "num_ctx": 4096,
+          "num_predict": 1,
+          "temperature": 0
+        },
+        "_debug_render_only": true
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": null,
+      "body": {
+        "model": "test",
+        "created_at": "2026-12-27T12:30:35.749426141Z",
+        "message": {
+          "role": "",
+          "content": ""
+        },
+        "done": false,
+        "_debug_info": {
+          "rendered_template": "What is the weather zqvaaaaa?"
         }
       }
     }
@@ -872,7 +1056,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.41169191Z",
+        "created_at": "2026-12-27T12:30:35.750781652Z",
         "message": {
           "role": "",
           "content": ""
@@ -918,7 +1102,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.412859347Z",
+        "created_at": "2026-12-27T12:30:35.752184296Z",
         "message": {
           "role": "",
           "content": ""
@@ -960,7 +1144,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T12:06:15.413924555Z",
+        "created_at": "2026-12-27T12:30:35.753528679Z",
         "message": {
           "role": "",
           "content": ""

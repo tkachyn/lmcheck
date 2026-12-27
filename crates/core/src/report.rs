@@ -149,15 +149,16 @@ impl Fix {
         }
     }
 
-    /// Something that the calling app can change in its requests, and whether that was tried and helped.
-    pub(crate) fn in_request(advice: &str, tried: bool) -> Self {
-        let result = if tried { " Tried on this server: it then reaches the model." } else { "" };
+    /// Something that the calling app can change in its requests and that helped when it was tried, and what else to
+    /// do.
+    pub(crate) fn tried_in_request(advice: &str, otherwise: &str) -> Self {
+        let summary = format!("{advice} Tried on this server: it then reaches the model. {otherwise}");
         Self {
             kind: FixKind::Request,
-            summary: format!("{advice}{result}"),
+            summary: summary.trim_end().to_owned(),
             command: None,
             needs_restart: false,
-            tried,
+            tried: true,
         }
     }
 }

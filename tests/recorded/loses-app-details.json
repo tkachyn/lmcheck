@@ -1,0 +1,2713 @@
+[
+  {
+    "request": {
+      "method": "GET",
+      "path": "/api/extra/version",
+      "body": null
+    },
+    "reply": {
+      "status": 404,
+      "server": "llama.cpp",
+      "body": {
+        "error": {
+          "message": "File Not Found",
+          "type": "not_found_error",
+          "code": 404
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "path": "/props",
+      "body": null
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "default_generation_settings": {
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.800000011920929,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": -1,
+            "n_predict": -1,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "Content-only",
+            "reasoning_format": "none",
+            "reasoning_in_content": false,
+            "generation_prompt": "",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "n_ctx": 8192
+        },
+        "total_slots": 4,
+        "model_alias": "/models/tiny.gguf",
+        "model_ftype": "(guessed) all F32",
+        "model_path": "/models/tiny.gguf",
+        "modalities": {
+          "vision": false,
+          "video": false,
+          "audio": false
+        },
+        "media_marker": "<__media_HmhpGgYdXF8y4WxKPaLT9LjOmsucK8ZI__>",
+        "endpoint_slots": true,
+        "endpoint_props": false,
+        "endpoint_metrics": false,
+        "ui": true,
+        "ui_settings": {},
+        "chat_template": "{%- set system = messages | selectattr('role', 'equalto', 'system') | first %}\n{%- if tools %}\n    {{- '<|im_start|>functions\\n' }}\n    {%- for tool in tools %}\n        {{- tool.function.name + ': ' + tool.function.description + '\\n' }}\n        {%- for name, field in tool.function.parameters.properties.items() %}\n            {{- '- ' + name + ' (' + field.type + '): ' + field.description + '\\n' }}\n        {%- endfor %}\n    {%- endfor %}\n    {{- '<|im_end|>\\n' }}\n{%- endif %}\n{%- if system and messages[-1].role == 'user' %}\n    {{- '<|im_start|>system\\n' + system.content + '<|im_end|>\\n' }}\n{%- endif %}\n{%- for message in messages if message.role != 'system' %}\n    {{- '<|im_start|>' + message.role + '\\n' }}\n    {%- if message.tool_calls %}\n        {%- for call in message.tool_calls %}\n            {{- '<call>' + call.function.name + '</call>' }}\n        {%- endfor %}\n    {%- else %}\n        {{- message.content }}\n    {%- endif %}\n    {{- '<|im_end|>\\n' }}\n{%- endfor %}\n{%- if add_generation_prompt %}\n    {{- '<|im_start|>assistant\\n' }}\n{%- endif %}",
+        "chat_template_caps": {
+          "supports_object_arguments": false,
+          "supports_parallel_tool_calls": true,
+          "supports_preserve_reasoning": false,
+          "supports_reasoning_effort": false,
+          "supports_string_content": true,
+          "supports_system_role": true,
+          "supports_tool_calls": true,
+          "supports_tools": true,
+          "supports_typed_content": false,
+          "reasoning_effort_levels": [],
+          "reasoning_effort_rejected": []
+        },
+        "bos_token": ",",
+        "eos_token": "<|im_end|>",
+        "build_info": "b13729-a7309679f",
+        "is_sleeping": false,
+        "cors_proxy_enabled": false
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "path": "/v1/models",
+      "body": null
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "models": [
+          {
+            "name": "/models/tiny.gguf",
+            "model": "/models/tiny.gguf",
+            "modified_at": "",
+            "size": "",
+            "digest": "",
+            "type": "model",
+            "description": "",
+            "tags": [
+              ""
+            ],
+            "capabilities": [
+              "completion"
+            ],
+            "parameters": "",
+            "details": {
+              "parent_model": "",
+              "format": "gguf",
+              "family": "",
+              "families": [
+                ""
+              ],
+              "parameter_size": "",
+              "quantization_level": ""
+            }
+          }
+        ],
+        "object": "list",
+        "data": [
+          {
+            "id": "/models/tiny.gguf",
+            "aliases": [
+              "/models/tiny.gguf"
+            ],
+            "tags": [],
+            "object": "model",
+            "architecture": {
+              "input_modalities": [
+                "text"
+              ],
+              "output_modalities": [
+                "text"
+              ]
+            },
+            "created": 1798374750,
+            "owned_by": "llamacpp",
+            "meta": {
+              "vocab_type": 2,
+              "n_vocab": 151936,
+              "n_ctx": 8192,
+              "n_ctx_train": 131072,
+              "n_embd": 32,
+              "n_params": 9734240,
+              "size": 38936960,
+              "ftype": "(guessed) all F32"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "zq7_tool",
+              "description": "Looks up a value.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "The key to look up."
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nzq7_tool: Looks up a value.\n- key (string): The key to look up.\n<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "measure",
+              "description": "For tests.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "description": "Either metric or imperial.",
+                    "enum": [
+                      "metric",
+                      "imperial"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "create_order",
+              "description": "For tests.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "customer": {
+                    "type": "object",
+                    "description": "Who pays.",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "items": {
+                    "type": "array",
+                    "description": "What is sent.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "sku": {
+                          "type": "string",
+                          "description": "Eight digits."
+                        }
+                      }
+                    }
+                  },
+                  "copy_of": {
+                    "description": "An earlier order.",
+                    "$ref": "#/properties/customer"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nmeasure: For tests.\n- unit (string): Either metric or imperial.\ncreate_order: For tests.\n- customer (object): Who pays.\n- items (array): What is sent.\n- copy_of (): An earlier order.\n<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          },
+          {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "zq7_tool",
+                  "arguments": "{\"key\":\"weather\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "zq7_tool",
+            "content": "zq7_result"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "zq7_tool",
+              "description": "Looks up a value.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "The key to look up."
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nzq7_tool: Looks up a value.\n- key (string): The key to look up.\n<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n<call>zq7_tool</call><|im_end|>\n<|im_start|>tool\nzq7_result<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "search": {
+                          "type": "string",
+                          "description": "Exact text including indentation."
+                        },
+                        "replace": {
+                          "type": "string",
+                          "description": "New text without line numbers."
+                        }
+                      },
+                      "required": [
+                        "search",
+                        "replace"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "preview",
+                      "write"
+                    ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "folder": {
+                        "type": "string",
+                        "description": "Left out to keep no copy."
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one file.\n- path (string): Location relative to the project folder.\n- edits (array): Replacements in the order they are applied.\n- mode (string): Whether anything is saved.\n- backup (object): What happens to the old text.\n<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software zqvsaaaa."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is zqvraaaa."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one zqvqaaaa.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "zqvpaaaa": {
+                    "type": "string",
+                    "description": "Location relative to the project zqvoaaaa."
+                  },
+                  "zqvnaaaa": {
+                    "type": "array",
+                    "description": "Replacements in the order they are zqvmaaaa.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvlaaaa": {
+                          "type": "string",
+                          "description": "Exact text including zqvkaaaa."
+                        },
+                        "zqvjaaaa": {
+                          "type": "string",
+                          "description": "New text without line zqviaaaa."
+                        }
+                      },
+                      "required": [
+                        "zqvlaaaa",
+                        "zqvjaaaa"
+                      ]
+                    }
+                  },
+                  "zqvhaaaa": {
+                    "type": "string",
+                    "description": "Whether anything is zqvgaaaa.",
+                    "enum": [
+                      "zqvfaaaa",
+                      "zqveaaaa"
+                    ]
+                  },
+                  "zqvdaaaa": {
+                    "type": "object",
+                    "description": "What happens to the old zqvcaaaa.",
+                    "properties": {
+                      "zqvbaaaa": {
+                        "type": "string",
+                        "description": "Left out to keep no zqvaaaaa."
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "zqvpaaaa",
+                  "zqvnaaaa"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one zqvqaaaa.\n- zqvpaaaa (string): Location relative to the project zqvoaaaa.\n- zqvnaaaa (array): Replacements in the order they are zqvmaaaa.\n- zqvhaaaa (string): Whether anything is zqvgaaaa.\n- zqvdaaaa (object): What happens to the old zqvcaaaa.\n<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software zqvsaaaa.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is zqvraaaa.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvabaaa": {
+                          "type": "string",
+                          "description": "zqvzaaaa text including indentation."
+                        },
+                        "zqvyaaaa": {
+                          "type": "string",
+                          "description": "zqvxaaaa text without line numbers."
+                        }
+                      },
+                      "required": [
+                        "zqvabaaa",
+                        "zqvyaaaa"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "preview",
+                      "write"
+                    ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "zqvuaaaa": {
+                        "type": "string",
+                        "description": "zqvtaaaa out to keep no copy."
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one file.\n- path (string): Location relative to the project folder.\n- edits (array): Replacements in the order they are applied.\n- mode (string): Whether anything is saved.\n- backup (object): What happens to the old text.\n<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvibaaa": {
+                          "type": "string",
+                          "description": "zqvhbaaa"
+                        },
+                        "zqvgbaaa": {
+                          "type": "string",
+                          "description": "zqvfbaaa"
+                        }
+                      },
+                      "required": [
+                        "zqvibaaa",
+                        "zqvgbaaa"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "zqvebaaa",
+                      "zqvdbaaa"
+                    ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "zqvcbaaa": {
+                        "type": "string",
+                        "description": "zqvbbaaa"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one file.\n- path (string): Location relative to the project folder.\n- edits (array): Replacements in the order they are applied.\n- mode (string): Whether anything is saved.\n- backup (object): What happens to the old text.\n<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvqbaaa": {
+                          "type": "string",
+                          "description": "zqvpbaaa"
+                        },
+                        "zqvobaaa": {
+                          "type": "string",
+                          "description": "zqvnbaaa"
+                        }
+                      },
+                      "required": [
+                        "zqvqbaaa",
+                        "zqvobaaa"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "zqvmbaaa",
+                      "zqvlbaaa"
+                    ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "zqvkbaaa": {
+                        "type": "string",
+                        "description": "zqvjbaaa"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one file.\n- path (string): Location relative to the project folder.\n- edits (array): Replacements in the order they are applied.\n- mode (string): Whether anything is saved.\n- backup (object): What happens to the old text.\n<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "Changing the parser now.",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"parser\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were updated."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "search": {
+                          "type": "string",
+                          "description": "Exact text including indentation."
+                        },
+                        "replace": {
+                          "type": "string",
+                          "description": "New text without line numbers."
+                        }
+                      },
+                      "required": [
+                        "search",
+                        "replace"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "preview",
+                      "write"
+                    ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "folder": {
+                        "type": "string",
+                        "description": "Left out to keep no copy."
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one file.\n- path (string): Location relative to the project folder.\n- edits (array): Replacements in the order they are applied.\n- mode (string): Whether anything is saved.\n- backup (object): What happens to the old text.\n<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n<call>edit_file</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software zqvvaaaa."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is zqvuaaaa."
+          },
+          {
+            "role": "assistant",
+            "content": "Changing the parser zqvtaaaa.",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"zqvsaaaa\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were zqvraaaa."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one zqvqaaaa.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "zqvpaaaa": {
+                    "type": "string",
+                    "description": "Location relative to the project zqvoaaaa."
+                  },
+                  "zqvnaaaa": {
+                    "type": "array",
+                    "description": "Replacements in the order they are zqvmaaaa.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvlaaaa": {
+                          "type": "string",
+                          "description": "Exact text including zqvkaaaa."
+                        },
+                        "zqvjaaaa": {
+                          "type": "string",
+                          "description": "New text without line zqviaaaa."
+                        }
+                      },
+                      "required": [
+                        "zqvlaaaa",
+                        "zqvjaaaa"
+                      ]
+                    }
+                  },
+                  "zqvhaaaa": {
+                    "type": "string",
+                    "description": "Whether anything is zqvgaaaa.",
+                    "enum": [
+                      "zqvfaaaa",
+                      "zqveaaaa"
+                    ]
+                  },
+                  "zqvdaaaa": {
+                    "type": "object",
+                    "description": "What happens to the old zqvcaaaa.",
+                    "properties": {
+                      "zqvbaaaa": {
+                        "type": "string",
+                        "description": "Left out to keep no zqvaaaaa."
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "zqvpaaaa",
+                  "zqvnaaaa"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one zqvqaaaa.\n- zqvpaaaa (string): Location relative to the project zqvoaaaa.\n- zqvnaaaa (array): Replacements in the order they are zqvmaaaa.\n- zqvhaaaa (string): Whether anything is zqvgaaaa.\n- zqvdaaaa (object): What happens to the old zqvcaaaa.\n<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is zqvuaaaa.<|im_end|>\n<|im_start|>assistant\n<call>edit_file</call><|im_end|>\n<|im_start|>tool\nTwo places were zqvraaaa.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "zqvgbaaa are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "zqvfbaaa the parser now.",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"parser\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were updated."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvdbaaa": {
+                          "type": "string",
+                          "description": "zqvcbaaa text including indentation."
+                        },
+                        "zqvbbaaa": {
+                          "type": "string",
+                          "description": "zqvabaaa text without line numbers."
+                        }
+                      },
+                      "required": [
+                        "zqvdbaaa",
+                        "zqvbbaaa"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "preview",
+                      "write"
+                    ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "zqvxaaaa": {
+                        "type": "string",
+                        "description": "zqvwaaaa out to keep no copy."
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one file.\n- path (string): Location relative to the project folder.\n- edits (array): Replacements in the order they are applied.\n- mode (string): Whether anything is saved.\n- backup (object): What happens to the old text.\n<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n<call>edit_file</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "zqvrbaaa"
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "zqvqbaaa",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"zqvpbaaa\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were updated."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvobaaa": {
+                          "type": "string",
+                          "description": "zqvnbaaa"
+                        },
+                        "zqvmbaaa": {
+                          "type": "string",
+                          "description": "zqvlbaaa"
+                        }
+                      },
+                      "required": [
+                        "zqvobaaa",
+                        "zqvmbaaa"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "zqvkbaaa",
+                      "zqvjbaaa"
+                    ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "zqvibaaa": {
+                        "type": "string",
+                        "description": "zqvhbaaa"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one file.\n- path (string): Location relative to the project folder.\n- edits (array): Replacements in the order they are applied.\n- mode (string): Whether anything is saved.\n- backup (object): What happens to the old text.\n<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n<call>edit_file</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "zqvccaaa"
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "zqvbcaaa",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"zqvacaaa\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were updated."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvzbaaa": {
+                          "type": "string",
+                          "description": "zqvybaaa"
+                        },
+                        "zqvxbaaa": {
+                          "type": "string",
+                          "description": "zqvwbaaa"
+                        }
+                      },
+                      "required": [
+                        "zqvzbaaa",
+                        "zqvxbaaa"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "zqvvbaaa",
+                      "zqvubaaa"
+                    ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "zqvtbaaa": {
+                        "type": "string",
+                        "description": "zqvsbaaa"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one file.\n- path (string): Location relative to the project folder.\n- edits (array): Replacements in the order they are applied.\n- mode (string): Whether anything is saved.\n- backup (object): What happens to the old text.\n<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n<call>edit_file</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "Changing the parser now.",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"parser\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were updated."
+          },
+          {
+            "role": "assistant",
+            "content": "The function has its new name."
+          },
+          {
+            "role": "user",
+            "content": "Thank you, now update the documentation as well."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "search": {
+                          "type": "string",
+                          "description": "Exact text including indentation."
+                        },
+                        "replace": {
+                          "type": "string",
+                          "description": "New text without line numbers."
+                        }
+                      },
+                      "required": [
+                        "search",
+                        "replace"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "preview",
+                      "write"
+                    ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "folder": {
+                        "type": "string",
+                        "description": "Left out to keep no copy."
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one file.\n- path (string): Location relative to the project folder.\n- edits (array): Replacements in the order they are applied.\n- mode (string): Whether anything is saved.\n- backup (object): What happens to the old text.\n<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n<call>edit_file</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\nThe function has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as well.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software zqvxaaaa."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is zqvwaaaa."
+          },
+          {
+            "role": "assistant",
+            "content": "Changing the parser zqvvaaaa.",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"zqvuaaaa\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were zqvtaaaa."
+          },
+          {
+            "role": "assistant",
+            "content": "The function has its new zqvsaaaa."
+          },
+          {
+            "role": "user",
+            "content": "Thank you, now update the documentation as zqvraaaa."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one zqvqaaaa.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "zqvpaaaa": {
+                    "type": "string",
+                    "description": "Location relative to the project zqvoaaaa."
+                  },
+                  "zqvnaaaa": {
+                    "type": "array",
+                    "description": "Replacements in the order they are zqvmaaaa.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvlaaaa": {
+                          "type": "string",
+                          "description": "Exact text including zqvkaaaa."
+                        },
+                        "zqvjaaaa": {
+                          "type": "string",
+                          "description": "New text without line zqviaaaa."
+                        }
+                      },
+                      "required": [
+                        "zqvlaaaa",
+                        "zqvjaaaa"
+                      ]
+                    }
+                  },
+                  "zqvhaaaa": {
+                    "type": "string",
+                    "description": "Whether anything is zqvgaaaa.",
+                    "enum": [
+                      "zqvfaaaa",
+                      "zqveaaaa"
+                    ]
+                  },
+                  "zqvdaaaa": {
+                    "type": "object",
+                    "description": "What happens to the old zqvcaaaa.",
+                    "properties": {
+                      "zqvbaaaa": {
+                        "type": "string",
+                        "description": "Left out to keep no zqvaaaaa."
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "zqvpaaaa",
+                  "zqvnaaaa"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one zqvqaaaa.\n- zqvpaaaa (string): Location relative to the project zqvoaaaa.\n- zqvnaaaa (array): Replacements in the order they are zqvmaaaa.\n- zqvhaaaa (string): Whether anything is zqvgaaaa.\n- zqvdaaaa (object): What happens to the old zqvcaaaa.\n<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software zqvxaaaa.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is zqvwaaaa.<|im_end|>\n<|im_start|>assistant\n<call>edit_file</call><|im_end|>\n<|im_start|>tool\nTwo places were zqvtaaaa.<|im_end|>\n<|im_start|>assistant\nThe function has its new zqvsaaaa.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as zqvraaaa.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "zqvhbaaa the parser now.",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"parser\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were updated."
+          },
+          {
+            "role": "assistant",
+            "content": "The function has its new name."
+          },
+          {
+            "role": "user",
+            "content": "Thank you, now update the documentation as well."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvfbaaa": {
+                          "type": "string",
+                          "description": "zqvebaaa text including indentation."
+                        },
+                        "zqvdbaaa": {
+                          "type": "string",
+                          "description": "zqvcbaaa text without line numbers."
+                        }
+                      },
+                      "required": [
+                        "zqvfbaaa",
+                        "zqvdbaaa"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "preview",
+                      "write"
+                    ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "zqvzaaaa": {
+                        "type": "string",
+                        "description": "zqvyaaaa out to keep no copy."
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one file.\n- path (string): Location relative to the project folder.\n- edits (array): Replacements in the order they are applied.\n- mode (string): Whether anything is saved.\n- backup (object): What happens to the old text.\n<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n<call>edit_file</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\nThe function has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as well.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "zqvrbaaa",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"zqvqbaaa\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were updated."
+          },
+          {
+            "role": "assistant",
+            "content": "The function has its new name."
+          },
+          {
+            "role": "user",
+            "content": "Thank you, now update the documentation as well."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvpbaaa": {
+                          "type": "string",
+                          "description": "zqvobaaa"
+                        },
+                        "zqvnbaaa": {
+                          "type": "string",
+                          "description": "zqvmbaaa"
+                        }
+                      },
+                      "required": [
+                        "zqvpbaaa",
+                        "zqvnbaaa"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "zqvlbaaa",
+                      "zqvkbaaa"
+                    ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "zqvjbaaa": {
+                        "type": "string",
+                        "description": "zqvibaaa"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one file.\n- path (string): Location relative to the project folder.\n- edits (array): Replacements in the order they are applied.\n- mode (string): Whether anything is saved.\n- backup (object): What happens to the old text.\n<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n<call>edit_file</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\nThe function has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as well.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "zqvbcaaa",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"zqvacaaa\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were updated."
+          },
+          {
+            "role": "assistant",
+            "content": "The function has its new name."
+          },
+          {
+            "role": "user",
+            "content": "Thank you, now update the documentation as well."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvzbaaa": {
+                          "type": "string",
+                          "description": "zqvybaaa"
+                        },
+                        "zqvxbaaa": {
+                          "type": "string",
+                          "description": "zqvwbaaa"
+                        }
+                      },
+                      "required": [
+                        "zqvzbaaa",
+                        "zqvxbaaa"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "zqvvbaaa",
+                      "zqvubaaa"
+                    ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "zqvtbaaa": {
+                        "type": "string",
+                        "description": "zqvsbaaa"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one file.\n- path (string): Location relative to the project folder.\n- edits (array): Replacements in the order they are applied.\n- mode (string): Whether anything is saved.\n- backup (object): What happens to the old text.\n<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n<call>edit_file</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\nThe function has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as well.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "You are a careful assistant for a small software zqvlaaaa.\n\nPlease rename the function in the parser and tell me when it is zqvkaaaa."
+          },
+          {
+            "role": "assistant",
+            "content": "Changing the parser now.",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"parser\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were zqvjaaaa."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one zqviaaaa.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "zqvhaaaa": {
+                    "type": "string",
+                    "description": "Location relative to the project zqvgaaaa."
+                  },
+                  "zqvfaaaa": {
+                    "type": "array",
+                    "description": "Replacements in the order they are zqveaaaa.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "search": {
+                          "type": "string",
+                          "description": "Exact text including indentation."
+                        },
+                        "replace": {
+                          "type": "string",
+                          "description": "New text without line numbers."
+                        }
+                      },
+                      "required": [
+                        "search",
+                        "replace"
+                      ]
+                    }
+                  },
+                  "zqvdaaaa": {
+                    "type": "string",
+                    "description": "Whether anything is zqvcaaaa.",
+                    "enum": [
+                      "preview",
+                      "write"
+                    ]
+                  },
+                  "zqvbaaaa": {
+                    "type": "object",
+                    "description": "What happens to the old zqvaaaaa.",
+                    "properties": {
+                      "folder": {
+                        "type": "string",
+                        "description": "Left out to keep no copy."
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "zqvhaaaa",
+                  "zqvfaaaa"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nedit_file: Changes the text of one zqviaaaa.\n- zqvhaaaa (string): Location relative to the project zqvgaaaa.\n- zqvfaaaa (array): Replacements in the order they are zqveaaaa.\n- zqvdaaaa (string): Whether anything is zqvcaaaa.\n- zqvbaaaa (object): What happens to the old zqvaaaaa.\n<|im_end|>\n<|im_start|>user\nYou are a careful assistant for a small software zqvlaaaa.\n\nPlease rename the function in the parser and tell me when it is zqvkaaaa.<|im_end|>\n<|im_start|>assistant\n<call>edit_file</call><|im_end|>\n<|im_start|>tool\nTwo places were zqvjaaaa.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "measure",
+              "description": "For tests.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "description": "Either metric or imperial.",
+                    "enum": [
+                      "metric",
+                      "imperial"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "create_order",
+              "description": "For tests.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "customer": {
+                    "type": "object",
+                    "description": "Who pays.",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "items": {
+                    "type": "array",
+                    "description": "What is sent.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "sku": {
+                          "type": "string",
+                          "description": "Eight digits."
+                        }
+                      }
+                    }
+                  },
+                  "copy_of": {
+                    "description": "An earlier order.",
+                    "$ref": "#/properties/customer"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nmeasure: For tests.\n- unit (string): Either metric or imperial.\ncreate_order: For tests.\n- customer (object): Who pays.\n- items (array): What is sent.\n- copy_of (): An earlier order.\n<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather zqvpaaaa?"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "measure",
+              "description": "For zqvoaaaa.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "zqvnaaaa": {
+                    "type": "string",
+                    "description": "Either metric or zqvmaaaa.",
+                    "enum": [
+                      "zqvlaaaa",
+                      "zqvkaaaa"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "create_order",
+              "description": "For zqvjaaaa.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "zqviaaaa": {
+                    "type": "object",
+                    "description": "Who zqvhaaaa.",
+                    "properties": {
+                      "zqvgaaaa": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "zqvfaaaa": {
+                    "type": "array",
+                    "description": "What is zqveaaaa.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvdaaaa": {
+                          "type": "string",
+                          "description": "Eight zqvcaaaa."
+                        }
+                      }
+                    }
+                  },
+                  "zqvbaaaa": {
+                    "description": "An earlier zqvaaaaa.",
+                    "$ref": "#/properties/zqviaaaa"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nmeasure: For zqvoaaaa.\n- zqvnaaaa (string): Either metric or zqvmaaaa.\ncreate_order: For zqvjaaaa.\n- zqviaaaa (object): Who zqvhaaaa.\n- zqvfaaaa (array): What is zqveaaaa.\n- zqvbaaaa (): An earlier zqvaaaaa.\n<|im_end|>\n<|im_start|>user\nWhat is the weather zqvpaaaa?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "measure",
+              "description": "For tests.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "description": "Either metric or imperial.",
+                    "enum": [
+                      "metric",
+                      "imperial"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "create_order",
+              "description": "For tests.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "customer": {
+                    "type": "object",
+                    "description": "Who pays.",
+                    "properties": {
+                      "zqvsaaaa": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "items": {
+                    "type": "array",
+                    "description": "What is sent.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvraaaa": {
+                          "type": "string",
+                          "description": "zqvqaaaa digits."
+                        }
+                      }
+                    }
+                  },
+                  "copy_of": {
+                    "description": "An earlier order.",
+                    "$ref": "#/properties/customer"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nmeasure: For tests.\n- unit (string): Either metric or imperial.\ncreate_order: For tests.\n- customer (object): Who pays.\n- items (array): What is sent.\n- copy_of (): An earlier order.\n<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "measure",
+              "description": "For tests.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "description": "Either metric or imperial.",
+                    "enum": [
+                      "zqvzaaaa",
+                      "zqvyaaaa"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "create_order",
+              "description": "For tests.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "customer": {
+                    "type": "object",
+                    "description": "Who pays.",
+                    "properties": {
+                      "zqvxaaaa": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "items": {
+                    "type": "array",
+                    "description": "What is sent.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvwaaaa": {
+                          "type": "string",
+                          "description": "zqvvaaaa"
+                        }
+                      }
+                    }
+                  },
+                  "copy_of": {
+                    "description": "An earlier order.",
+                    "$ref": "#/properties/customer"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nmeasure: For tests.\n- unit (string): Either metric or imperial.\ncreate_order: For tests.\n- customer (object): Who pays.\n- items (array): What is sent.\n- copy_of (): An earlier order.\n<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "measure",
+              "description": "For tests.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "description": "Either metric or imperial.",
+                    "enum": [
+                      "zqvebaaa",
+                      "zqvdbaaa"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "create_order",
+              "description": "For tests.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "customer": {
+                    "type": "object",
+                    "description": "Who pays.",
+                    "properties": {
+                      "zqvcbaaa": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "items": {
+                    "type": "array",
+                    "description": "What is sent.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvbbaaa": {
+                          "type": "string",
+                          "description": "zqvabaaa"
+                        }
+                      }
+                    }
+                  },
+                  "copy_of": {
+                    "description": "An earlier order.",
+                    "$ref": "#/properties/customer"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nmeasure: For tests.\n- unit (string): Either metric or imperial.\ncreate_order: For tests.\n- customer (object): Who pays.\n- items (array): What is sent.\n- copy_of (): An earlier order.\n<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather zqvnaaaa?"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "measure",
+              "description": "For zqvmaaaa.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "zqvlaaaa": {
+                    "type": "string",
+                    "description": "Either metric or zqvkaaaa.",
+                    "enum": [
+                      "metric",
+                      "imperial"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "create_order",
+              "description": "For zqvjaaaa.\nzqviaaaa.zqvgaaaa:\nzqvfaaaa[].zqvdaaaa: Eight zqvcaaaa.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "zqviaaaa": {
+                    "type": "object",
+                    "description": "Who zqvhaaaa.",
+                    "properties": {
+                      "zqvgaaaa": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "zqvfaaaa": {
+                    "type": "array",
+                    "description": "What is zqveaaaa.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvdaaaa": {
+                          "type": "string",
+                          "description": "Eight zqvcaaaa."
+                        }
+                      }
+                    }
+                  },
+                  "zqvbaaaa": {
+                    "description": "An earlier zqvaaaaa.",
+                    "$ref": "#/properties/zqviaaaa"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>functions\nmeasure: For zqvmaaaa.\n- zqvlaaaa (string): Either metric or zqvkaaaa.\ncreate_order: For zqvjaaaa.\nzqviaaaa.zqvgaaaa:\nzqvfaaaa[].zqvdaaaa: Eight zqvcaaaa.\n- zqviaaaa (object): Who zqvhaaaa.\n- zqvfaaaa (array): What is zqveaaaa.\n- zqvbaaaa (): An earlier zqvaaaaa.\n<|im_end|>\n<|im_start|>user\nWhat is the weather zqvnaaaa?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "system",
+            "content": "Keep to the rules of the project folder."
+          },
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software zqvcaaaa."
+          },
+          {
+            "role": "system",
+            "content": "Keep to the rules of the project zqvbaaaa."
+          },
+          {
+            "role": "user",
+            "content": "What is the weather zqvaaaaa?"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nYou are a careful assistant for a small software zqvcaaaa.<|im_end|>\n<|im_start|>user\nWhat is the weather zqvaaaaa?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "system",
+            "content": "zqvdaaaa to the rules of the project folder."
+          },
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "system",
+            "content": "zqveaaaa"
+          },
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "system",
+            "content": "zqvfaaaa"
+          },
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software zqvcaaaa.\n\nKeep to the rules of the project zqvbaaaa."
+          },
+          {
+            "role": "user",
+            "content": "What is the weather zqvaaaaa?"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nYou are a careful assistant for a small software zqvcaaaa.\n\nKeep to the rules of the project zqvbaaaa.<|im_end|>\n<|im_start|>user\nWhat is the weather zqvaaaaa?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "zq7_question"
+          }
+        ],
+        "add_generation_prompt": true
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "zq7_question"
+          }
+        ],
+        "add_generation_prompt": false
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n"
+      }
+    }
+  }
+]

@@ -12,11 +12,11 @@ random model. A finding describes the template, not the model: many models were 
 | Finished tool call refused | 2 |
 | Tool result left out of the prompt | 3 |
 | System prompt left out | 1 |
-| Messages left out | 18 |
+| Messages left out | 5 |
 | Details of tools left out | 6 |
 | Second system message refused or left out | 22 |
 | Model not told that it is its turn | 1 |
-| Time for all quick checks | median 16 ms, slowest 44 ms |
+| Time for all quick checks | median 18 ms, slowest 57 ms |
 
 Generated with `cargo run --release -p lmcheck-core --example sweep`.
 
@@ -26,9 +26,9 @@ Generated with `cargo run --release -p lmcheck-core --example sweep`.
 | Apriel-1.6-15b-Thinker-fixed | none |
 | Bielik-11B-v3.0-Instruct | `second-system-message` |
 | ByteDance-Seed-OSS | `tool-details-not-rendered` |
-| Cohere2MoE | `messages-not-rendered` |
+| Cohere2MoE | none |
 | CohereForAI-c4ai-command-r-plus-tool_use | `tool-details-not-rendered` |
-| CohereForAI-c4ai-command-r7b-12-2024-tool_use | `messages-not-rendered` |
+| CohereForAI-c4ai-command-r7b-12-2024-tool_use | none |
 | deepseek-ai-DeepSeek-R1-Distill-Llama-8B | `tools-not-rendered`, `second-system-message` |
 | deepseek-ai-DeepSeek-R1-Distill-Qwen-32B | `tools-not-rendered`, `second-system-message` |
 | deepseek-ai-DeepSeek-V3.1 | `tools-not-rendered` |
@@ -43,7 +43,7 @@ Generated with `cargo run --release -p lmcheck-core --example sweep`.
 | google-gemma-2-2b-it | `tools-not-rendered`, `tool-history-rejected`, `second-system-message` |
 | google-gemma-4-31B-it | none |
 | google-translategemma-4b-it | `tools-not-rendered`, `tool-history-rejected`, `second-system-message` |
-| gradium-Phonon-tts | `tools-not-rendered`, `tool-results-not-rendered`, `second-system-message` |
+| gradium-Phonon-tts | `tools-not-rendered`, `tool-results-not-rendered`, `messages-not-rendered`, `second-system-message` |
 | hexgrad-Kokoro-82M-tts | the server does not load this template |
 | HuggingFaceTB-SmolLM3-3B | `tools-not-rendered`, `second-system-message` |
 | ibm-granite-granite-3.3-2B-Instruct | `messages-not-rendered` |
@@ -62,32 +62,32 @@ Generated with `cargo run --release -p lmcheck-core --example sweep`.
 | LFM3 | none |
 | llama-cpp-deepseek-r1 | `messages-not-rendered`, `second-system-message` |
 | llama-cpp-rwkv-world | `tools-not-rendered`, `tool-results-not-rendered`, `second-system-message` |
-| llm-jp-llm-jp-4.1-8b-thinking | `messages-not-rendered`, `tool-details-not-rendered`, `second-system-message` |
+| llm-jp-llm-jp-4.1-8b-thinking | `tool-details-not-rendered`, `second-system-message` |
 | meetkai-functionary-medium-v3.1 | none |
 | meetkai-functionary-medium-v3.2 | none |
-| meta-llama-Llama-3.1-8B-Instruct | `messages-not-rendered` |
-| meta-llama-Llama-3.2-3B-Instruct | `messages-not-rendered` |
-| meta-llama-Llama-3.3-70B-Instruct | `messages-not-rendered` |
+| meta-llama-Llama-3.1-8B-Instruct | none |
+| meta-llama-Llama-3.2-3B-Instruct | none |
+| meta-llama-Llama-3.3-70B-Instruct | none |
 | microsoft-Phi-3.5-mini-instruct | `tools-not-rendered`, `tool-results-not-rendered` |
 | MiMo-VL | none |
-| MiniMax-M1 | `messages-not-rendered`, `second-system-message` |
+| MiniMax-M1 | `second-system-message` |
 | MiniMax-M2 | `second-system-message` |
 | MiniMax-M3 | `second-system-message` |
 | MiniMaxAI-MiniMax-Music3-tts | the server does not load this template |
-| Mistral-Small-3.2-24B-Instruct-2506 | `messages-not-rendered`, `second-system-message` |
+| Mistral-Small-3.2-24B-Instruct-2506 | `second-system-message` |
 | mistralai-Ministral-3-14B-Reasoning-2512 | `second-system-message` |
-| mistralai-Mistral-Nemo-Instruct-2407 | `system-prompt-not-rendered`, `messages-not-rendered` |
+| mistralai-Mistral-Nemo-Instruct-2407 | `system-prompt-not-rendered` |
 | mistralai-NemoChonk | none |
 | moonshotai-Kimi-K2 | none |
-| muse-glimmer | `messages-not-rendered` |
+| muse-glimmer | none |
 | muse-glimmer-1.5 | none |
 | muse-spark | none |
 | n4ze3m-tiny-voca-tts | the server does not load this template |
-| NousResearch-Hermes-2-Pro-Llama-3-8B-tool_use | `messages-not-rendered` |
-| NousResearch-Hermes-3-Llama-3.1-8B-tool_use | `messages-not-rendered` |
+| NousResearch-Hermes-2-Pro-Llama-3-8B-tool_use | none |
+| NousResearch-Hermes-3-Llama-3.1-8B-tool_use | none |
 | NVIDIA-Nemotron-3-Nano-30B-A3B-BF16 | none |
 | NVIDIA-Nemotron-Nano-v2 | `second-system-message` |
-| openai-gpt-oss-120b | `messages-not-rendered`, `tool-details-not-rendered`, `second-system-message` |
+| openai-gpt-oss-120b | `tool-details-not-rendered`, `second-system-message` |
 | openbmb-MiniCPM5-1B | none |
 | OVHaiLLM-Olala-v1.0-mini | `second-system-message` |
 | poolside-Laguna-S-2.1 | none |
@@ -109,5 +109,5 @@ Generated with `cargo run --release -p lmcheck-core --example sweep`.
 | thinkingmachines-Inkling-2-Small | `no-generation-prompt` |
 | unsloth-Apriel-1.5 | none |
 | unsloth-mistral-Devstral-Small-2507 | none |
-| upstage-Solar-Open-100B | `messages-not-rendered` |
+| upstage-Solar-Open-100B | none |
 | Zyphra-ZONOS3-Mini-tts | the server does not load this template |

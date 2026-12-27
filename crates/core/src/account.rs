@@ -2,7 +2,7 @@
 //!
 //! Searching the prompt for the text that was sent is wrong in both directions. Templates escape, trim and split text,
 //! which looks like a loss, and a lost text can stand elsewhere in the prompt. So the request is changed instead: a part
-//! has arrived if a word that was put into it appears, and it is lost only if the prompt stays exactly the same
+//! has arrived if a word that was put at its end appears, and it is lost only if the prompt stays exactly the same
 //! whatever the part contains.
 
 use serde_json::Value;
@@ -10,39 +10,51 @@ use serde_json::Value;
 use crate::engine::{Answer, Chat};
 use crate::http::Failure;
 
-/// What a part of a request is. Tool fields are nested if they are inside another field.
+type Render<'a> = &'a dyn Fn(&Chat) -> Result<Answer<String>, Failure>;
+
+/// What a part of a request is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Role {
     System,
     User,
-    /// What the assistant said, alone or next to a tool call.
+    /// An answer of the assistant.
     Assistant,
+    /// What the assistant said next to a tool call.
+    Remark,
     ToolArguments,
     ToolResult,
     ToolDescription,
-    FieldName {
-        nested: bool,
-    },
-    FieldDescription {
-        nested: bool,
-    },
+    FieldName(Level),
+    FieldDescription(Level),
     AllowedValue,
+}
+
+/// Where a tool field is. Templates often handle these differently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Level {
+    Top,
+    InField,
+    InList,
+}
+
+impl Level {
+    fn of(field: &str) -> Self {
+        match field {
+            _ if field.contains('[') => Self::InList,
+            _ if field.contains('.') => Self::InField,
+            _ => Self::Top,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Part {
     pub role: Role,
+    /// The position of the tool that this belongs to.
+    pub tool: Option<usize>,
     /// Where a tool field is, such as `edits[].path`. Empty for everything else.
     pub field: String,
     place: Place,
-}
-
-impl Part {
-    /// The pointer to the function that a tool field belongs to.
-    fn tool(&self) -> String {
-        let (Place::Text(pointer) | Place::Json(pointer) | Place::Name(pointer, _)) = &self.place;
-        pointer.split('/').take(4).collect::<Vec<_>>().join("/")
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +63,8 @@ enum Place {
     Text(String),
     /// A JSON pointer to a text that holds JSON.
     Json(String),
+    /// A JSON pointer to a number.
+    Number(String),
     /// A JSON pointer to a schema, and the name of one of its properties.
     Name(String, String),
 }
@@ -58,19 +72,21 @@ enum Place {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Fate {
     Arrived,
+    /// The prompt contains the beginning of the part, but not its end.
+    Cut,
     /// The prompt does not depend on this part.
     Lost,
-    /// The prompt depends on the part but does not show it, or the part has no word that could be changed.
+    /// The prompt depends on the part but does not show it, or the part could not be changed.
     Unclear,
 }
 
 pub(crate) type Account = Vec<(Part, Fate)>;
 
+/// How often a prompt may be asked for to judge one request. Single losses among many parts take the most.
+const MAX_RENDERS: usize = 60;
+
 /// Finds out what happened to every part of `chat`. The error is the server's refusal of the request itself.
-pub(crate) fn account(
-    chat: &Chat,
-    render: &dyn Fn(&Chat) -> Result<Answer<String>, Failure>,
-) -> Result<Answer<Account>, Failure> {
+pub(crate) fn account(chat: &Chat, render: Render) -> Result<Answer<Account>, Failure> {
     let original = match render(chat)? {
         Ok(prompt) => prompt,
         Err(refusal) => return Ok(Err(refusal)),
@@ -78,64 +94,114 @@ pub(crate) fn account(
     let request = Request::new(chat);
     let parts = request.parts();
     let mut words = Words::unused_in(&request.0);
-    let all: Vec<usize> = (0..parts.len()).collect();
-    let (changed, marks) = request.with_words(&parts, &all, &mut words);
-    let prompt = render(&changed.into_chat(chat))?.unwrap_or_default().to_lowercase();
-    let arrived =
-        |index: &usize| marks.iter().any(|(marked, word)| marked == index && prompt.contains(word.as_str()));
     let mut fates = vec![Fate::Unclear; parts.len()];
+    // Servers can refuse a tool with another field name or value, but not one with another description.
+    let is_plain = |part: &Part| {
+        part.role != Role::AllowedValue && matches!(part.place, Place::Text(_) | Place::Json(_))
+    };
+    let all: Vec<usize> = (0..parts.len()).collect();
+    let plain = positions(&parts, is_plain);
     let mut suspects = Vec::new();
-    for index in all {
-        if !marks.iter().any(|(marked, _)| *marked == index) {
-            continue;
-        }
-        if arrived(&index) {
-            set(&mut fates, index, Fate::Arrived);
-        } else {
-            suspects.push(index);
+    for chosen in [&all, &plain] {
+        let (changed, marks) = request.with_words(&parts, chosen, Change::LastWord, &mut words);
+        if let Ok(prompt) = render(&changed.into_chat(chat))? {
+            suspects = sort(&prompt, marks, &mut fates, Fate::Arrived);
+            break;
         }
     }
-    let ignores = |group: &[usize], words: &mut Words| {
-        // The second time with other words, in case the first ones happened to have no effect.
-        for _ in 0..2 {
-            let (changed, _) = request.with_words(&parts, group, words);
-            if render(&changed.into_chat(chat))?.as_ref() != Ok(&original) {
-                return Ok(false);
-            }
+    if !suspects.is_empty() {
+        let (changed, marks) = request.with_words(&parts, &suspects, Change::FirstWord, &mut words);
+        if let Ok(prompt) = render(&changed.into_chat(chat))? {
+            sort(&prompt, marks, &mut fates, Fate::Cut);
         }
-        Ok::<_, Failure>(true)
-    };
+        suspects.retain(|index| fates.get(*index) == Some(&Fate::Unclear));
+    }
     // Lost parts usually come together, so whole groups are tried before single parts.
     let mut groups = vec![suspects];
+    let mut renders = 0;
     while let Some(group) = groups.pop() {
-        if group.is_empty() {
+        if group.is_empty() || renders >= MAX_RENDERS {
             continue;
         }
-        if ignores(&group, &mut words)? {
+        let mut is_ignored = true;
+        // The second time with other words, in case the first ones happened to have no effect.
+        for _ in 0..2 {
+            let (changed, _) = request.with_words(&parts, &group, Change::Everything, &mut words);
+            renders += 1;
+            is_ignored = render(&changed.into_chat(chat))?.as_ref() == Ok(&original);
+            if !is_ignored {
+                break;
+            }
+        }
+        if is_ignored {
             for index in group {
                 set(&mut fates, index, Fate::Lost);
             }
         } else if group.len() > 1 {
             let (left, right) = group.split_at(group.len() / 2);
-            groups.extend([left.to_vec(), right.to_vec()]);
+            groups.extend([right.to_vec(), left.to_vec()]);
         }
     }
     Ok(Ok(parts.into_iter().zip(fates).collect()))
 }
 
-/// Whether `remedy` brings back the chosen parts, which are given by their position in the account: a new word is put
-/// into each of them, the remedy is applied, and the prompt has to contain all of these words.
+/// Gives the parts whose word is in the prompt this fate, and returns the others in their order.
+fn sort(prompt: &str, marks: Vec<(usize, String)>, fates: &mut [Fate], fate: Fate) -> Vec<usize> {
+    let prompt = prompt.to_lowercase();
+    let (found, mut others): (Vec<_>, Vec<_>) =
+        marks.into_iter().partition(|(_, word)| prompt.contains(word.as_str()));
+    for (index, _) in found {
+        set(fates, index, fate);
+    }
+    others.sort_unstable();
+    others.into_iter().map(|(index, _)| index).collect()
+}
+
+fn set(fates: &mut [Fate], index: usize, fate: Fate) {
+    if let Some(slot) = fates.get_mut(index) {
+        *slot = fate;
+    }
+}
+
+/// Whether `remedy` works: afterwards the prompt contains the chosen parts, which are given by their position in the
+/// account, and still everything that it contained before.
 pub(crate) fn helps(
     chat: &Chat,
+    account: &Account,
     chosen: &[usize],
     remedy: impl Fn(&Chat) -> Chat,
-    render: &dyn Fn(&Chat) -> Result<Answer<String>, Failure>,
+    render: Render,
+) -> Result<bool, Failure> {
+    let arrived = account.iter().enumerate().filter(|(_, (_, fate))| *fate == Fate::Arrived);
+    let wanted: Vec<usize> = arrived.map(|(index, _)| index).chain(chosen.iter().copied()).collect();
+    all_arrive(chat, &wanted, remedy, render)
+}
+
+/// Whether the prompt contains all parts of the request after `remedy`.
+pub(crate) fn repairs(chat: &Chat, remedy: impl Fn(&Chat) -> Chat, render: Render) -> Result<bool, Failure> {
+    let all: Vec<usize> = (0..Request::new(chat).parts().len()).collect();
+    all_arrive(chat, &all, remedy, render)
+}
+
+fn all_arrive(
+    chat: &Chat,
+    wanted: &[usize],
+    remedy: impl Fn(&Chat) -> Chat,
+    render: Render,
 ) -> Result<bool, Failure> {
     let request = Request::new(chat);
-    let (changed, marks) = request.with_words(&request.parts(), chosen, &mut Words::unused_in(&request.0));
+    let mut words = Words::unused_in(&request.0);
+    let mut wanted = wanted.to_vec();
+    wanted.sort_unstable();
+    let (changed, marks) = request.with_words(&request.parts(), &wanted, Change::LastWord, &mut words);
     let Ok(prompt) = render(&remedy(&changed.into_chat(chat)))? else { return Ok(false) };
     let prompt = prompt.to_lowercase();
-    Ok(marks.len() == chosen.len() && marks.iter().all(|(_, word)| prompt.contains(word.as_str())))
+    Ok(marks.len() == wanted.len() && marks.iter().all(|(_, word)| prompt.contains(word.as_str())))
+}
+
+/// The positions of the parts for which `wanted` holds.
+fn positions(parts: &[Part], wanted: impl Fn(&Part) -> bool) -> Vec<usize> {
+    parts.iter().enumerate().filter(|(_, part)| wanted(part)).map(|(index, _)| index).collect()
 }
 
 /// The positions of the parts that are lost and for which `wanted` holds.
@@ -147,42 +213,110 @@ pub(crate) fn lost(account: &Account, wanted: impl Fn(Role) -> bool) -> Vec<usiz
         .collect()
 }
 
-/// Repeats lost tool fields, which are given by their position in the account, in the description of their tool.
-pub(crate) fn repeat_in_tool_descriptions(chat: &Chat, lost: &[usize]) -> Chat {
+/// The positions of everything about tools that the model does not get in full, unless it can read the same in another
+/// place of that tool: many descriptions name the allowed values.
+pub(crate) fn missing_details(chat: &Chat, account: &Account) -> Vec<usize> {
+    let request = Request::new(chat);
+    let is_told = |part: &Part| {
+        let Some(text) = request.text(part) else { return false };
+        account.iter().filter(|(other, fate)| *fate == Fate::Arrived && other.tool == part.tool).any(
+            |(other, _)| {
+                let is_about = match other.role {
+                    Role::ToolDescription => true,
+                    Role::FieldDescription(_) => is_same_or_inside(&part.field, &other.field),
+                    _ => false,
+                };
+                is_about && request.text(other).is_some_and(|other| contains_words(&other, &text))
+            },
+        )
+    };
+    let details = account.iter().enumerate();
+    details
+        .filter(|(_, (part, fate))| {
+            part.tool.is_some() && matches!(fate, Fate::Lost | Fate::Cut) && !is_told(part)
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+fn is_same_or_inside(field: &str, outer: &str) -> bool {
+    field.strip_prefix(outer).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+}
+
+/// Whether `text` contains `words` as they are, and not only as a part of a longer word.
+fn contains_words(text: &str, words: &str) -> bool {
+    let words = words.trim();
+    !words.is_empty()
+        && text.match_indices(words).any(|(start, found)| {
+            let (before, rest) = text.split_at(start);
+            let after = rest.strip_prefix(found).unwrap_or_default();
+            !before.ends_with(char::is_alphanumeric) && !after.starts_with(char::is_alphanumeric)
+        })
+}
+
+/// Repeats tool fields, which are given by their position in the account, in the description of their tool.
+pub(crate) fn repeat_in_tool_descriptions(chat: &Chat, chosen: &[usize]) -> Chat {
     let mut request = Request::new(chat);
     let parts = request.parts();
-    let mut repeated: Vec<(String, &str)> = Vec::new();
-    for part in lost.iter().filter_map(|index| parts.get(*index)) {
-        let tool = part.tool();
-        if part.field.is_empty() || repeated.contains(&(tool.clone(), &part.field)) {
+    let mut repeated: Vec<(Option<usize>, &str)> = Vec::new();
+    for part in chosen.iter().filter_map(|index| parts.get(*index)) {
+        let field = (part.tool, part.field.as_str());
+        if part.field.is_empty() || repeated.contains(&field) {
             continue;
         }
-        let text_of = |other: &Part| match &other.place {
-            Place::Text(pointer) => request.0.pointer(pointer)?.as_str().map(str::to_owned),
-            Place::Json(_) | Place::Name(..) => None,
+        repeated.push(field);
+        let texts = |wanted: fn(Role) -> bool| -> Vec<String> {
+            let same = parts.iter().filter(|other| (other.tool, other.field.as_str()) == field);
+            same.filter(|other| wanted(other.role)).filter_map(|other| request.text(other)).collect()
         };
-        let same_field = || parts.iter().filter(|other| other.tool() == tool && other.field == part.field);
-        let descriptions = same_field().filter(|other| matches!(other.role, Role::FieldDescription { .. }));
-        let values: Vec<_> =
-            same_field().filter(|other| other.role == Role::AllowedValue).filter_map(text_of).collect();
-        let mut line = format!("\n{}:", part.field);
-        for text in descriptions.filter_map(text_of) {
+        let mut line = format!("{}:", part.field);
+        for text in texts(|role| matches!(role, Role::FieldDescription(_))) {
             line = format!("{line} {text}");
         }
+        let values = texts(|role| role == Role::AllowedValue);
         if !values.is_empty() {
             line = format!("{line} Allowed values: {}.", values.join(", "));
         }
-        repeated.push((tool.clone(), &part.field));
-        if let Some(Value::String(description)) = request.0.pointer_mut(&format!("{tool}/description")) {
-            description.push_str(&line);
+        let tool = part.tool.and_then(|index| request.0.pointer_mut(&format!("/tools/{index}/function")));
+        if let Some(Value::Object(tool)) = tool {
+            let described = match tool.get("description").and_then(Value::as_str) {
+                Some(text) => format!("{text}\n{line}"),
+                None => line,
+            };
+            tool.insert("description".to_owned(), Value::String(described));
         }
     }
     request.into_chat(chat)
 }
 
-fn set(fates: &mut [Fate], index: usize, fate: Fate) {
-    if let Some(slot) = fates.get_mut(index) {
-        *slot = fate;
+/// What to change in a part.
+#[derive(Clone, Copy)]
+enum Change {
+    /// The rest stays, because a template may look at how a text starts or ends.
+    LastWord,
+    FirstWord,
+    Everything,
+}
+
+impl Change {
+    /// The changed text. Fails if there is no first word apart from the last one.
+    fn apply(self, text: &str, word: &str) -> Option<String> {
+        // Words of plain letters. A text in another script has none and is replaced as a whole.
+        let mut runs = text.split(|letter: char| !letter.is_ascii_alphabetic()).filter(|run| run.len() > 1);
+        let (first, last) = (runs.next(), runs.next_back());
+        let (run, start) = match self {
+            Self::FirstWord => {
+                last?;
+                (first?, text.find(first?)?)
+            }
+            Self::LastWord => match last.or(first) {
+                Some(run) => (run, text.rfind(run)?),
+                None => (text, 0),
+            },
+            Self::Everything => (text, 0),
+        };
+        let (before, rest) = text.split_at_checked(start)?;
+        Some(format!("{before}{word}{}", rest.strip_prefix(run)?))
     }
 }
 
@@ -210,26 +344,34 @@ impl Request {
             add_message(&mut parts, &format!("/messages/{index}"), message);
         }
         for (index, tool) in list("tools") {
+            let mut fields = ToolParts { tool: index, parts: &mut parts };
             let at = format!("/tools/{index}/function");
-            if tool.pointer("/function/description").is_some_and(Value::is_string) {
-                parts.push(Part {
-                    role: Role::ToolDescription,
-                    field: String::new(),
-                    place: Place::Text(format!("{at}/description")),
-                });
+            if tool.pointer("/function/description").is_some_and(is_text) {
+                fields.add(Role::ToolDescription, "", Place::Text(format!("{at}/description")));
             }
             if let Some(schema) = tool.pointer("/function/parameters") {
-                add_schema(&mut parts, &format!("{at}/parameters"), schema, "", 0);
+                fields.add_schema(&format!("{at}/parameters"), schema, "", 0);
             }
         }
         parts
     }
 
-    /// Puts a new word into each of the chosen parts. Parts without a word to replace stay as they are.
+    /// What a part of a tool says.
+    fn text(&self, part: &Part) -> Option<String> {
+        match &part.place {
+            Place::Text(pointer) => self.0.pointer(pointer)?.as_str().map(str::to_owned),
+            Place::Number(pointer) => self.0.pointer(pointer).map(Value::to_string),
+            Place::Name(_, name) => Some(name.clone()),
+            Place::Json(_) => None,
+        }
+    }
+
+    /// Changes each of the chosen parts, which are in their order, and returns the word that was put into it.
     fn with_words(
         &self,
         parts: &[Part],
         chosen: &[usize],
+        change: Change,
         words: &mut Words,
     ) -> (Self, Vec<(usize, String)>) {
         let mut request = self.clone();
@@ -237,27 +379,28 @@ impl Request {
         // Fields inside a field come after it, and renaming that one first would move them.
         for index in chosen.iter().rev() {
             let Some(part) = parts.get(*index) else { continue };
-            let word = words.next();
-            if request.mark(&part.place, &word).is_some() {
+            let word = if matches!(part.place, Place::Number(_)) { words.number() } else { words.next() };
+            if request.mark(&part.place, change, &word).is_some() {
                 marks.push((*index, word));
             }
         }
         (request, marks)
     }
 
-    fn mark(&mut self, place: &Place, word: &str) -> Option<()> {
+    fn mark(&mut self, place: &Place, change: Change, word: &str) -> Option<()> {
         match place {
             Place::Text(pointer) => {
                 let text = self.0.pointer_mut(pointer)?;
-                *text = Value::String(replace_longest_word(text.as_str()?, word)?);
+                *text = Value::String(change.apply(text.as_str()?, word)?);
             }
             Place::Json(pointer) => {
                 let text = self.0.pointer_mut(pointer)?;
                 let mut arguments: Value = serde_json::from_str(text.as_str()?).ok()?;
                 let inner = first_text(&mut arguments)?;
-                *inner = replace_longest_word(inner, word)?;
+                *inner = change.apply(inner, word)?;
                 *text = Value::String(arguments.to_string());
             }
+            Place::Number(pointer) => *self.0.pointer_mut(pointer)? = word.parse::<u64>().ok()?.into(),
             Place::Name(pointer, name) => {
                 let schema = self.0.pointer_mut(pointer)?;
                 let properties = schema.get_mut("properties")?.as_object_mut()?;
@@ -272,34 +415,65 @@ impl Request {
                         *required = Value::String(word.to_owned());
                     }
                 }
+                let root = pointer.split('/').take(5).collect::<Vec<_>>().join("/");
+                let place = pointer.strip_prefix(&root)?;
+                let old = format!("#{place}/properties/{}", escape(name));
+                redirect(self.0.pointer_mut(&root)?, &old, &format!("#{place}/properties/{word}"));
             }
         }
         Some(())
     }
 }
 
+/// Makes references inside a schema follow a field to its new name.
+fn redirect(schema: &mut Value, old: &str, new: &str) {
+    match schema {
+        Value::Array(items) => items.iter_mut().for_each(|item| redirect(item, old, new)),
+        Value::Object(fields) => {
+            if let Some(Value::String(target)) = fields.get_mut("$ref")
+                && let Some(rest) = target.strip_prefix(old)
+                && (rest.is_empty() || rest.starts_with('/'))
+            {
+                *target = format!("{new}{rest}");
+            }
+            fields.values_mut().for_each(|field| redirect(field, old, new));
+        }
+        _ => {}
+    }
+}
+
+/// A name as a part of a JSON pointer.
+fn escape(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
+}
+
+fn is_text(value: &Value) -> bool {
+    value.as_str().is_some_and(|text| !text.trim().is_empty())
+}
+
 fn add_message(parts: &mut Vec<Part>, at: &str, message: &Value) {
+    let calls = message.get("tool_calls").and_then(Value::as_array);
     let role = match message.get("role").and_then(Value::as_str) {
         Some("system" | "developer") => Role::System,
         Some("user") => Role::User,
+        Some("assistant") if calls.is_some_and(|calls| !calls.is_empty()) => Role::Remark,
         Some("assistant") => Role::Assistant,
         Some("tool") => Role::ToolResult,
         _ => return,
     };
-    let mut add = |role, place| parts.push(Part { role, field: String::new(), place });
+    let mut add = |role, place| parts.push(Part { role, tool: None, field: String::new(), place });
     match message.get("content") {
-        Some(Value::String(text)) if !text.is_empty() => add(role, Place::Text(format!("{at}/content"))),
+        Some(text) if is_text(text) => add(role, Place::Text(format!("{at}/content"))),
         Some(Value::Array(pieces)) => {
             for (index, piece) in pieces.iter().enumerate() {
-                if piece.get("text").is_some_and(Value::is_string) {
+                if piece.get("text").is_some_and(is_text) {
                     add(role, Place::Text(format!("{at}/content/{index}/text")));
                 }
             }
         }
         _ => {}
     }
-    let calls = message.get("tool_calls").and_then(Value::as_array).into_iter().flatten();
-    for (index, call) in calls.enumerate() {
+    for (index, call) in calls.into_iter().flatten().enumerate() {
         if call.pointer("/function/arguments").is_some_and(Value::is_string) {
             let pointer = format!("{at}/tool_calls/{index}/function/arguments");
             add(Role::ToolArguments, Place::Json(pointer));
@@ -310,52 +484,76 @@ fn add_message(parts: &mut Vec<Part>, at: &str, message: &Value) {
 /// Deeper schemas than this are not looked into.
 const MAX_DEPTH: usize = 16;
 
-fn add_schema(parts: &mut Vec<Part>, at: &str, schema: &Value, field: &str, depth: usize) {
-    if depth > MAX_DEPTH {
-        return;
-    }
-    let mut add = |role, field: &str, place| parts.push(Part { role, field: field.to_owned(), place });
-    // The description of the whole parameter object says nothing about a field.
-    if !field.is_empty() && schema.get("description").is_some_and(Value::is_string) {
-        let role = Role::FieldDescription { nested: is_nested(field) };
-        add(role, field, Place::Text(format!("{at}/description")));
-    }
-    for (index, value) in schema.get("enum").and_then(Value::as_array).into_iter().flatten().enumerate() {
-        if value.is_string() {
-            add(Role::AllowedValue, field, Place::Text(format!("{at}/enum/{index}")));
-        }
-    }
-    let properties = schema.get("properties").and_then(Value::as_object);
-    for (name, property) in properties.into_iter().flatten() {
-        let inner = if field.is_empty() { name.clone() } else { format!("{field}.{name}") };
-        let place = Place::Name(at.to_owned(), name.clone());
-        let role = Role::FieldName { nested: is_nested(&inner) };
-        parts.push(Part { role, field: inner.clone(), place });
-        let pointer = format!("{at}/properties/{}", name.replace('~', "~0").replace('/', "~1"));
-        add_schema(parts, &pointer, property, &inner, depth + 1);
-    }
-    if let Some(items) = schema.get("items").filter(|items| items.is_object()) {
-        add_schema(parts, &format!("{at}/items"), items, &format!("{field}[]"), depth + 1);
-    }
-    for choice in ["anyOf", "oneOf", "allOf"] {
-        let choices = schema.get(choice).and_then(Value::as_array).into_iter().flatten();
-        for (index, schema) in choices.enumerate() {
-            add_schema(parts, &format!("{at}/{choice}/{index}"), schema, field, depth + 1);
-        }
-    }
+/// Collects the parts of one tool.
+struct ToolParts<'a> {
+    tool: usize,
+    parts: &'a mut Vec<Part>,
 }
 
-fn is_nested(field: &str) -> bool {
-    field.contains(['.', '['])
-}
+impl ToolParts<'_> {
+    fn add(&mut self, role: Role, field: &str, place: Place) {
+        self.parts.push(Part { role, tool: Some(self.tool), field: field.to_owned(), place });
+    }
 
-/// Replaces the longest run of plain letters. The rest stays, because a template may look at how a text starts or ends.
-fn replace_longest_word(text: &str, word: &str) -> Option<String> {
-    let longest = text
-        .split(|letter: char| !letter.is_ascii_alphabetic())
-        .max_by_key(|run| run.len())
-        .filter(|run| run.len() > 1)?;
-    Some(text.replacen(longest, word, 1))
+    fn add_schema(&mut self, at: &str, schema: &Value, field: &str, depth: usize) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        // The description of the whole parameter object says nothing about a field.
+        if !field.is_empty() && schema.get("description").is_some_and(is_text) {
+            let role = Role::FieldDescription(Level::of(field));
+            self.add(role, field, Place::Text(format!("{at}/description")));
+        }
+        let list = |key: &str| schema.get(key).and_then(Value::as_array).into_iter().flatten().enumerate();
+        let fixed = schema.get("const").map(|value| (format!("{at}/const"), value));
+        let values = list("enum").map(|(index, value)| (format!("{at}/enum/{index}"), value));
+        for (pointer, value) in values.chain(fixed) {
+            if is_text(value) {
+                self.add(Role::AllowedValue, field, Place::Text(pointer));
+            } else if value.is_number() {
+                self.add(Role::AllowedValue, field, Place::Number(pointer));
+            }
+        }
+        let inside = |name: &str| if field.is_empty() { name.to_owned() } else { format!("{field}.{name}") };
+        let fields = |key: &str| schema.get(key).and_then(Value::as_object).into_iter().flatten();
+        for (name, property) in fields("properties") {
+            let inner = inside(name);
+            let place = Place::Name(at.to_owned(), name.clone());
+            self.add(Role::FieldName(Level::of(&inner)), &inner, place);
+            self.add_schema(&format!("{at}/properties/{}", escape(name)), property, &inner, depth + 1);
+        }
+        // Schemas that other fields refer to.
+        for key in ["$defs", "definitions"] {
+            for (name, definition) in fields(key) {
+                self.add_schema(
+                    &format!("{at}/{key}/{}", escape(name)),
+                    definition,
+                    &inside(name),
+                    depth + 1,
+                );
+            }
+        }
+        for (key, name) in [("items", "[]"), ("additionalProperties", ".*")] {
+            if let Some(inner) = schema.get(key).filter(|inner| inner.is_object()) {
+                self.add_schema(&format!("{at}/{key}"), inner, &format!("{field}{name}"), depth + 1);
+            }
+        }
+        for key in ["items", "prefixItems"] {
+            for (index, inner) in list(key) {
+                self.add_schema(
+                    &format!("{at}/{key}/{index}"),
+                    inner,
+                    &format!("{field}[{index}]"),
+                    depth + 1,
+                );
+            }
+        }
+        for key in ["anyOf", "oneOf", "allOf"] {
+            for (index, choice) in list(key) {
+                self.add_schema(&format!("{at}/{key}/{index}"), choice, field, depth + 1);
+            }
+        }
+    }
 }
 
 fn first_text(value: &mut Value) -> Option<&mut String> {
@@ -394,6 +592,12 @@ impl Words {
         }
         word
     }
+
+    /// A number that is unlikely to stand anywhere else. It is small enough to be exact in every program.
+    fn number(&mut self) -> String {
+        self.count += 1;
+        (918_273_000_000 + u64::from(self.count)).to_string()
+    }
 }
 
 #[cfg(test)]
@@ -403,8 +607,8 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{Fate, Role, account, helps, lost, repeat_in_tool_descriptions};
-    use crate::engine::{Answer, Chat};
+    use super::{Fate, Role, account, helps, lost, missing_details, repeat_in_tool_descriptions};
+    use crate::engine::{Answer, Chat, Refusal, RefusalReason};
     use crate::http::Failure;
 
     fn chat() -> Chat {
@@ -486,11 +690,119 @@ mod tests {
         assert!(fates.iter().all(|(.., fate)| *fate == Fate::Unclear));
     }
 
+    fn with_tool(parameters: &Value) -> Chat {
+        let tool = json!({"function": {"name": "t", "description": "A tool.", "parameters": parameters}});
+        Chat { tools: vec![tool], ..Chat::default() }
+    }
+
+    /// Shows only the names and descriptions of the outer fields.
+    fn outer_fields(chat: &Chat) -> Result<Answer<String>, Failure> {
+        let tool = &chat.tools[0]["function"];
+        let mut prompt = tool["description"].as_str().unwrap_or_default().to_owned();
+        for (name, field) in tool["parameters"]["properties"].as_object().unwrap() {
+            prompt = format!("{prompt}\n{name}: {}", field["description"].as_str().unwrap_or_default());
+        }
+        Ok(Ok(prompt))
+    }
+
+    fn missing_fields(chat: &Chat) -> Vec<String> {
+        let account = account(chat, &outer_fields).unwrap().unwrap();
+        missing_details(chat, &account).into_iter().map(|index| account[index].0.field.clone()).collect()
+    }
+
     #[test]
-    fn a_text_without_words_is_not_judged() {
-        let chat = Chat { messages: vec![json!({"role": "user", "content": "1 + 1?"})], ..Chat::default() };
-        let render = |_: &Chat| Ok::<Answer<String>, Failure>(Ok(String::new()));
-        assert_eq!(account(&chat, &render).unwrap().unwrap()[0].1, Fate::Unclear);
+    fn every_kind_of_value_is_judged() {
+        let chat = with_tool(&json!({"properties": {
+            "level": {"type": "integer", "enum": [1, 2]},
+            "unit": {"type": "string", "enum": ["C", "F"]},
+            "mode": {"type": "string", "enum": ["\u{447}\u{442}\u{435}\u{43d}\u{438}\u{435}"]},
+            "kind": {"const": "file"},
+            "place": {"$ref": "#/$defs/Place"},
+            "tags": {"type": "object", "additionalProperties": {"type": "string", "description": "Any text."}}
+        }, "$defs": {"Place": {"properties": {"city": {"type": "string"}}}}}));
+        let expected = ["level", "level", "unit", "unit", "mode", "kind", "tags.*", "Place.city"];
+        assert_eq!(missing_fields(&chat), expected);
+        let account = account(&chat, &|chat| Ok(Ok(escaped(chat)))).unwrap().unwrap();
+        assert!(account.iter().all(|(_, fate)| *fate == Fate::Arrived), "{account:?}");
+    }
+
+    #[test]
+    fn values_that_the_description_names_are_not_missing() {
+        let field = |description: &str| {
+            with_tool(&json!({"properties": {
+                "mode": {"type": "string", "description": description, "enum": ["fast", "safe"]}}}))
+        };
+        assert_eq!(missing_fields(&field("Either fast or safe.")), Vec::<String>::new());
+        assert_eq!(missing_fields(&field("Use the fastest, or safe.")), ["mode"]);
+    }
+
+    /// Following the advice has to be the end of it.
+    #[test]
+    fn nothing_is_missing_after_the_advice() {
+        let mut chat = with_tool(&json!({"properties": {
+            "edits": {"items": {"properties": {"from": {"description": "Old text.", "enum": ["a", 5]}}}}}}));
+        for has_description in [true, false] {
+            if !has_description {
+                chat.tools[0]["function"].as_object_mut().unwrap().remove("description");
+            }
+            let account = account(&chat, &outer_fields).unwrap().unwrap();
+            let missing = missing_details(&chat, &account);
+            assert_eq!(missing.len(), 4);
+            let repeat = |chat: &Chat| repeat_in_tool_descriptions(chat, &missing);
+            assert!(helps(&chat, &account, &missing, repeat, &outer_fields).unwrap());
+            assert_eq!(missing_fields(&repeat(&chat)), Vec::<String>::new());
+        }
+    }
+
+    #[test]
+    fn a_text_that_is_cut_off_is_not_complete() {
+        let account = account(&chat(), &|chat| {
+            let text = chat.messages[1]["content"].as_str().unwrap();
+            Ok(Ok(text.chars().take(9).collect()))
+        });
+        let account = account.unwrap().unwrap();
+        assert_eq!((account[1].0.role, account[1].1), (Role::User, Fate::Cut));
+    }
+
+    fn refusal() -> Refusal {
+        Refusal { status: 400, message: String::new(), reason: RefusalReason::Other }
+    }
+
+    #[test]
+    fn references_follow_a_renamed_field() {
+        let chat = with_tool(&json!({"properties": {
+            "from": {"type": "object", "properties": {"path": {"type": "string"}}},
+            "from_two": {"$ref": "#/properties/from"},
+            "to": {"$ref": "#/properties/from/properties/path"}}}));
+        // Refuses references to nothing, as llama-server does.
+        let render = |chat: &Chat| {
+            let schema = &chat.tools[0]["function"]["parameters"];
+            for field in schema["properties"].as_object().unwrap().values() {
+                let target = field.get("$ref").and_then(Value::as_str).unwrap_or("#");
+                if schema.pointer(&target[1..]).is_none() {
+                    return Ok(Err(refusal()));
+                }
+            }
+            Ok(Ok(escaped(chat)))
+        };
+        let account = account(&chat, &render).unwrap().unwrap();
+        assert!(account.iter().all(|(_, fate)| *fate == Fate::Arrived), "{account:?}");
+    }
+
+    #[test]
+    fn descriptions_are_judged_even_if_no_name_can_be_changed() {
+        let renders = Cell::new(0);
+        let render = |chat: &Chat| {
+            renders.set(renders.get() + 1);
+            let is_known = chat.tools[0].pointer("/function/parameters/properties/path").is_some();
+            Ok(if is_known { Ok(escaped(chat)) } else { Err(refusal()) })
+        };
+        let account = account(&chat(), &render).unwrap().unwrap();
+        for (part, fate) in account {
+            let is_plain = !matches!(part.role, Role::FieldName(_) | Role::AllowedValue);
+            assert_eq!(fate, if is_plain { Fate::Arrived } else { Fate::Unclear }, "{part:?}");
+        }
+        assert_eq!(renders.get(), 3);
     }
 
     #[test]
@@ -513,12 +825,20 @@ mod tests {
             Ok::<Answer<String>, Failure>(Ok(chat.tools[0]["function"]["description"].to_string()))
         };
         let account = account(&chat(), &only_descriptions).unwrap().unwrap();
-        let fields = lost(&account, |role| matches!(role, Role::FieldName { .. } | Role::AllowedValue));
+        let fields = lost(&account, |role| matches!(role, Role::FieldName(_) | Role::AllowedValue));
         assert_eq!(fields.len(), 6);
         let repeat = |chat: &Chat| repeat_in_tool_descriptions(chat, &fields);
-        assert!(helps(&chat(), &fields, repeat, &only_descriptions).unwrap());
-        assert!(!helps(&chat(), &fields, Clone::clone, &only_descriptions).unwrap());
+        assert!(helps(&chat(), &account, &fields, repeat, &only_descriptions).unwrap());
+        assert!(!helps(&chat(), &account, &fields, Clone::clone, &only_descriptions).unwrap());
         let repeat_first = |chat: &Chat| repeat_in_tool_descriptions(chat, &fields[..1]);
-        assert!(!helps(&chat(), &fields, repeat_first, &only_descriptions).unwrap());
+        assert!(!helps(&chat(), &account, &fields, repeat_first, &only_descriptions).unwrap());
+        let loses_message = |chat: &Chat| {
+            let is_changed = chat.tools[0].to_string().contains("Allowed values");
+            only_descriptions(chat).map(|answer| {
+                answer.map(|text| if is_changed { text } else { format!("{text}{}", chat.messages[0]) })
+            })
+        };
+        let before = super::account(&chat(), &loses_message).unwrap().unwrap();
+        assert!(!helps(&chat(), &before, &fields, repeat, &loses_message).unwrap());
     }
 }

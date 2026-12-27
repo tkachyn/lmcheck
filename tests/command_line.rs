@@ -362,7 +362,7 @@ fn check_list() {
       tool-history-rejected       A finished tool call in the conversation causes an error
       tool-results-not-rendered   The result of a tool call is missing from the prompt
       system-prompt-not-rendered  The system prompt is missing from the prompt, always or at one point of a conversation
-      messages-not-rendered       Messages of the conversation are missing from the prompt
+      messages-not-rendered       Messages or tool calls of the conversation are missing from the prompt
       tool-details-not-rendered   The prompt contains the tools, but not all of their descriptions, fields and allowed values
       second-system-message       The server refuses or loses a second system message
       no-generation-prompt        The prompt never tells the model that it is its turn

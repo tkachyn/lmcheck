@@ -93,7 +93,7 @@
           "video": false,
           "audio": false
         },
-        "media_marker": "<__media_l7sksSQkSrg4XfzXJ4ITQjRdQCTCuK3O__>",
+        "media_marker": "<__media_to3FfBNCQArK15MUj68HHCmo7mqujpqP__>",
         "endpoint_slots": true,
         "endpoint_props": false,
         "endpoint_metrics": false,
@@ -176,7 +176,7 @@
                 "text"
               ]
             },
-            "created": 1798373246,
+            "created": 1798374641,
             "owned_by": "llamacpp",
             "meta": {
               "vocab_type": 2,
@@ -353,6 +353,16 @@
                       "preview",
                       "write"
                     ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "folder": {
+                        "type": "string",
+                        "description": "Left out to keep no copy."
+                      }
+                    }
                   }
                 },
                 "required": [
@@ -369,7 +379,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful assistant for a small software project.\n\nYou are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Please rename the function in the parser and tell me when it is ready.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful assistant for a small software project.\n\nYou are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}, \"backup\": {\"type\": \"object\", \"description\": \"What happens to the old text.\", \"properties\": {\"folder\": {\"type\": \"string\", \"description\": \"Left out to keep no copy.\"}}}}, \"required\": [\"path\", \"edits\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Please rename the function in the parser and tell me when it is ready.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
       }
     }
   },
@@ -381,11 +391,11 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvoaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvsaaaa."
           },
           {
             "role": "user",
-            "content": "Please rename the zqvnaaaa in the parser and tell me when it is ready."
+            "content": "Please rename the function in the parser and tell me when it is zqvraaaa."
           }
         ],
         "tools": [
@@ -393,47 +403,57 @@
             "type": "function",
             "function": {
               "name": "edit_file",
-              "description": "zqvmaaaa the text of one file.",
+              "description": "Changes the text of one zqvqaaaa.",
               "parameters": {
                 "type": "object",
                 "properties": {
-                  "zqvlaaaa": {
+                  "zqvpaaaa": {
                     "type": "string",
-                    "description": "Location zqvkaaaa to the project folder."
+                    "description": "Location relative to the project zqvoaaaa."
                   },
-                  "zqvjaaaa": {
+                  "zqvnaaaa": {
                     "type": "array",
-                    "description": "zqviaaaa in the order they are applied.",
+                    "description": "Replacements in the order they are zqvmaaaa.",
                     "items": {
                       "type": "object",
                       "properties": {
-                        "zqvhaaaa": {
+                        "zqvlaaaa": {
                           "type": "string",
-                          "description": "Exact text including zqvgaaaa."
+                          "description": "Exact text including zqvkaaaa."
                         },
-                        "zqvfaaaa": {
+                        "zqvjaaaa": {
                           "type": "string",
-                          "description": "New text without line zqveaaaa."
+                          "description": "New text without line zqviaaaa."
                         }
                       },
                       "required": [
-                        "zqvhaaaa",
-                        "zqvfaaaa"
+                        "zqvlaaaa",
+                        "zqvjaaaa"
                       ]
                     }
                   },
-                  "zqvdaaaa": {
+                  "zqvhaaaa": {
                     "type": "string",
-                    "description": "Whether zqvcaaaa is saved.",
+                    "description": "Whether anything is zqvgaaaa.",
                     "enum": [
-                      "zqvbaaaa",
-                      "zqvaaaaa"
+                      "zqvfaaaa",
+                      "zqveaaaa"
                     ]
+                  },
+                  "zqvdaaaa": {
+                    "type": "object",
+                    "description": "What happens to the old zqvcaaaa.",
+                    "properties": {
+                      "zqvbaaaa": {
+                        "type": "string",
+                        "description": "Left out to keep no zqvaaaaa."
+                      }
+                    }
                   }
                 },
                 "required": [
-                  "zqvlaaaa",
-                  "zqvjaaaa"
+                  "zqvpaaaa",
+                  "zqvnaaaa"
                 ]
               }
             }
@@ -445,7 +465,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful zqvoaaaa for a small software project.\n\nYou are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Please rename the zqvnaaaa in the parser and tell me when it is ready.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful assistant for a small software zqvsaaaa.\n\nYou are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"edit_file\", \"description\": \"Changes the text of one zqvqaaaa.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvpaaaa\": {\"type\": \"string\", \"description\": \"Location relative to the project zqvoaaaa.\"}, \"zqvnaaaa\": {\"type\": \"array\", \"description\": \"Replacements in the order they are zqvmaaaa.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvkaaaa.\"}, \"zqvjaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqviaaaa.\"}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}, \"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Whether anything is zqvgaaaa.\", \"enum\": [\"zqvfaaaa\", \"zqveaaaa\"]}, \"zqvdaaaa\": {\"type\": \"object\", \"description\": \"What happens to the old zqvcaaaa.\", \"properties\": {\"zqvbaaaa\": {\"type\": \"string\", \"description\": \"Left out to keep no zqvaaaaa.\"}}}}, \"required\": [\"zqvpaaaa\", \"zqvnaaaa\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Please rename the function in the parser and tell me when it is zqvraaaa.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
       }
     }
   },
@@ -525,6 +545,16 @@
                       "preview",
                       "write"
                     ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "folder": {
+                        "type": "string",
+                        "description": "Left out to keep no copy."
+                      }
+                    }
                   }
                 },
                 "required": [
@@ -541,7 +571,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful assistant for a small software project.\n\nYou are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Please rename the function in the parser and tell me when it is ready.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>Changing the parser now.\n<tool_call>\n{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}\n</tool_call><|end_of_text|>\n<|start_of_role|>user<|end_of_role|>\n<tool_response>\nTwo places were updated.\n</tool_response><|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful assistant for a small software project.\n\nYou are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}, \"backup\": {\"type\": \"object\", \"description\": \"What happens to the old text.\", \"properties\": {\"folder\": {\"type\": \"string\", \"description\": \"Left out to keep no copy.\"}}}}, \"required\": [\"path\", \"edits\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Please rename the function in the parser and tell me when it is ready.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>Changing the parser now.\n<tool_call>\n{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}\n</tool_call><|end_of_text|>\n<|start_of_role|>user<|end_of_role|>\n<tool_response>\nTwo places were updated.\n</tool_response><|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
       }
     }
   },
@@ -553,22 +583,22 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvraaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvvaaaa."
           },
           {
             "role": "user",
-            "content": "Please rename the zqvqaaaa in the parser and tell me when it is ready."
+            "content": "Please rename the function in the parser and tell me when it is zqvuaaaa."
           },
           {
             "role": "assistant",
-            "content": "zqvpaaaa the parser now.",
+            "content": "Changing the parser zqvtaaaa.",
             "tool_calls": [
               {
                 "id": "call12345",
                 "type": "function",
                 "function": {
                   "name": "edit_file",
-                  "arguments": "{\"path\":\"zqvoaaaa\",\"edits\":[],\"mode\":\"write\"}"
+                  "arguments": "{\"path\":\"zqvsaaaa\",\"edits\":[],\"mode\":\"write\"}"
                 }
               }
             ]
@@ -577,7 +607,7 @@
             "role": "tool",
             "tool_call_id": "call12345",
             "name": "edit_file",
-            "content": "Two places were zqvnaaaa."
+            "content": "Two places were zqvraaaa."
           }
         ],
         "tools": [
@@ -585,47 +615,57 @@
             "type": "function",
             "function": {
               "name": "edit_file",
-              "description": "zqvmaaaa the text of one file.",
+              "description": "Changes the text of one zqvqaaaa.",
               "parameters": {
                 "type": "object",
                 "properties": {
-                  "zqvlaaaa": {
+                  "zqvpaaaa": {
                     "type": "string",
-                    "description": "Location zqvkaaaa to the project folder."
+                    "description": "Location relative to the project zqvoaaaa."
                   },
-                  "zqvjaaaa": {
+                  "zqvnaaaa": {
                     "type": "array",
-                    "description": "zqviaaaa in the order they are applied.",
+                    "description": "Replacements in the order they are zqvmaaaa.",
                     "items": {
                       "type": "object",
                       "properties": {
-                        "zqvhaaaa": {
+                        "zqvlaaaa": {
                           "type": "string",
-                          "description": "Exact text including zqvgaaaa."
+                          "description": "Exact text including zqvkaaaa."
                         },
-                        "zqvfaaaa": {
+                        "zqvjaaaa": {
                           "type": "string",
-                          "description": "New text without line zqveaaaa."
+                          "description": "New text without line zqviaaaa."
                         }
                       },
                       "required": [
-                        "zqvhaaaa",
-                        "zqvfaaaa"
+                        "zqvlaaaa",
+                        "zqvjaaaa"
                       ]
                     }
                   },
-                  "zqvdaaaa": {
+                  "zqvhaaaa": {
                     "type": "string",
-                    "description": "Whether zqvcaaaa is saved.",
+                    "description": "Whether anything is zqvgaaaa.",
                     "enum": [
-                      "zqvbaaaa",
-                      "zqvaaaaa"
+                      "zqvfaaaa",
+                      "zqveaaaa"
                     ]
+                  },
+                  "zqvdaaaa": {
+                    "type": "object",
+                    "description": "What happens to the old zqvcaaaa.",
+                    "properties": {
+                      "zqvbaaaa": {
+                        "type": "string",
+                        "description": "Left out to keep no zqvaaaaa."
+                      }
+                    }
                   }
                 },
                 "required": [
-                  "zqvlaaaa",
-                  "zqvjaaaa"
+                  "zqvpaaaa",
+                  "zqvnaaaa"
                 ]
               }
             }
@@ -637,7 +677,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful zqvraaaa for a small software project.\n\nYou are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Please rename the zqvqaaaa in the parser and tell me when it is ready.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>zqvpaaaa the parser now.\n<tool_call>\n{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvoaaaa\", \"edits\": [], \"mode\": \"write\"}}\n</tool_call><|end_of_text|>\n<|start_of_role|>user<|end_of_role|>\n<tool_response>\nTwo places were zqvnaaaa.\n</tool_response><|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful assistant for a small software zqvvaaaa.\n\nYou are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"edit_file\", \"description\": \"Changes the text of one zqvqaaaa.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvpaaaa\": {\"type\": \"string\", \"description\": \"Location relative to the project zqvoaaaa.\"}, \"zqvnaaaa\": {\"type\": \"array\", \"description\": \"Replacements in the order they are zqvmaaaa.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvkaaaa.\"}, \"zqvjaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqviaaaa.\"}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}, \"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Whether anything is zqvgaaaa.\", \"enum\": [\"zqvfaaaa\", \"zqveaaaa\"]}, \"zqvdaaaa\": {\"type\": \"object\", \"description\": \"What happens to the old zqvcaaaa.\", \"properties\": {\"zqvbaaaa\": {\"type\": \"string\", \"description\": \"Left out to keep no zqvaaaaa.\"}}}}, \"required\": [\"zqvpaaaa\", \"zqvnaaaa\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Please rename the function in the parser and tell me when it is zqvuaaaa.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>Changing the parser zqvtaaaa.\n<tool_call>\n{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvsaaaa\", \"edits\": [], \"mode\": \"write\"}}\n</tool_call><|end_of_text|>\n<|start_of_role|>user<|end_of_role|>\n<tool_response>\nTwo places were zqvraaaa.\n</tool_response><|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
       }
     }
   },
@@ -725,6 +765,16 @@
                       "preview",
                       "write"
                     ]
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "What happens to the old text.",
+                    "properties": {
+                      "folder": {
+                        "type": "string",
+                        "description": "Left out to keep no copy."
+                      }
+                    }
                   }
                 },
                 "required": [
@@ -741,7 +791,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful assistant for a small software project.\n\nYou are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Please rename the function in the parser and tell me when it is ready.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>Changing the parser now.\n<tool_call>\n{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}\n</tool_call><|end_of_text|>\n<|start_of_role|>user<|end_of_role|>\n<tool_response>\nTwo places were updated.\n</tool_response><|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>The function has its new name.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Thank you, now update the documentation as well.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful assistant for a small software project.\n\nYou are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}, \"backup\": {\"type\": \"object\", \"description\": \"What happens to the old text.\", \"properties\": {\"folder\": {\"type\": \"string\", \"description\": \"Left out to keep no copy.\"}}}}, \"required\": [\"path\", \"edits\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Please rename the function in the parser and tell me when it is ready.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>Changing the parser now.\n<tool_call>\n{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}\n</tool_call><|end_of_text|>\n<|start_of_role|>user<|end_of_role|>\n<tool_response>\nTwo places were updated.\n</tool_response><|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>The function has its new name.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Thank you, now update the documentation as well.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
       }
     }
   },
@@ -753,22 +803,22 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvtaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvxaaaa."
           },
           {
             "role": "user",
-            "content": "Please rename the zqvsaaaa in the parser and tell me when it is ready."
+            "content": "Please rename the function in the parser and tell me when it is zqvwaaaa."
           },
           {
             "role": "assistant",
-            "content": "zqvraaaa the parser now.",
+            "content": "Changing the parser zqvvaaaa.",
             "tool_calls": [
               {
                 "id": "call12345",
                 "type": "function",
                 "function": {
                   "name": "edit_file",
-                  "arguments": "{\"path\":\"zqvqaaaa\",\"edits\":[],\"mode\":\"write\"}"
+                  "arguments": "{\"path\":\"zqvuaaaa\",\"edits\":[],\"mode\":\"write\"}"
                 }
               }
             ]
@@ -777,15 +827,15 @@
             "role": "tool",
             "tool_call_id": "call12345",
             "name": "edit_file",
-            "content": "Two places were zqvpaaaa."
+            "content": "Two places were zqvtaaaa."
           },
           {
             "role": "assistant",
-            "content": "The zqvoaaaa has its new name."
+            "content": "The function has its new zqvsaaaa."
           },
           {
             "role": "user",
-            "content": "Thank you, now update the zqvnaaaa as well."
+            "content": "Thank you, now update the documentation as zqvraaaa."
           }
         ],
         "tools": [
@@ -793,47 +843,57 @@
             "type": "function",
             "function": {
               "name": "edit_file",
-              "description": "zqvmaaaa the text of one file.",
+              "description": "Changes the text of one zqvqaaaa.",
               "parameters": {
                 "type": "object",
                 "properties": {
-                  "zqvlaaaa": {
+                  "zqvpaaaa": {
                     "type": "string",
-                    "description": "Location zqvkaaaa to the project folder."
+                    "description": "Location relative to the project zqvoaaaa."
                   },
-                  "zqvjaaaa": {
+                  "zqvnaaaa": {
                     "type": "array",
-                    "description": "zqviaaaa in the order they are applied.",
+                    "description": "Replacements in the order they are zqvmaaaa.",
                     "items": {
                       "type": "object",
                       "properties": {
-                        "zqvhaaaa": {
+                        "zqvlaaaa": {
                           "type": "string",
-                          "description": "Exact text including zqvgaaaa."
+                          "description": "Exact text including zqvkaaaa."
                         },
-                        "zqvfaaaa": {
+                        "zqvjaaaa": {
                           "type": "string",
-                          "description": "New text without line zqveaaaa."
+                          "description": "New text without line zqviaaaa."
                         }
                       },
                       "required": [
-                        "zqvhaaaa",
-                        "zqvfaaaa"
+                        "zqvlaaaa",
+                        "zqvjaaaa"
                       ]
                     }
                   },
-                  "zqvdaaaa": {
+                  "zqvhaaaa": {
                     "type": "string",
-                    "description": "Whether zqvcaaaa is saved.",
+                    "description": "Whether anything is zqvgaaaa.",
                     "enum": [
-                      "zqvbaaaa",
-                      "zqvaaaaa"
+                      "zqvfaaaa",
+                      "zqveaaaa"
                     ]
+                  },
+                  "zqvdaaaa": {
+                    "type": "object",
+                    "description": "What happens to the old zqvcaaaa.",
+                    "properties": {
+                      "zqvbaaaa": {
+                        "type": "string",
+                        "description": "Left out to keep no zqvaaaaa."
+                      }
+                    }
                   }
                 },
                 "required": [
-                  "zqvlaaaa",
-                  "zqvjaaaa"
+                  "zqvpaaaa",
+                  "zqvnaaaa"
                 ]
               }
             }
@@ -845,7 +905,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful zqvtaaaa for a small software project.\n\nYou are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Please rename the zqvsaaaa in the parser and tell me when it is ready.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>zqvraaaa the parser now.\n<tool_call>\n{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvqaaaa\", \"edits\": [], \"mode\": \"write\"}}\n</tool_call><|end_of_text|>\n<|start_of_role|>user<|end_of_role|>\n<tool_response>\nTwo places were zqvpaaaa.\n</tool_response><|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>The zqvoaaaa has its new name.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Thank you, now update the zqvnaaaa as well.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful assistant for a small software zqvxaaaa.\n\nYou are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"edit_file\", \"description\": \"Changes the text of one zqvqaaaa.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvpaaaa\": {\"type\": \"string\", \"description\": \"Location relative to the project zqvoaaaa.\"}, \"zqvnaaaa\": {\"type\": \"array\", \"description\": \"Replacements in the order they are zqvmaaaa.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvkaaaa.\"}, \"zqvjaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqviaaaa.\"}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}, \"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Whether anything is zqvgaaaa.\", \"enum\": [\"zqvfaaaa\", \"zqveaaaa\"]}, \"zqvdaaaa\": {\"type\": \"object\", \"description\": \"What happens to the old zqvcaaaa.\", \"properties\": {\"zqvbaaaa\": {\"type\": \"string\", \"description\": \"Left out to keep no zqvaaaaa.\"}}}}, \"required\": [\"zqvpaaaa\", \"zqvnaaaa\"]}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Please rename the function in the parser and tell me when it is zqvwaaaa.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>Changing the parser zqvvaaaa.\n<tool_call>\n{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvuaaaa\", \"edits\": [], \"mode\": \"write\"}}\n</tool_call><|end_of_text|>\n<|start_of_role|>user<|end_of_role|>\n<tool_response>\nTwo places were zqvtaaaa.\n</tool_response><|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>The function has its new zqvsaaaa.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>Thank you, now update the documentation as zqvraaaa.<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
       }
     }
   },
@@ -886,15 +946,15 @@
         "messages": [
           {
             "role": "system",
-            "content": "You are a careful zqvcaaaa for a small software project."
+            "content": "You are a careful assistant for a small software zqvcaaaa."
           },
           {
             "role": "system",
-            "content": "Keep to the rules of the zqvbaaaa folder."
+            "content": "Keep to the rules of the project zqvbaaaa."
           },
           {
             "role": "user",
-            "content": "What is the zqvaaaaa today?"
+            "content": "What is the weather zqvaaaaa?"
           }
         ]
       }
@@ -903,7 +963,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful zqvcaaaa for a small software project.<|end_of_text|>\n<|start_of_role|>system<|end_of_role|>Keep to the rules of the zqvbaaaa folder.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>What is the zqvaaaaa today?<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a careful assistant for a small software zqvcaaaa.<|end_of_text|>\n<|start_of_role|>system<|end_of_role|>Keep to the rules of the project zqvbaaaa.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>What is the weather zqvaaaaa?<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
       }
     }
   },
@@ -1059,7 +1119,7 @@
             }
           }
         ],
-        "created": 1798373248,
+        "created": 1798374643,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1071,17 +1131,17 @@
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-OHVOXjsBOMKIqZNN7AM538dVaInPQieK",
+        "id": "chatcmpl-X3lRlRFPRLrR4JBEfLxOb05deJmBOih8",
         "timings": {
           "cache_n": 0,
           "prompt_n": 282,
-          "prompt_ms": 1053.061,
-          "prompt_per_token_ms": 3.7342588652482265,
-          "prompt_per_second": 267.790754761595,
+          "prompt_ms": 1043.281,
+          "prompt_per_token_ms": 3.699578014184397,
+          "prompt_per_second": 270.3010981700999,
           "predicted_n": 2,
-          "predicted_ms": 21.892,
-          "predicted_per_token_ms": 21.892,
-          "predicted_per_second": 45.678786771423354
+          "predicted_ms": 20.835,
+          "predicted_per_token_ms": 20.835,
+          "predicted_per_second": 47.99616030717542
         }
       }
     }
@@ -1123,7 +1183,7 @@
             }
           }
         ],
-        "created": 1798373250,
+        "created": 1798374645,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1135,17 +1195,17 @@
             "cached_tokens": 282
           }
         },
-        "id": "chatcmpl-yrIbveGjyRMRPWplSXamPaD49ODtoTT3",
+        "id": "chatcmpl-gYjxSq1xwHtEe03Tfh50QdbEzgTZXdlE",
         "timings": {
           "cache_n": 282,
           "prompt_n": 97,
-          "prompt_ms": 389.258,
-          "prompt_per_token_ms": 4.012969072164949,
-          "prompt_per_second": 249.1920525718161,
+          "prompt_ms": 317.046,
+          "prompt_per_token_ms": 3.2685154639175256,
+          "prompt_per_second": 305.9492944241529,
           "predicted_n": 2,
-          "predicted_ms": 20.99,
-          "predicted_per_token_ms": 20.99,
-          "predicted_per_second": 47.641734159123395
+          "predicted_ms": 19.27,
+          "predicted_per_token_ms": 19.27,
+          "predicted_per_second": 51.89413596263622
         }
       }
     }
@@ -1302,7 +1362,7 @@
             }
           }
         ],
-        "created": 1798373251,
+        "created": 1798374646,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1314,17 +1374,17 @@
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-Hxhod5poQqEVa8o78a5D2XwK53xQKhvq",
+        "id": "chatcmpl-jhWZ53HjLWxGjbI1jaUQLzjEGNmOHdXk",
         "timings": {
           "cache_n": 0,
           "prompt_n": 197,
-          "prompt_ms": 597.19,
-          "prompt_per_token_ms": 3.0314213197969546,
-          "prompt_per_second": 329.8782631993168,
+          "prompt_ms": 708.163,
+          "prompt_per_token_ms": 3.594736040609137,
+          "prompt_per_second": 278.1845422593386,
           "predicted_n": 20,
-          "predicted_ms": 381.763,
-          "predicted_per_token_ms": 20.09278947368421,
-          "predicted_per_second": 49.769097581483805
+          "predicted_ms": 346.751,
+          "predicted_per_token_ms": 18.250052631578946,
+          "predicted_per_second": 54.7943625252703
         }
       }
     }
@@ -1378,7 +1438,7 @@
             }
           }
         ],
-        "created": 1798373252,
+        "created": 1798374646,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1390,17 +1450,17 @@
             "cached_tokens": 57
           }
         },
-        "id": "chatcmpl-hmOQr1TnqybBTRlnROB93uSMD0NZsehN",
+        "id": "chatcmpl-EiDZ2TL4znBJhPTB7d9m4ItF52QY9fDy",
         "timings": {
           "cache_n": 57,
           "prompt_n": 135,
-          "prompt_ms": 498.996,
-          "prompt_per_token_ms": 3.6962666666666664,
-          "prompt_per_second": 270.5432508477022,
+          "prompt_ms": 359.961,
+          "prompt_per_token_ms": 2.666377777777778,
+          "prompt_per_second": 375.0406294015185,
           "predicted_n": 21,
-          "predicted_ms": 379.06,
-          "predicted_per_token_ms": 18.953,
-          "predicted_per_second": 52.76209571044162
+          "predicted_ms": 345.233,
+          "predicted_per_token_ms": 17.26165,
+          "predicted_per_second": 57.931889477541255
         }
       }
     }
@@ -1632,7 +1692,7 @@
             }
           }
         ],
-        "created": 1798373252,
+        "created": 1798374647,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1644,17 +1704,17 @@
             "cached_tokens": 8
           }
         },
-        "id": "chatcmpl-P6TyOB6T2lzm5PiX3XZ4NkqDPpO4sU5c",
+        "id": "chatcmpl-fsIpQNy19KyH9hFcZBopK8dh9ej9cT5A",
         "timings": {
           "cache_n": 8,
           "prompt_n": 29,
-          "prompt_ms": 127.662,
-          "prompt_per_token_ms": 4.402137931034483,
-          "prompt_per_second": 227.1623505820056,
+          "prompt_ms": 121.845,
+          "prompt_per_token_ms": 4.201551724137931,
+          "prompt_per_second": 238.00730436209935,
           "predicted_n": 3,
-          "predicted_ms": 37.61,
-          "predicted_per_token_ms": 18.805,
-          "predicted_per_second": 53.17734645041213
+          "predicted_ms": 35.786,
+          "predicted_per_token_ms": 17.893,
+          "predicted_per_second": 55.88777734309506
         }
       }
     }
@@ -1688,7 +1748,7 @@
             }
           }
         ],
-        "created": 1798373252,
+        "created": 1798374647,
         "model": "/models/models/granite4-350m.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
@@ -1700,17 +1760,17 @@
             "cached_tokens": 25
           }
         },
-        "id": "chatcmpl-CY8nX0Q52z452HxKWyI6JrgBfeWrzNtB",
+        "id": "chatcmpl-UdPtuI3NeRXNQQ1Ivk6zeS9M2yWGzeIZ",
         "timings": {
           "cache_n": 25,
           "prompt_n": 7,
-          "prompt_ms": 45.7,
-          "prompt_per_token_ms": 6.528571428571429,
-          "prompt_per_second": 153.17286652078775,
+          "prompt_ms": 44.148,
+          "prompt_per_token_ms": 6.306857142857143,
+          "prompt_per_second": 158.55757905227867,
           "predicted_n": 10,
-          "predicted_ms": 168.104,
-          "predicted_per_token_ms": 18.678222222222225,
-          "predicted_per_second": 53.53828582306191
+          "predicted_ms": 165.192,
+          "predicted_per_token_ms": 18.354666666666667,
+          "predicted_per_second": 54.482057242481474
         }
       }
     }

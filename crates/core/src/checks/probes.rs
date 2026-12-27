@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::account::{Account, account};
+use super::Outcome;
+use crate::account::{Account, Fate, Role, account};
 use crate::engine::{Answer, Chat, Engine, Generated, RefusalReason};
 use crate::http::{Failure, Transport};
 use crate::options::Options;
@@ -47,8 +48,28 @@ pub(super) struct Sample {
     pub account: Account,
 }
 
-/// The sample requests that the server accepts, or why none can be judged.
-pub(super) type Samples = Result<Vec<Sample>, &'static str>;
+/// The sample requests.
+pub(super) struct Samples {
+    pub accepted: Vec<Sample>,
+    /// Why some of them, or all, could not be judged.
+    pub problem: Option<&'static str>,
+}
+
+impl Samples {
+    /// The result of a check that found no loss of these parts.
+    pub fn without_loss(&self, wanted: impl Fn(Role) -> bool) -> Outcome {
+        let parts = self.accepted.iter().flat_map(|sample| &sample.account);
+        let is_unclear = parts.filter(|(part, _)| wanted(part.role)).any(|(_, fate)| *fate == Fate::Unclear);
+        match self.problem {
+            Some(reason) => Outcome::Skipped(reason),
+            None if is_unclear => Outcome::Skipped(UNCLEAR),
+            None => Outcome::Passed,
+        }
+    }
+}
+
+/// Happens if the prompt changes from one second to the next, for example.
+pub(super) const UNCLEAR: &str = "the prompt does not show whether everything arrived";
 
 impl<'a> Probes<'a> {
     pub fn new(engine: &'a dyn Engine, transport: &'a dyn Transport, options: &'a Options) -> Self {
@@ -126,17 +147,21 @@ impl<'a> Probes<'a> {
 
     fn take_samples(&self) -> Result<Samples, Failure> {
         let plain = Chat { messages: vec![system(), request()], ..Chat::default() };
-        if let Some(reason) = self.engine.cannot_render(&plain) {
-            return Ok(Err(reason));
+        let mut samples = Samples { accepted: Vec::new(), problem: self.engine.cannot_render(&plain) };
+        if samples.problem.is_some() {
+            return Ok(samples);
         }
-        let chats = if self.shows_tools()? { conversations() } else { conversations_without_tools() };
-        let mut samples = Vec::new();
-        for chat in chats {
+        let with_tools = self.shows_tools()?;
+        for chat in if with_tools { conversations() } else { conversations_without_tools() } {
             if let Ok(account) = self.account(&chat)? {
-                samples.push(Sample { chat, account });
+                samples.accepted.push(Sample { chat, account });
+            } else if with_tools && self.tool_history()?.is_err() {
+                samples.problem = Some("tool history rejected");
+            } else {
+                samples.problem = Some("the server refused the sample request");
             }
         }
-        Ok(if samples.is_empty() { Err("the server refused the sample request") } else { Ok(samples) })
+        Ok(samples)
     }
 
     /// Whether the server accepts tools and puts them into the prompt.
@@ -263,7 +288,7 @@ fn conversations_without_tools() -> Vec<Chat> {
         .collect()
 }
 
-/// A tool with everything that tools of coding agents have: nested fields, descriptions at every level and allowed
+/// A tool with everything that tools of coding agents have: fields inside a list and inside another field, descriptions at every level and allowed
 /// values.
 fn detailed_tool() -> Value {
     json!({
@@ -287,7 +312,12 @@ fn detailed_tool() -> Value {
                             "required": ["search", "replace"]
                         }
                     },
-                    "mode": {"type": "string", "description": "Whether anything is saved.", "enum": ["preview", "write"]}
+                    "mode": {"type": "string", "description": "Whether anything is saved.", "enum": ["preview", "write"]},
+                    "backup": {
+                        "type": "object",
+                        "description": "What happens to the old text.",
+                        "properties": {"folder": {"type": "string", "description": "Left out to keep no copy."}}
+                    }
                 },
                 "required": ["path", "edits"]
             }

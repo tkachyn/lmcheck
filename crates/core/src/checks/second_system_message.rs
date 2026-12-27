@@ -2,8 +2,8 @@ use serde_json::json;
 
 use super::probes::{Probes, question, system};
 use super::{Check, CheckInfo, CheckKind, Fault, Outcome};
-use crate::account::{Role, helps, lost};
-use crate::engine::Chat;
+use crate::account::{Role, helps, lost, repairs};
+use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::report::{Fix, Level};
 
@@ -26,15 +26,22 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
     if let Some(reason) = probes.engine.cannot_render(&chat) {
         return Ok(Outcome::Skipped(reason));
     }
-    let (title, detail) = match probes.account(&chat)? {
+    let render = |chat: &Chat| probes.engine.render(chat);
+    let (title, detail, helped) = match probes.account(&chat)? {
         Ok(account) => {
-            if lost(&account, |role| role == Role::System).is_empty() {
-                return Ok(Outcome::Passed);
-            }
-            (
-                "The model sees only one of several system messages",
-                "The server accepted two system messages, but the prompt it builds contains only one of them.",
-            )
+            let lost = lost(&account, |role| role == Role::System);
+            let (title, detail) = match lost.len() {
+                0 => return Ok(Outcome::Passed),
+                1 => (
+                    "The model sees only one of several system messages",
+                    "The server accepted two system messages, but the prompt it builds contains only one of them.",
+                ),
+                _ => (
+                    "The model sees no system message if there are several",
+                    "The server accepted two system messages, but the prompt it builds contains neither of them.",
+                ),
+            };
+            (title, detail, helps(&chat, &account, &lost, join_system_messages, &render)?)
         }
         Err(_) => {
             let single = Chat { messages: vec![system(), question()], ..Chat::default() };
@@ -44,18 +51,21 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
             (
                 "The server refuses a second system message",
                 "A request with one system message is accepted, and the same request with two is refused.",
+                repairs(&chat, join_system_messages, &render)?,
             )
         }
     };
-    // Both system messages come first.
-    let tried = helps(&chat, &[0, 1], join_system_messages, &|chat| probes.engine.render(chat))?;
     Ok(Outcome::Found(Fault {
         // It matters only to apps that send more than one.
         level: Level::Different,
         title,
-        detail: format!("{detail} This matters only if your app sends more than one."),
+        detail: format!("{detail} Most apps send only one."),
         evidence: vec![],
-        fix: Fix::in_request("In the app, join all system messages into one.", tried),
+        fix: if helped {
+            Fix::tried_in_request("If your app sends several, join them into one in the app.", "")
+        } else {
+            probes.engine.fix(&Remedy::CorrectTemplate)
+        },
     }))
 }
 

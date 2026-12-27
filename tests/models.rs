@@ -88,8 +88,7 @@ fn template_of_another_model() {
     let report = check(
         "granite4-350m",
         &["--chat-template-file", template.to_str().unwrap()],
-        // This template also leaves out what the assistant says next to a tool call.
-        &["messages-not-rendered", "template-marks-in-reply"],
+        &["template-marks-in-reply"],
     );
-    assert_eq!(report["findings"][1]["evidence"]["mark"], "<|eot_id|>");
+    assert_eq!(report["findings"][0]["evidence"]["mark"], "<|eot_id|>");
 }

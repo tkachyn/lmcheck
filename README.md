@@ -69,7 +69,7 @@ If the server needs a key, set `LMCHECK_API_KEY`. The key is sent only to that s
 | `tool-history-rejected` | quick | A finished tool call in the conversation causes an error |
 | `tool-results-not-rendered` | quick | The result of a tool call is missing from the prompt |
 | `system-prompt-not-rendered` | quick | The system prompt is missing from the prompt, always or at one point of a conversation |
-| `messages-not-rendered` | quick | Messages of the conversation are missing from the prompt |
+| `messages-not-rendered` | quick | Messages or tool calls of the conversation are missing from the prompt |
 | `tool-details-not-rendered` | quick | The prompt contains the tools, but not all of their descriptions, fields and allowed values |
 | `second-system-message` | quick | The server refuses or loses a second system message |
 | `tool-call-as-text` | deep | The model calls a tool, but the app receives the call as ordinary text |
@@ -85,8 +85,12 @@ If the server needs a key, set `LMCHECK_API_KEY`. The key is sent only to that s
 The checks from `system-prompt-not-rendered` to `second-system-message` send a sample conversation of a coding agent and
 account for every part of it. They do not search the prompt for the text that was sent, because templates escape and
 trim it. They change one part of the request and look at the prompt again: a part is lost only if the prompt stays
-exactly the same whatever that part contains. If the app can work around the loss, the advice is tried on the server
-first, and `fix.tried` is `true` if it helped.
+exactly the same whatever that part contains. Advice for the app is given only after it was tried on the server and
+worked; `fix.tried` is `true` then.
+
+A detail that is missing from a sample tool is only a likely fault, because your tools may not have such details. With
+`--tools`, your own definitions are checked instead, and the result names the fields that the model does not see. What a
+model says next to a tool call is not checked: many are trained without it.
 
 Quick checks never generate text. `cpu-offload` and `model-reload` apply to Ollama; llama-server does not report where
 the model is and always keeps it loaded.

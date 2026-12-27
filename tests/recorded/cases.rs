@@ -51,6 +51,7 @@ pub const CASES: &[Case] = &[
     Case { name: "first-tool-only", template: Some("first-tool-only"), tools: app_tools, ..QUICK },
     Case { name: "refuses-history", template: Some("refuses-history"), ..QUICK },
     Case { name: "loses-details", template: Some("loses-details"), ..QUICK },
+    Case { name: "loses-app-details", template: Some("loses-details"), tools: nested_tools, ..QUICK },
     Case { name: "one-system-message", template: Some("one-system-message"), ..QUICK },
     Case { name: "no-turn", template: Some("no-turn"), ..QUICK },
     Case { name: "context-too-small", min_context: Some(65536), ..QUICK },
@@ -109,6 +110,20 @@ fn tool(name: &str, parameters: &Value) -> Value {
 fn app_tools() -> Value {
     let path = json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]});
     json!([tool("read_file", &path), tool("list_folder", &path)])
+}
+
+/// The description in the first tool names the values that the template leaves out.
+fn nested_tools() -> Value {
+    let unit = json!({"type": "string", "description": "Either metric or imperial.", "enum": ["metric", "imperial"]});
+    let order = json!({"type": "object", "properties": {
+        "customer": {"type": "object", "description": "Who pays.", "properties": {"id": {"type": "string"}}},
+        "items": {"type": "array", "description": "What is sent.", "items": {
+            "type": "object", "properties": {"sku": {"type": "string", "description": "Eight digits."}}}},
+        "copy_of": {"description": "An earlier order.", "$ref": "#/properties/customer"}}});
+    json!([
+        tool("measure", &json!({"type": "object", "properties": {"unit": unit}})),
+        tool("create_order", &order)
+    ])
 }
 
 /// The server cannot turn this pattern into a grammar.

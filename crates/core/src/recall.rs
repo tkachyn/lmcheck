@@ -71,8 +71,7 @@ pub(crate) fn knows_simple_things(ask: &dyn Fn(&Chat) -> Answer) -> Result<bool,
     Ok(false)
 }
 
-/// Whether the model can use what it read a while ago. Nothing if the server does not take the request, or if the model
-/// knows nothing at all.
+/// Whether the model can use what it read a while ago. Nothing if the server does not take the request.
 pub(crate) fn remembers(tasks: &Tasks) -> Result<Option<bool>, Failure> {
     // The second list is for the case that something about the first one was unlucky.
     for start in [1, 2] {
@@ -89,7 +88,7 @@ pub(crate) fn remembers(tasks: &Tasks) -> Result<Option<bool>, Failure> {
             return Ok(Some(true));
         }
     }
-    Ok(knows_simple_things(tasks.ask)?.then_some(false))
+    Ok(Some(false))
 }
 
 /// Lets the model go on with an answer. Nothing if the server cannot do that.
@@ -153,10 +152,6 @@ mod tests {
         words_of(chat)[from..from + 20].join(", ")
     }
 
-    fn is_list(chat: &Chat) -> bool {
-        words_of(chat).len() == LONG
-    }
-
     fn judge(ask: &dyn Fn(&Chat) -> String, go_on: &dyn Fn(&Chat) -> String) -> Option<bool> {
         remembers(&Tasks { ask: &|chat| Ok(Some(ask(chat))), go_on: &|chat, _| Ok(Some(go_on(chat))) })
             .unwrap()
@@ -168,22 +163,20 @@ mod tests {
         // Prefers to talk about a list, but goes on with one that has begun.
         assert_eq!(judge(&|_| "Nice list!".to_owned(), &|chat| copy(chat, HEAD_START)), Some(true));
         let nonsense = |_: &Chat| "window ".repeat(40);
-        let damaged = |chat: &Chat| if is_list(chat) { nonsense(chat) } else { "Paris.".to_owned() };
-        assert_eq!(judge(&damaged, &nonsense), Some(false));
-        assert_eq!(judge(&nonsense, &nonsense), None);
+        assert_eq!(judge(&nonsense, &nonsense), Some(false));
     }
 
     #[test]
     fn says_nothing_if_the_server_does_not_take_the_request() {
         let refuses = Tasks { ask: &|_| Ok(None), go_on: &|_, _| Ok(None) };
         assert_eq!(remembers(&refuses).unwrap(), None);
-        let cannot_go_on = Tasks { ask: &|_| Ok(Some("Paris".to_owned())), go_on: &|_, _| Ok(None) };
+        let cannot_go_on = Tasks { ask: &|_| Ok(Some("No.".to_owned())), go_on: &|_, _| Ok(None) };
         assert_eq!(remembers(&cannot_go_on).unwrap(), None);
     }
 
     #[test]
     fn words_from_the_end_of_the_list_prove_nothing() {
-        let near = |chat: &Chat| if is_list(chat) { copy(chat, 500) } else { "Paris.".to_owned() };
+        let near = |chat: &Chat| copy(chat, 500);
         assert_eq!(judge(&near, &near), Some(false));
     }
 

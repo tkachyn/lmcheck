@@ -30,12 +30,12 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
     })?;
     Ok(match remembers {
         Some(true) => Outcome::Passed,
-        None => Outcome::Skipped("the model does not answer simple questions"),
+        None => Outcome::Skipped("the server did not take a long text"),
         Some(false) => Outcome::Found(Fault {
             level: Level::Likely,
             title: "The model loses track of longer texts",
             detail: format!(
-                "It answered a simple question, but failed twice to repeat a list of {LONG} words. Healthy models can \
+                "It failed twice to repeat a list of {LONG} words. Healthy models can \
                  do this, also very small ones. The server probably runs the model with a setting that damages it, such as a \
                  cache with too few bits."
             ),

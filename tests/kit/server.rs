@@ -115,13 +115,12 @@ impl Drop for Server {
     }
 }
 
-/// A bare GET that returns the raw reply, headers included. Replies to HTTP 1.0 never
-/// arrive in chunks.
+/// A bare GET that returns the raw reply, headers included.
 pub fn get(port: u16, path: &str) -> Option<String> {
     exchange(port, &format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"))
 }
 
-/// A bare POST of JSON that returns the raw reply, headers included.
+/// A bare POST of JSON that returns the raw reply, headers included. HTTP 1.0 rules out a reply in chunks.
 pub fn post(port: u16, path: &str, body: &str) -> Option<String> {
     let length = body.len();
     exchange(

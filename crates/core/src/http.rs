@@ -1,0 +1,227 @@
+//! The only place that talks to the network.
+
+use std::fmt;
+use std::io::ErrorKind;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use ureq::Agent;
+use ureq::http::{HeaderValue, Response, header};
+
+use crate::options::Options;
+use crate::report::ErrorCode;
+
+const MAX_BODY: u64 = 16 * 1024 * 1024;
+const MAX_RUN: Duration = Duration::from_secs(30);
+
+/// Something that makes it impossible to go on with the run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+impl Failure {
+    pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self { code, message: message.into() }
+    }
+
+    pub(crate) fn bad_reply(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::BadReply, message)
+    }
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Failure {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    Get,
+    Post,
+}
+
+/// A request to the server under test.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Request {
+    pub method: Method,
+    /// Path and query, starting with a slash.
+    pub path: String,
+    pub body: Option<Value>,
+}
+
+impl Request {
+    pub(crate) fn get(path: impl Into<String>) -> Self {
+        Self { method: Method::Get, path: path.into(), body: None }
+    }
+
+    pub(crate) fn post(path: impl Into<String>, body: Value) -> Self {
+        Self { method: Method::Post, path: path.into(), body: Some(body) }
+    }
+}
+
+/// A complete reply, whatever its status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    pub status: u16,
+    /// The `Server` header.
+    pub server: Option<String>,
+    pub body: Vec<u8>,
+}
+
+impl Reply {
+    pub(crate) fn is_success(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+
+    pub(crate) fn json(&self) -> Option<Value> {
+        serde_json::from_slice(&self.body).ok()
+    }
+}
+
+/// Carries requests to the server and controls the passing of time.
+pub trait Transport {
+    /// # Errors
+    /// No complete reply arrived. An HTTP error status is a reply, not an error.
+    fn send(&self, request: &Request) -> Result<Reply, Failure>;
+
+    /// Waits between two requests.
+    ///
+    /// # Errors
+    /// The wait would exceed the time allowed for the run.
+    fn pause(&self, duration: Duration) -> Result<(), Failure>;
+}
+
+/// Talks HTTP to the one address the caller gave.
+pub struct HttpTransport {
+    agent: Agent,
+    base_url: String,
+    api_key: Option<HeaderValue>,
+    timeout: Duration,
+    deadline: Instant,
+}
+
+impl HttpTransport {
+    /// The time allowed for the run starts now.
+    #[must_use]
+    pub fn new(options: &Options) -> Self {
+        let config = Agent::config_builder()
+            // A proxy from the environment would send the request, and the key, to a third party.
+            .proxy(None)
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .http_status_as_error(false)
+            .user_agent(concat!("lmcheck/", env!("CARGO_PKG_VERSION")))
+            .build();
+        Self {
+            agent: config.new_agent(),
+            base_url: options.base_url.clone(),
+            api_key: options.api_key.clone(),
+            timeout: options.timeout,
+            deadline: Instant::now() + MAX_RUN,
+        }
+    }
+
+    fn remaining(&self) -> Result<Duration, Failure> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() { Err(run_too_long()) } else { Ok(left) }
+    }
+
+    fn exchange(&self, request: &Request, limit: Duration) -> Result<Reply, ureq::Error> {
+        let url = format!("{}{}", self.base_url, request.path);
+        let mut response = match (request.method, &request.body) {
+            (Method::Post, body) => {
+                let body = body.as_ref().map_or_else(String::new, Value::to_string);
+                let mut builder = self.agent.post(&url).config().timeout_global(Some(limit)).build();
+                if let Some(key) = &self.api_key {
+                    builder = builder.header(header::AUTHORIZATION, key);
+                }
+                builder.header(header::CONTENT_TYPE, "application/json").send(&body)?
+            }
+            (Method::Get, _) => {
+                let mut builder = self.agent.get(&url).config().timeout_global(Some(limit)).build();
+                if let Some(key) = &self.api_key {
+                    builder = builder.header(header::AUTHORIZATION, key);
+                }
+                builder.call()?
+            }
+        };
+        let body = response.body_mut().with_config().limit(MAX_BODY).read_to_vec()?;
+        Ok(Reply { status: response.status().as_u16(), server: server_header(&response), body })
+    }
+}
+
+impl Transport for HttpTransport {
+    fn send(&self, request: &Request) -> Result<Reply, Failure> {
+        let left = self.remaining()?;
+        self.exchange(request, self.timeout.min(left)).map_err(|error| {
+            if left < self.timeout && is_timeout(&error) {
+                run_too_long()
+            } else {
+                describe(&error, self.timeout)
+            }
+        })
+    }
+
+    fn pause(&self, duration: Duration) -> Result<(), Failure> {
+        if self.remaining()? < duration {
+            return Err(run_too_long());
+        }
+        std::thread::sleep(duration);
+        Ok(())
+    }
+}
+
+fn server_header<T>(response: &Response<T>) -> Option<String> {
+    response.headers().get(header::SERVER)?.to_str().ok().map(str::to_owned)
+}
+
+fn run_too_long() -> Failure {
+    Failure::new(ErrorCode::Timeout, format!("the run took longer than {} seconds", MAX_RUN.as_secs()))
+}
+
+fn is_timeout(error: &ureq::Error) -> bool {
+    match error {
+        ureq::Error::Timeout(_) => true,
+        ureq::Error::Io(io) => matches!(io.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock),
+        _ => false,
+    }
+}
+
+fn describe(error: &ureq::Error, timeout: Duration) -> Failure {
+    if is_timeout(error) {
+        return Failure::new(
+            ErrorCode::Timeout,
+            format!("no complete reply within {} ms", timeout.as_millis()),
+        );
+    }
+    match error {
+        ureq::Error::HostNotFound => {
+            Failure::new(ErrorCode::Unreachable, "the host name could not be resolved")
+        }
+        ureq::Error::ConnectionFailed => {
+            Failure::new(ErrorCode::Unreachable, "could not connect to the server")
+        }
+        ureq::Error::Io(io) => match io.kind() {
+            ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::BrokenPipe
+            | ErrorKind::UnexpectedEof => Failure::new(
+                ErrorCode::ConnectionLost,
+                "the server closed the connection before replying in full",
+            ),
+            _ => Failure::new(ErrorCode::Unreachable, "could not connect to the server"),
+        },
+        ureq::Error::BodyExceedsLimit(_) => {
+            Failure::bad_reply(format!("the reply is larger than {} MB", MAX_BODY / (1024 * 1024)))
+        }
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => {
+            Failure::new(ErrorCode::Unreachable, "could not set up a secure connection to the server")
+        }
+        _ => Failure::bad_reply("the server did not send a valid HTTP reply"),
+    }
+}

@@ -1,5 +1,6 @@
 //! What a person sees of a recorded session, and the question which of its answers was wrong.
 
+use std::fs::{File, OpenOptions};
 use std::io::{BufRead, IsTerminal, Write, stderr, stdin, stdout};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -30,6 +31,28 @@ pub fn last_session() -> Result<PathBuf, InvalidOption> {
     };
     base.map(|base| base.join("lmcheck").join(FILE_NAME))
         .ok_or_else(|| InvalidOption::new("found no folder for the session; name a file with --save"))
+}
+
+/// Only the owner may read the file, because conversations are private.
+pub fn create_private(path: &Path) -> Result<File, InvalidOption> {
+    let failed = |error: std::io::Error| cannot_write(path, &error);
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(failed)?;
+    }
+    // A file that others can read would keep its permissions.
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(failed(error)),
+        _ => {}
+    }
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path).map_err(failed)
+}
+
+pub fn cannot_write(path: &Path, error: &std::io::Error) -> InvalidOption {
+    InvalidOption::new(format!("cannot write to {}: {error}", path.display()))
 }
 
 /// The command that explains an answer. `file` is given if it is not the last session.

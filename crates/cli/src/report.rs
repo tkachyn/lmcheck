@@ -1,0 +1,91 @@
+//! `lmcheck report`: the last result of a search in a form for bug reports. It has names of tools and the words that the
+//! person asked about, but nothing else of the conversation.
+
+use std::io::{ErrorKind, Write};
+use std::path::PathBuf;
+
+use lmcheck_core::{CauseKind, Explanation, InvalidOption, clean};
+
+use crate::output;
+use crate::page::{PLAIN, Page, QUIET};
+use crate::session::{cannot_write, create_private, last_session};
+use crate::terminal::Terminal;
+
+/// Keeps a result, so that nobody has to search again for a report.
+pub fn keep(explanation: &Explanation) -> Result<(), InvalidOption> {
+    let path = place()?;
+    let mut file = create_private(&path)?;
+    file.write_all(output::pretty(explanation).as_bytes()).map_err(|error| cannot_write(&path, &error))
+}
+
+fn place() -> Result<PathBuf, InvalidOption> {
+    Ok(last_session()?.with_file_name("last-result.json"))
+}
+
+/// The last line below a result.
+pub fn invitation(terminal: Terminal) -> String {
+    let mut page = Page::new(terminal.width);
+    page.gap();
+    page.text(&[(QUIET, "For a bug report, without the conversation:"), (PLAIN, "lmcheck report")]);
+    "\n".to_owned() + &page.finish()
+}
+
+pub fn last() -> Result<String, InvalidOption> {
+    let path = place()?;
+    let text = std::fs::read_to_string(&path).map_err(|error| {
+        InvalidOption::new(if error.kind() == ErrorKind::NotFound {
+            "there is no result yet; lmcheck why looks for the reason of a wrong answer".to_owned()
+        } else {
+            format!("cannot read {}: {error}", path.display())
+        })
+    })?;
+    let explanation = serde_json::from_str(&text).map_err(|_| {
+        InvalidOption::new(format!("{} is not a result of this version of lmcheck", path.display()))
+    })?;
+    Ok(markdown(&explanation))
+}
+
+fn markdown(explanation: &Explanation) -> String {
+    let cell = |text: &str| clean(text, 600).replace('|', "\\|");
+    let mistake = explanation.mistake.as_ref().map_or("made a mistake", |mistake| &mistake.summary);
+    let mut text = format!("**The model {}**\n\n| | |\n| --- | --- |\n", cell(mistake));
+    let mut row = |name: &str, value: &str| text += &format!("| {name} | {} |\n", cell(value));
+    if let Some(cause) = &explanation.cause {
+        row("Cause", &cause.summary);
+    } else {
+        row("Cause", "Not found");
+    }
+    if let Some(fix) = &explanation.fix {
+        let tried = if fix.tried { " Tried on this server." } else { "" };
+        row("Advice", &format!("{}{tried}", fix.summary));
+        if let Some(command) = &fix.command {
+            row("", &format!("`{command}`"));
+        }
+    }
+    if let Some(model) = &explanation.model {
+        row("Model", model);
+    }
+    if let Some(engine) = &explanation.engine {
+        row("Server", &format!("{} {}", engine.name, engine.version.as_deref().unwrap_or_default()));
+    }
+    row("lmcheck", &explanation.tool_version);
+    if let Some(error) = &explanation.error {
+        row("Stopped early", &error.message);
+    }
+    text += "\n| Request | Wrong answers |\n| --- | --- |\n";
+    for trial in &explanation.trials {
+        text += &format!("| {} | {} of {} |\n", cell(&trial.change), trial.mistakes, trial.answers);
+    }
+    let is_open = explanation.cause.as_ref().is_none_or(|cause| cause.kind == CauseKind::Model);
+    let notes: Vec<_> = explanation
+        .ruled_out
+        .iter()
+        .filter(|_| is_open)
+        .chain(&explanation.also)
+        .map(|note| cell(note))
+        .collect();
+    if !notes.is_empty() {
+        text += &format!("\n- {}\n", notes.join("\n- "));
+    }
+    text
+}

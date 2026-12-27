@@ -8,6 +8,7 @@ use lmcheck_core::{CauseKind, Explanation, InvalidOption, Question, Session, Tri
 use crate::arguments::{Format, WhyArguments};
 use crate::output;
 use crate::page::{FAULT, GOOD, PLAIN, Page, QUIET, STRONG};
+use crate::report;
 use crate::search_log::SearchLog;
 use crate::session::{Reply, ask, can_ask, last_session, list, say, why_command};
 use crate::terminal::Terminal;
@@ -67,12 +68,17 @@ pub fn explain(
     if shows_progress {
         log.finish();
     }
+    let can_report = explanation.mistake.is_some() && report::keep(&explanation).is_ok();
     let text = match format {
         Format::Json => output::pretty(&explanation),
         Format::Text => {
             let template = explanation.corrected_template.as_deref().map(write_template).transpose()?;
             let is_last = last_session().is_ok_and(|last| last == path);
-            text(&explanation, template.as_deref(), (!is_last).then_some(path), terminal)
+            let mut text = text(&explanation, template.as_deref(), (!is_last).then_some(path), terminal);
+            if can_report {
+                text += &report::invitation(terminal);
+            }
+            text
         }
     };
     Ok((text, explanation.error.is_none()))

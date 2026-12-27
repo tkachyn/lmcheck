@@ -5,6 +5,7 @@ mod arguments;
 mod output;
 mod page;
 mod record;
+mod report;
 mod search_log;
 mod session;
 mod terminal;
@@ -71,6 +72,10 @@ fn start(arguments: &Arguments) -> Result<ExitCode, InvalidOption> {
             let (text, is_complete) = why::run(arguments, terminal)?;
             print(anstream::stdout(), &text);
             return Ok(ExitCode::from(if is_complete { HEALTHY } else { NOT_CHECKED }));
+        }
+        Some(Command::Report(_)) => {
+            print(stdout(), &report::last()?);
+            return Ok(ExitCode::from(HEALTHY));
         }
         None => {}
     }

@@ -68,7 +68,9 @@ fn known_faults_and_healthy_models() {
     assert!(get(server.port(), "/api/ps").unwrap().contains(r#"{"models":[]}"#));
 
     let report = expect(&server, "healthy", &["--deep", "--min-context", "4096"], &[]);
-    assert_eq!(report["skipped"], json!([]));
+    // Models with random weights cannot repeat a list.
+    let skipped: Vec<_> = report["skipped"].as_array().unwrap().iter().map(|check| &check["id"]).collect();
+    assert_eq!(skipped, ["forgets-long-text"]);
     expect(&server, "healthy:latest", &[], &[]);
     expect(&server, "healthy-written", deep, &[]);
 

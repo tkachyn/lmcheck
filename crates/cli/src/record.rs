@@ -1,7 +1,7 @@
 //! `lmcheck record`: stands between an app and its server and writes down the session.
 
 use std::collections::BTreeSet;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -14,7 +14,9 @@ use lmcheck_core::{InvalidOption, Relay, RelayEvent, Session, Turn, clean, visib
 use crate::app::App;
 use crate::arguments::{RecordArguments, WhyArguments};
 use crate::page::{PLAIN, Page, QUIET, STRONG};
-use crate::session::{ask, can_ask, describe, last_session, list, say, size, why_command};
+use crate::session::{
+    ask, can_ask, cannot_write, create_private, describe, last_session, list, say, size, why_command,
+};
 use crate::terminal::Terminal;
 use crate::{print, why};
 
@@ -125,7 +127,7 @@ impl Log {
     fn create(path: PathBuf, server: &str, is_live: bool) -> Result<Self, InvalidOption> {
         // Now rather than at the first answer, when the app is already in use.
         let draft = draft_of(&path);
-        drop(create(&draft)?);
+        drop(create_private(&draft)?);
         std::fs::remove_file(&draft).map_err(|error| cannot_write(&draft, &error))?;
         Ok(Self {
             recent: Vec::new(),
@@ -176,7 +178,7 @@ impl Log {
             return file.write_all(line.as_bytes()).map_err(|error| cannot_write(&self.path, &error));
         }
         let draft = draft_of(&self.path);
-        let mut file = create(&draft)?;
+        let mut file = create_private(&draft)?;
         file.write_all((Session::file_header(&self.server) + "\n" + &line).as_bytes())
             .and_then(|()| std::fs::rename(&draft, &self.path))
             .map_err(|error| cannot_write(&self.path, &error))?;
@@ -198,10 +200,6 @@ fn draft_of(path: &Path) -> PathBuf {
     PathBuf::from(draft)
 }
 
-fn cannot_write(path: &Path, error: &std::io::Error) -> InvalidOption {
-    InvalidOption::new(format!("cannot write to {}: {error}", path.display()))
-}
-
 /// Waits for answers that are still arriving when the recording ends.
 fn settle(log: &Mutex<Log>) {
     let started = Instant::now();
@@ -210,24 +208,6 @@ fn settle(log: &Mutex<Log>) {
     {
         std::thread::sleep(SETTLING_TIME);
     }
-}
-
-/// Only the owner may read the file, because it holds whole conversations.
-fn create(path: &Path) -> Result<File, InvalidOption> {
-    let failed = |error: std::io::Error| cannot_write(path, &error);
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder).map_err(failed)?;
-    }
-    // A file that others can read would keep its permissions.
-    match std::fs::remove_file(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(failed(error)),
-        _ => {}
-    }
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path).map_err(failed)
 }
 
 fn introduce_address(url: &str) -> String {

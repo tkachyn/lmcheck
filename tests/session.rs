@@ -18,7 +18,7 @@ use fake::{Asked, llama, serve};
 use insta::assert_snapshot;
 use recorder::Recorder;
 use serde_json::{Value, json};
-use tool::lmcheck;
+use tool::{lmcheck, lmcheck_in};
 
 /// A server that leaves out the system prompt and the tools as soon as there is a system prompt, and a model that uses
 /// a tool only if it has one.
@@ -146,7 +146,37 @@ fn explains_in_words() {
            which lmcheck has written for you.
 
            --jinja --chat-template-file "PATH"
+
+    For a bug report, without the conversation: lmcheck report
     "#);
+}
+
+#[test]
+fn a_result_can_go_into_a_bug_report() {
+    let _ = std::fs::remove_dir_all(Path::new(env!("CARGO_TARGET_TMPDIR")).join("bug-report"));
+    let lmcheck = |arguments: &[&str]| lmcheck_in("bug-report", arguments);
+    let outcome = lmcheck(&["report"]);
+    assert_eq!(outcome.code, 3);
+    assert_snapshot!(outcome.stderr, @"error: there is no result yet; lmcheck why looks for the reason of a wrong answer");
+    assert_eq!(lmcheck(&["why", recorded("bug-report").to_str().unwrap()]).code, 0);
+    let outcome = lmcheck(&["report"]);
+    assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+    assert_snapshot!(outcome.stdout.replace(env!("CARGO_PKG_VERSION"), "VERSION"), @r"
+    **The model answered without using a tool**
+
+    | | |
+    | --- | --- |
+    | Cause | Your system prompt and the tool never reached the model. The server accepted the request and left this out without a warning. |
+    | Advice | In the app, put the text of the system prompt at the start of the first user message. If you cannot change the app, use another model or correct the chat template. Tried on this server. |
+    | Model | small |
+    | Server | llama-server b1 |
+    | lmcheck | VERSION |
+
+    | Request | Wrong answers |
+    | --- | --- |
+    | As your app sent it | 5 of 5 |
+    | With the system prompt at the start of the first user message, which lets the tools arrive too | 0 of 5 |
+    ");
 }
 
 #[test]

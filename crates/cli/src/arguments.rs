@@ -155,6 +155,16 @@ pub enum Command {
     #[command(override_usage = "lmcheck why [ANSWER] [SESSION] [OPTIONS]")]
     #[command(help_template = COMMAND_HELP, after_help = WHY_HELP)]
     Why(WhyArguments),
+    /// Print the last result of lmcheck why as Markdown for a bug report, without the conversation
+    #[command(override_usage = "lmcheck report", help_template = COMMAND_HELP)]
+    Report(ReportArguments),
+}
+
+#[derive(Debug, Args)]
+pub struct ReportArguments {
+    /// Print help
+    #[arg(short, long, action = ArgAction::Help)]
+    help: Option<bool>,
 }
 
 #[derive(Debug, Args)]
@@ -371,7 +381,7 @@ pub fn unknown_word(word: &str) -> InvalidOption {
 
 /// Whether the first word can be the start of a command line.
 pub fn is_known(word: &str) -> bool {
-    word.starts_with('-') || ["record", "why"].contains(&word) || looks_like_address(word)
+    word.starts_with('-') || ["record", "why", "report"].contains(&word) || looks_like_address(word)
 }
 
 /// Tells an address from a mistyped word, which must not be looked up as the name of a computer.

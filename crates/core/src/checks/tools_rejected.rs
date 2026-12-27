@@ -33,10 +33,18 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
                 fix: probes.engine.fix(&Remedy::UseToolTemplate),
             }));
         }
+        let (title, detail) = if probes.accepts_plain_question()? {
+            ("The server rejects tools", "The server returns an error for a request with one simple tool.")
+        } else {
+            (
+                "The server rejects every request",
+                "The server returns an error for a simple question, even without tools.",
+            )
+        };
         return Ok(Outcome::Found(Fault {
             level: Level::Proven,
-            title: "The server rejects tools",
-            detail: "The server returns an error for a request with one simple tool.".to_owned(),
+            title,
+            detail: detail.to_owned(),
             evidence: vec![
                 ("status", u64::from(refusal.status).into()),
                 ("server_error", refusal.message.as_str().into()),

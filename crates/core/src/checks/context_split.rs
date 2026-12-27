@@ -14,9 +14,10 @@ pub(super) const CHECK: Check = Check {
     run,
 };
 
-/// Whether the context is too small only because it is divided.
+/// Whether the context would be enough if one conversation could have all of it.
 pub(super) fn is_split_too_small(context: &Context, needed: u64) -> bool {
-    context.per_slot < needed && context.per_slot.saturating_mul(context.slots) >= needed
+    let is_supported = context.trained.is_none_or(|trained| trained >= needed);
+    is_supported && context.per_slot < needed && context.per_slot.saturating_mul(context.slots) >= needed
 }
 
 fn run(probes: &Probes) -> Result<Outcome, Failure> {
@@ -30,30 +31,15 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
     if !is_split_too_small(&context, needed) {
         return Ok(Outcome::Passed);
     }
-    let Context { per_slot, slots, split_is_certain, .. } = context;
-    let (level, title, detail) = if split_is_certain {
-        (
-            Level::Proven,
-            "Each conversation gets only part of the context",
-            format!(
-                "The server divides its context between {slots} slots. Each conversation gets {per_slot} tokens, and \
-                 the app needs {needed}."
-            ),
-        )
-    } else {
-        (
-            Level::Likely,
-            "Each conversation gets too little context",
-            format!(
-                "Each conversation gets {per_slot} tokens, and the app needs {needed}. The server has {slots} slots. \
-                 Either it divides its context between them, or its whole context is too small."
-            ),
-        )
-    };
+    let Context { per_slot, slots, .. } = context;
     Ok(Outcome::Found(Fault {
-        level,
-        title,
-        detail,
+        // Slots that share one context look exactly like slots that divide it.
+        level: Level::Likely,
+        title: "Each conversation gets too little context",
+        detail: format!(
+            "Each conversation gets {per_slot} tokens, and the app needs {needed}. The server has {slots} slots. Either \
+             it divides its context between them, or its whole context is too small."
+        ),
         evidence: vec![
             ("context_per_slot", per_slot.into()),
             ("slots", slots.into()),
@@ -70,17 +56,12 @@ mod tests {
 
     #[test]
     fn needs_a_total_that_would_be_enough() {
-        let context = Context {
-            per_slot: 2048,
-            slots: 4,
-            split_is_certain: false,
-            trained: None,
-            overflow: Overflow::Refuses,
-        };
+        let context = Context { per_slot: 2048, slots: 4, trained: None, overflow: Overflow::Refuses };
         assert!(!is_split_too_small(&context, 2048));
         assert!(is_split_too_small(&context, 2049));
         assert!(is_split_too_small(&context, 8192));
         assert!(!is_split_too_small(&context, 8193));
         assert!(!is_split_too_small(&Context { slots: 1, ..context }, 4096));
+        assert!(!is_split_too_small(&Context { trained: Some(4096), ..context }, 8192));
     }
 }

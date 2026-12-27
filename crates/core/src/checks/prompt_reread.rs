@@ -14,6 +14,9 @@ pub(super) const CHECK: Check = Check {
     run,
 };
 
+/// About half of a follow-up. A clock in the prompt changes the reused part by a few tokens at most.
+const GROWTH: u64 = 50;
+
 fn run(probes: &Probes) -> Result<Outcome, Failure> {
     let (first, second) = match probes.two_turns()? {
         Ok(turns) => turns,
@@ -26,12 +29,22 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
     if second.reused.saturating_mul(2) >= first_turn {
         return Ok(Outcome::Passed);
     }
+    // Some model types can go back only to certain points, and need another turn until there is a useful one. Some
+    // templates add long instructions after the last message, which cannot be reused. In both cases the reused part
+    // grows with the conversation.
+    let third = match probes.third_turn()? {
+        Ok(turn) => turn,
+        Err(reason) => return Ok(Outcome::Skipped(reason)),
+    };
+    if third.prompt.is_none_or(|prompt| prompt.reused >= second.reused.saturating_add(GROWTH)) {
+        return Ok(Outcome::Passed);
+    }
     Ok(Outcome::Found(Fault {
-        level: Level::Proven,
+        level: Level::Likely,
         title: "The server reads the conversation again on every turn",
         detail: format!(
-            "The first message took {first_turn} tokens. The follow-up reused only {} of them, so replies start later \
-             as the conversation grows.",
+            "The first message took {first_turn} tokens. The first follow-up reused only {} of them, and the next one was \
+             no better. Replies start later as the conversation grows.",
             second.reused
         ),
         evidence: vec![

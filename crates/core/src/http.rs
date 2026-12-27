@@ -11,7 +11,8 @@ use ureq::http::{HeaderValue, Response, header};
 use crate::options::Options;
 use crate::report::ErrorCode;
 
-const MAX_BODY: u64 = 16 * 1024 * 1024;
+/// Generous for every reply that is asked for, and small enough that hostile JSON cannot fill the memory.
+const MAX_BODY: u64 = 2 * 1024 * 1024;
 const MAX_RUN: Duration = Duration::from_secs(30);
 
 /// Something that makes it impossible to go on with the run.
@@ -52,15 +53,17 @@ pub struct Request {
     /// Path and query, starting with a slash.
     pub path: String,
     pub body: Option<Value>,
+    /// Whether the server has to load or run the model, which can take all of the time allowed for the run.
+    pub uses_model: bool,
 }
 
 impl Request {
     pub fn get(path: impl Into<String>) -> Self {
-        Self { method: Method::Get, path: path.into(), body: None }
+        Self { method: Method::Get, path: path.into(), body: None, uses_model: false }
     }
 
     pub fn post(path: impl Into<String>, body: Value) -> Self {
-        Self { method: Method::Post, path: path.into(), body: Some(body) }
+        Self { method: Method::Post, path: path.into(), body: Some(body), uses_model: false }
     }
 }
 
@@ -131,6 +134,38 @@ impl HttpTransport {
         if left.is_zero() { Err(run_too_long()) } else { Ok(left) }
     }
 
+    fn describe(&self, error: &ureq::Error) -> Failure {
+        let unreachable = |problem: &str| {
+            let advice = "check the address and that the server is running";
+            Failure::new(ErrorCode::Unreachable, format!("{problem} {}; {advice}", self.base_url))
+        };
+        match error {
+            error if is_timeout(error) => Failure::new(
+                ErrorCode::Timeout,
+                format!("no complete reply within {} ms", self.timeout.as_millis()),
+            ),
+            ureq::Error::HostNotFound => unreachable("the host name could not be resolved:"),
+            ureq::Error::ConnectionFailed => unreachable("could not connect to"),
+            ureq::Error::Io(io) => match io.kind() {
+                ErrorKind::ConnectionReset
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::BrokenPipe
+                | ErrorKind::UnexpectedEof => Failure::new(
+                    ErrorCode::ConnectionLost,
+                    "the server closed the connection before replying in full",
+                ),
+                _ => unreachable("could not connect to"),
+            },
+            ureq::Error::BodyExceedsLimit(_) => {
+                Failure::bad_reply(format!("the reply is larger than {} MB", MAX_BODY / (1024 * 1024)))
+            }
+            ureq::Error::Tls(_) | ureq::Error::Rustls(_) => {
+                unreachable("could not set up a secure connection to")
+            }
+            _ => Failure::bad_reply("the server did not send a valid HTTP reply"),
+        }
+    }
+
     fn exchange(&self, request: &Request, limit: Duration) -> Result<Reply, ureq::Error> {
         let url = format!("{}{}", self.base_url, request.path);
         let mut response = match (request.method, &request.body) {
@@ -158,12 +193,9 @@ impl HttpTransport {
 impl Transport for HttpTransport {
     fn send(&self, request: &Request) -> Result<Reply, Failure> {
         let left = self.remaining()?;
-        self.exchange(request, self.timeout.min(left)).map_err(|error| {
-            if left < self.timeout && is_timeout(&error) {
-                run_too_long()
-            } else {
-                describe(&error, self.timeout)
-            }
+        let limit = if request.uses_model { left } else { self.timeout.min(left) };
+        self.exchange(request, limit).map_err(|error| {
+            if limit == left && is_timeout(&error) { run_too_long() } else { self.describe(&error) }
         })
     }
 
@@ -189,40 +221,6 @@ fn is_timeout(error: &ureq::Error) -> bool {
         ureq::Error::Timeout(_) => true,
         ureq::Error::Io(io) => matches!(io.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock),
         _ => false,
-    }
-}
-
-fn describe(error: &ureq::Error, timeout: Duration) -> Failure {
-    if is_timeout(error) {
-        return Failure::new(
-            ErrorCode::Timeout,
-            format!("no complete reply within {} ms", timeout.as_millis()),
-        );
-    }
-    match error {
-        ureq::Error::HostNotFound => {
-            Failure::new(ErrorCode::Unreachable, "the host name could not be resolved")
-        }
-        ureq::Error::ConnectionFailed => {
-            Failure::new(ErrorCode::Unreachable, "could not connect to the server")
-        }
-        ureq::Error::Io(io) => match io.kind() {
-            ErrorKind::ConnectionReset
-            | ErrorKind::ConnectionAborted
-            | ErrorKind::BrokenPipe
-            | ErrorKind::UnexpectedEof => Failure::new(
-                ErrorCode::ConnectionLost,
-                "the server closed the connection before replying in full",
-            ),
-            _ => Failure::new(ErrorCode::Unreachable, "could not connect to the server"),
-        },
-        ureq::Error::BodyExceedsLimit(_) => {
-            Failure::bad_reply(format!("the reply is larger than {} MB", MAX_BODY / (1024 * 1024)))
-        }
-        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => {
-            Failure::new(ErrorCode::Unreachable, "could not set up a secure connection to the server")
-        }
-        _ => Failure::bad_reply("the server did not send a valid HTTP reply"),
     }
 }
 

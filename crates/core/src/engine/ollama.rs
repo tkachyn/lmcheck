@@ -17,6 +17,8 @@ pub(super) struct Ollama<'a> {
     version: Option<String>,
     /// The longest context the model was trained for.
     trained_context: Option<u64>,
+    /// The context that the Modelfile sets. It has priority over the setting of the server.
+    configured_context: Option<u64>,
     supports_tools: bool,
     /// Identifies the file with the weights.
     weights: Option<String>,
@@ -55,10 +57,10 @@ impl<'a> Ollama<'a> {
         let Some(model) = options.model.as_deref() else {
             return Err(Failure::new(
                 ErrorCode::ModelRequired,
-                "Ollama can serve several models, so a model name is needed",
+                "Ollama can serve several models; choose one with --model, as `ollama list` shows it",
             ));
         };
-        if model.ends_with(":cloud") || model.ends_with("-cloud") {
+        if model.rsplit_once(':').is_some_and(|(_, tag)| tag == "cloud" || tag.ends_with("-cloud")) {
             return Err(runs_elsewhere());
         }
         let api = Api { transport, unavailable: "the server is busy" };
@@ -69,6 +71,7 @@ impl<'a> Ollama<'a> {
             model,
             version: version.get("version").and_then(Value::as_str).map(str::to_owned),
             trained_context: trained_context(&details),
+            configured_context: configured_context(&details),
             supports_tools: details
                 .get("capabilities")
                 .and_then(Value::as_array)
@@ -86,8 +89,9 @@ impl<'a> Ollama<'a> {
                 state => state,
             };
         }
-        if matches!(engine.state, State::Loaded(_)) {
-            engine.shows_prompt = engine.try_to_render()?;
+        if let State::Loaded(loaded) = &engine.state {
+            // Versions that do not report the context do not show prompts either. Asking one could load the model again.
+            engine.shows_prompt = loaded.context.is_some() && engine.try_to_render()?;
         }
         Ok(engine)
     }
@@ -116,10 +120,10 @@ impl<'a> Ollama<'a> {
     /// Asks the server to load the model without generating anything.
     fn load(&self) -> Result<(), Failure> {
         let body = json!({"model": self.model, "messages": [], "stream": false});
-        let answer = self.post(body).map_err(|failure| match failure.code {
+        let answer = self.post(body, true).map_err(|failure| match failure.code {
             ErrorCode::Timeout => Failure::new(
                 ErrorCode::NotReady,
-                "the model did not load in time; load it first, or allow more time for each request",
+                "the model did not load in time; load it first, for example with `ollama run`",
             ),
             _ => failure,
         })?;
@@ -135,17 +139,16 @@ impl<'a> Ollama<'a> {
     /// Versions that do not know how to show a prompt generate a reply instead, which is kept to one token.
     fn try_to_render(&self) -> Result<bool, Failure> {
         let chat = Chat { messages: vec![json!({"role": "user", "content": "Hello"})], ..Chat::default() };
-        Ok(match self.post(self.render_body(&chat))? {
+        Ok(match self.post(self.render_body(&chat), false)? {
             Ok(value) => rendered_prompt(&value).is_some(),
             // Whatever is wrong is for the checks to find out.
             Err(_) => true,
         })
     }
 
-    fn post(&self, body: Value) -> Result<Answer<Value>, Failure> {
+    fn post(&self, body: Value, uses_model: bool) -> Result<Answer<Value>, Failure> {
         self.api.post(
-            "/api/chat",
-            body,
+            &Request { uses_model, ..Request::post("/api/chat", body) },
             |body| body.get("error")?.as_str(),
             |message| {
                 if message.contains("does not support tools") {
@@ -214,7 +217,7 @@ impl Engine for Ollama<'_> {
     }
 
     fn render(&self, chat: &Chat) -> Result<Answer<String>, Failure> {
-        Ok(match self.post(self.render_body(chat))? {
+        Ok(match self.post(self.render_body(chat), false)? {
             Err(refusal) => Err(refusal),
             Ok(value) => Ok(rendered_prompt(&value)
                 .ok_or_else(|| Failure::bad_reply("the server did not return the prompt it built"))?
@@ -223,7 +226,7 @@ impl Engine for Ollama<'_> {
     }
 
     fn generate(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<Generated>, Failure> {
-        let answer = self.post(Value::Object(self.chat_body(chat, max_tokens)))?;
+        let answer = self.post(Value::Object(self.chat_body(chat, max_tokens)), true)?;
         Ok(answer.map(|value| {
             let number = |key: &str| value.get(key).and_then(Value::as_u64);
             let prompt = number("prompt_eval_count").zip(number("prompt_eval_cached_count"));
@@ -240,7 +243,6 @@ impl Engine for Ollama<'_> {
         Ok(Context {
             per_slot: loaded.context.ok_or("the server does not report its context")?,
             slots: 1,
-            split_is_certain: true,
             trained: self.trained_context,
             overflow: Overflow::DropsOldest,
         })
@@ -294,10 +296,19 @@ impl Engine for Ollama<'_> {
                 if let Some(trained) = context.trained.filter(|trained| *trained < needed) {
                     return Fix::longer_context_model(trained);
                 }
+                if self.configured_context.is_some() {
+                    return fix(
+                        FixKind::Option,
+                        "The model's Modelfile sets its context. Change this line in the Modelfile and create the model \
+                         again, or have the app send num_ctx with every request. This uses more memory.",
+                        Some(format!("PARAMETER num_ctx {needed}")),
+                    );
+                }
                 Fix {
                     kind: FixKind::Option,
-                    summary: "Start the server with a larger context, or have the app send num_ctx with every request. \
-                              This uses more memory."
+                    summary: "Raise the context length in the settings of the Ollama app, or quit Ollama and start it \
+                              with this environment variable. An app can also send num_ctx with every request. This \
+                              uses more memory."
                         .into(),
                     command: Some(format!("OLLAMA_CONTEXT_LENGTH={needed}")),
                     needs_restart: true,
@@ -351,7 +362,10 @@ fn show_request(model: &str) -> Request {
 fn show(api: &Api, model: &str) -> Result<Value, Failure> {
     let reply = api.send(&show_request(model))?;
     if !reply.is_success() {
-        return Err(Failure::new(ErrorCode::ModelNotAvailable, "the server does not have this model"));
+        return Err(Failure::new(
+            ErrorCode::ModelNotAvailable,
+            format!("Ollama has no model named {model}; `ollama list` shows the names"),
+        ));
     }
     let details = parse(&reply)?;
     let is_remote = ["remote_host", "remote_model"]
@@ -370,6 +384,11 @@ fn trained_context(details: &Value) -> Option<u64> {
     let info = details.get("model_info")?;
     let architecture = info.get("general.architecture")?.as_str()?;
     info.get(format!("{architecture}.context_length"))?.as_u64().filter(|tokens| *tokens > 0)
+}
+
+fn configured_context(details: &Value) -> Option<u64> {
+    let parameters = details.get("parameters")?.as_str()?;
+    parameters.lines().find_map(|line| line.trim().strip_prefix("num_ctx")?.trim().parse().ok())
 }
 
 fn rendered_prompt(value: &Value) -> Option<&str> {
@@ -411,7 +430,7 @@ fn native_message(message: &Value) -> Value {
 mod tests {
     use serde_json::json;
 
-    use super::{is_same_model, native_message};
+    use super::{configured_context, is_same_model, native_message};
 
     #[test]
     fn recognises_a_model_by_its_short_name() {
@@ -421,6 +440,14 @@ mod tests {
         assert!(is_same_model("host:5000/model:latest", "host:5000/model"));
         assert!(!is_same_model("qwen3:4b", "qwen3"));
         assert!(!is_same_model("me/qwen3:latest", "qwen3"));
+    }
+
+    #[test]
+    fn reads_the_context_of_the_modelfile() {
+        let details = json!({"parameters": "stop                           \"<|im_end|>\"\nnum_ctx                        4096"});
+        assert_eq!(configured_context(&details), Some(4096));
+        assert_eq!(configured_context(&json!({"parameters": "num_ctxs 1"})), None);
+        assert_eq!(configured_context(&json!({})), None);
     }
 
     #[test]

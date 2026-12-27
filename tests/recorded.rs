@@ -172,10 +172,9 @@ fn context_too_small() {
 #[test]
 fn context_divided() {
     let finding = only_finding("four-slots", "context-split");
-    assert_eq!(finding.level, Level::Likely, "four slots can also mean one shared context");
     assert_eq!((count(&finding, "context_per_slot"), count(&finding, "slots")), (2048, 4));
     let finding = only_finding("two-slots", "context-split");
-    assert_eq!(finding.level, Level::Proven);
+    assert_eq!(finding.level, Level::Likely, "the server may share its context, and does not say so");
     assert_eq!(finding.fix.command.as_deref(), Some("-np 1 -c 8192"));
 }
 

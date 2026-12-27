@@ -99,7 +99,7 @@
         "endpoint_slots": true,
         "eos_token": "<|im_end|>",
         "is_sleeping": false,
-        "media_marker": "<__media_oY7He1LhVFpi3kO3i9tCBtVCeqKfaQ8l__>",
+        "media_marker": "<__media_0OklH3gNKxMxuM01Rf851Pn4dZEPNoP6__>",
         "modalities": {
           "audio": false,
           "video": false,
@@ -137,7 +137,7 @@
                 "text"
               ]
             },
-            "created": 1798363009,
+            "created": 1798367161,
             "id": "/models/tiny.gguf",
             "meta": {
               "ftype": "(guessed) all F32",
@@ -433,21 +433,21 @@
             }
           }
         ],
-        "created": 1798363010,
-        "id": "chatcmpl-BHlceRaPk7Uidb3soHOTUxtxguQ3vo7W",
+        "created": 1798367162,
+        "id": "chatcmpl-ADgnYlNINbYsth9yschtyZZKWX2EzuDt",
         "model": "/models/tiny.gguf",
         "object": "chat.completion",
         "system_fingerprint": "b13729-a7309679f",
         "timings": {
           "cache_n": 0,
-          "predicted_ms": 1.859,
+          "predicted_ms": 2.648,
           "predicted_n": 2,
-          "predicted_per_second": 537.9236148466917,
-          "predicted_per_token_ms": 1.859,
-          "prompt_ms": 3.627,
+          "predicted_per_second": 377.6435045317221,
+          "predicted_per_token_ms": 2.648,
+          "prompt_ms": 5.399,
           "prompt_n": 260,
-          "prompt_per_second": 71684.58781362008,
-          "prompt_per_token_ms": 0.01395
+          "prompt_per_second": 48157.06612335618,
+          "prompt_per_token_ms": 0.020765384615384616
         },
         "usage": {
           "completion_tokens": 2,
@@ -489,29 +489,29 @@
             }
           }
         ],
-        "created": 1798363011,
-        "id": "chatcmpl-4Kn0UacOaWJpgkPjdHDEj2aUPkwt0QG0",
+        "created": 1798367163,
+        "id": "chatcmpl-l4mhJkfoNZFAD5D6NeSU49ZbUwcmJnB1",
         "model": "/models/tiny.gguf",
         "object": "chat.completion",
         "system_fingerprint": "b13729-a7309679f",
         "timings": {
           "cache_n": 0,
-          "predicted_ms": 2.094,
+          "predicted_ms": 2.312,
           "predicted_n": 2,
-          "predicted_per_second": 477.5549188156638,
-          "predicted_per_token_ms": 2.094,
-          "prompt_ms": 5.689,
-          "prompt_n": 277,
-          "prompt_per_second": 48690.45526454561,
-          "prompt_per_token_ms": 0.020537906137184116
+          "predicted_per_second": 432.52595155709344,
+          "predicted_per_token_ms": 2.312,
+          "prompt_ms": 4.469,
+          "prompt_n": 357,
+          "prompt_per_second": 79883.64287312598,
+          "prompt_per_token_ms": 0.012518207282913169
         },
         "usage": {
           "completion_tokens": 2,
-          "prompt_tokens": 277,
+          "prompt_tokens": 357,
           "prompt_tokens_details": {
             "cached_tokens": 0
           },
-          "total_tokens": 279
+          "total_tokens": 359
         }
       },
       "server": "llama.cpp",
@@ -530,7 +530,79 @@
             "role": "assistant"
           },
           {
-            "content": "Please go on.",
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river.",
+            "role": "user"
+          }
+        ],
+        "temperature": 0
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "length",
+            "index": 0,
+            "message": {
+              "content": "\tstart للغاية",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798367164,
+        "id": "chatcmpl-hv7x9iojfaBKN83pVNU7O4Kd1cny7RII",
+        "model": "/models/tiny.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 0,
+          "predicted_ms": 2.215,
+          "predicted_n": 2,
+          "predicted_per_second": 451.4672686230248,
+          "predicted_per_token_ms": 2.215,
+          "prompt_ms": 4.556,
+          "prompt_n": 454,
+          "prompt_per_second": 99648.8147497805,
+          "prompt_per_token_ms": 0.0100352422907489
+        },
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 454,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "total_tokens": 456
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 2,
+        "messages": [
+          {
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river.",
+            "role": "user"
+          },
+          {
+            "content": "Understood.",
+            "role": "assistant"
+          },
+          {
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river.",
+            "role": "user"
+          },
+          {
+            "content": "Understood.",
+            "role": "assistant"
+          },
+          {
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river.",
             "role": "user"
           }
         ],

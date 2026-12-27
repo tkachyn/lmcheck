@@ -110,15 +110,17 @@ fn text_output_with_faults() {
 
     Fault: The model never sees your tools [tools-not-rendered]
       The server accepted the tools, but the prompt it builds does not contain them.
-      Fix: If the original model supports tools, start the server with its own chat template. Otherwise
-           choose a model built for tools.
+      Fix: If the original model supports tools, use its own chat template: start the server without
+           --chat-template-file, or with the template from the model's page. Otherwise choose a model
+           built for tools.
            --jinja --chat-template-file <file>
 
     Fault: A finished tool call breaks the conversation [tool-history-rejected]
       The server returns an error as soon as the conversation contains a tool call and its result.
       Server error: Jinja Exception: Only system, user and assistant messages are supported.
-      Fix: If the original model supports tools, start the server with its own chat template. Otherwise
-           choose a model built for tools.
+      Fix: If the original model supports tools, use its own chat template: start the server without
+           --chat-template-file, or with the template from the model's page. Otherwise choose a model
+           built for tools.
            --jinja --chat-template-file <file>
 
     3 checks passed.
@@ -159,7 +161,7 @@ fn text_output_without_a_server() {
     let outcome = lmcheck(&["--url", "http://127.0.0.1:9", "--format", "text"]);
     assert_eq!(outcome.code, 2);
     assert_snapshot!(outcome.stdout, @r"
-    Could not check the server: could not connect to the server
+    Could not check the server: could not connect to http://127.0.0.1:9; check the address and that the server is running
     ");
 }
 

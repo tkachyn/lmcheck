@@ -99,7 +99,7 @@
         "endpoint_slots": true,
         "eos_token": "<|im_end|>",
         "is_sleeping": false,
-        "media_marker": "<__media_wFB9dDYnu267OEZ2WhChT6I2ErDof4sD__>",
+        "media_marker": "<__media_AYU7n198cJwq7O52SKzYCYYsecPNLsDz__>",
         "modalities": {
           "audio": false,
           "video": false,
@@ -137,7 +137,7 @@
                 "text"
               ]
             },
-            "created": 1798363001,
+            "created": 1798367156,
             "id": "/models/tiny.gguf",
             "meta": {
               "ftype": "(guessed) all F32",
@@ -232,6 +232,27 @@
               }
             },
             "type": "function"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "messages": [
+          {
+            "content": "What is the weather today?",
+            "role": "user"
           }
         ]
       },

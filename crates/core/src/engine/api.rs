@@ -38,12 +38,11 @@ impl Api<'_> {
     /// interprets it.
     pub fn post(
         &self,
-        path: &str,
-        body: Value,
+        request: &Request,
         error: fn(&Value) -> Option<&str>,
         reason: fn(&str) -> RefusalReason,
     ) -> Result<Answer<Value>, Failure> {
-        let reply = self.send(&Request::post(path, body))?;
+        let reply = self.send(request)?;
         let value = parse(&reply)?;
         if reply.is_success() {
             return Ok(Ok(value));

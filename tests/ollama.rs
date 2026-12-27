@@ -113,6 +113,7 @@ fn unknown_and_missing_models() {
     for (extra, code) in [
         (&["--model", "does-not-exist"][..], "model-not-available"),
         (&["--model", "some:cloud"], "model-not-available"),
+        (&["--model", "some:120b-cloud"], "model-not-available"),
         (&[], "model-required"),
     ] {
         let url = server.url();

@@ -119,6 +119,22 @@ fn json_of_the_wrong_shape() {
 }
 
 #[test]
+fn version_that_does_not_show_prompts() {
+    let missing = r#"{"error": {"code": 404, "message": "File Not Found", "type": "not_found_error"}}"#;
+    let report =
+        expect_error(&fails_at("/apply-template", |s| llama(s, 404, missing)), &[], "unsupported-engine");
+    assert_eq!(report["findings"], serde_json::json!([]));
+}
+
+#[test]
+fn server_that_refuses_even_a_plain_message() {
+    let broken = r#"{"error": {"code": 500, "message": "broken template", "type": "server_error"}}"#;
+    let outcome = lmcheck(&["--url", &fails_at("/apply-template", |s| llama(s, 500, broken))]);
+    assert_eq!(outcome.code, 1);
+    assert_eq!(outcome.report()["findings"][0]["title"], "The server rejects every request");
+}
+
+#[test]
 fn huge_reply() {
     let report = expect_error(
         &fails_at("/props", |stream| {
@@ -129,7 +145,7 @@ fn huge_reply() {
         &["--timeout-ms", "20000"],
         "bad-reply",
     );
-    assert!(report["error"]["message"].as_str().unwrap().contains("16 MB"), "{report:#}");
+    assert!(report["error"]["message"].as_str().unwrap().contains("2 MB"), "{report:#}");
 }
 
 #[test]

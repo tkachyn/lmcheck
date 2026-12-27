@@ -21,7 +21,10 @@ pub(super) const CLOCK_TICK: Duration = Duration::from_millis(1100);
 
 const REPLY_TOKENS: u32 = 2;
 const SENTENCE: &str = "The quick brown fox jumps over the lazy dog near the quiet river.";
-const SENTENCES: usize = 18;
+/// Enough words to measure what is reused.
+const FIRST_SENTENCES: usize = 18;
+/// Longer than what a template adds around a message, so that a model that can go back only to certain points has one.
+const FOLLOW_UP_SENTENCES: usize = 6;
 
 /// What two requests in the same conversation took, or why they could not be sent.
 type TwoTurns = Result<(Generated, Generated), &'static str>;
@@ -57,6 +60,12 @@ impl<'a> Probes<'a> {
     /// Why no request with tools can be sent, if that is the case.
     pub fn cannot_send_tools(&self) -> Option<&'static str> {
         self.engine.cannot_render(&marker_chat())
+    }
+
+    /// Whether the server accepts the same question without tools.
+    pub fn accepts_plain_question(&self) -> Result<bool, Failure> {
+        let chat = Chat { messages: vec![question()], ..Chat::default() };
+        Ok(self.engine.cannot_render(&chat).is_some() || self.engine.render(&chat)?.is_ok())
     }
 
     /// The prompt for a question sent with the calling app's own tools, if it passed any.
@@ -103,7 +112,7 @@ impl<'a> Probes<'a> {
     }
 
     fn take_two_turns(&self) -> Result<TwoTurns, Failure> {
-        let mut chat = Chat { messages: vec![user(&long_message())], ..Chat::default() };
+        let chat = conversation(1);
         if let Some(reason) = self.engine.cannot_render(&chat) {
             return Ok(Err(reason));
         }
@@ -114,13 +123,18 @@ impl<'a> Probes<'a> {
         let Ok(first) = self.engine.generate(&chat, REPLY_TOKENS)? else {
             return Ok(Err("the server refused a plain message"));
         };
+        Ok(self.follow_up(2)?.map(|second| (first, second)))
+    }
+
+    /// Continues the conversation of [`Probes::two_turns`].
+    pub fn third_turn(&self) -> Result<Result<Generated, &'static str>, Failure> {
+        self.follow_up(3)
+    }
+
+    fn follow_up(&self, turns: usize) -> Result<Result<Generated, &'static str>, Failure> {
         self.transport.pause(CLOCK_TICK)?;
-        chat.messages.push(json!({"role": "assistant", "content": "Understood."}));
-        chat.messages.push(user("Please go on."));
-        let Ok(second) = self.engine.generate(&chat, REPLY_TOKENS)? else {
-            return Ok(Err("the server refused a follow-up message"));
-        };
-        Ok(Ok((first, second)))
+        let answer = self.engine.generate(&conversation(turns), REPLY_TOKENS)?;
+        Ok(answer.map_err(|_| "the server refused a follow-up message"))
     }
 
     fn render_once<'s>(
@@ -144,8 +158,18 @@ pub(super) fn question() -> Value {
     user("What is the weather today?")
 }
 
-fn long_message() -> String {
-    [SENTENCE; SENTENCES].join(" ")
+/// A long message and follow-ups, with an answer to all but the last.
+fn conversation(turns: usize) -> Chat {
+    let mut messages = vec![user(&sentences(FIRST_SENTENCES))];
+    for _ in 1..turns {
+        messages.push(json!({"role": "assistant", "content": "Understood."}));
+        messages.push(user(&sentences(FOLLOW_UP_SENTENCES)));
+    }
+    Chat { messages, ..Chat::default() }
+}
+
+fn sentences(count: usize) -> String {
+    vec![SENTENCE; count].join(" ")
 }
 
 fn marker_chat() -> Chat {
@@ -185,10 +209,10 @@ fn tool_result() -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::long_message;
+    use super::{FIRST_SENTENCES, sentences};
 
     #[test]
     fn message_is_long_enough_to_measure() {
-        assert!((230..=250).contains(&long_message().split(' ').count()));
+        assert!((230..=250).contains(&sentences(FIRST_SENTENCES).split(' ').count()));
     }
 }

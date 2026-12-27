@@ -99,7 +99,7 @@
         "endpoint_slots": true,
         "eos_token": "<|im_end|>",
         "is_sleeping": false,
-        "media_marker": "<__media_7saUtu3JFkPmUedFaNbDNatooZRSpSlC__>",
+        "media_marker": "<__media_AmmKhBooxxl7FjV5kyY6Hn5F6OLmhWQ1__>",
         "modalities": {
           "audio": false,
           "video": false,
@@ -137,7 +137,7 @@
                 "text"
               ]
             },
-            "created": 1798362998,
+            "created": 1798367153,
             "id": "/models/tiny.gguf",
             "meta": {
               "ftype": "(guessed) all F32",
@@ -492,21 +492,21 @@
             }
           }
         ],
-        "created": 1798362999,
-        "id": "chatcmpl-Katw0HzJ50b07Aey86FRc8pWe7LwMLBN",
+        "created": 1798367154,
+        "id": "chatcmpl-vzwZfvcJSgjD54kOEIdMhOpr59iMmFpw",
         "model": "/models/tiny.gguf",
         "object": "chat.completion",
         "system_fingerprint": "b13729-a7309679f",
         "timings": {
           "cache_n": 0,
-          "predicted_ms": 1.983,
+          "predicted_ms": 1.861,
           "predicted_n": 2,
-          "predicted_per_second": 504.2864346949067,
-          "predicted_per_token_ms": 1.983,
-          "prompt_ms": 4.612,
+          "predicted_per_second": 537.345513164965,
+          "predicted_per_token_ms": 1.861,
+          "prompt_ms": 3.38,
           "prompt_n": 260,
-          "prompt_per_second": 56374.67476149176,
-          "prompt_per_token_ms": 0.01773846153846154
+          "prompt_per_second": 76923.07692307692,
+          "prompt_per_token_ms": 0.013
         },
         "usage": {
           "completion_tokens": 2,
@@ -548,29 +548,29 @@
             }
           }
         ],
-        "created": 1798363000,
-        "id": "chatcmpl-ZPiZ3f9QZFkqdU5EXZxGFFqBbwXTTtaP",
+        "created": 1798367155,
+        "id": "chatcmpl-v0INaEDxJCfwBIoQLf2WdcHnX9vixGuB",
         "model": "/models/tiny.gguf",
         "object": "chat.completion",
         "system_fingerprint": "b13729-a7309679f",
         "timings": {
           "cache_n": 260,
-          "predicted_ms": 2.203,
+          "predicted_ms": 1.937,
           "predicted_n": 2,
-          "predicted_per_second": 453.92646391284615,
-          "predicted_per_token_ms": 2.203,
-          "prompt_ms": 21.822,
-          "prompt_n": 17,
-          "prompt_per_second": 779.0303363578041,
-          "prompt_per_token_ms": 1.2836470588235294
+          "predicted_per_second": 516.2622612287041,
+          "predicted_per_token_ms": 1.937,
+          "prompt_ms": 6.192,
+          "prompt_n": 97,
+          "prompt_per_second": 15665.374677002585,
+          "prompt_per_token_ms": 0.06383505154639176
         },
         "usage": {
           "completion_tokens": 2,
-          "prompt_tokens": 277,
+          "prompt_tokens": 357,
           "prompt_tokens_details": {
             "cached_tokens": 260
           },
-          "total_tokens": 279
+          "total_tokens": 359
         }
       },
       "server": "llama.cpp",
@@ -589,7 +589,7 @@
             "role": "assistant"
           },
           {
-            "content": "Please go on.",
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river.",
             "role": "user"
           }
         ],

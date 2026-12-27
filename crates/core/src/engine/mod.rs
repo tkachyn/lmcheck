@@ -106,9 +106,8 @@ pub(crate) struct PromptUse {
 pub(crate) struct Context {
     /// Tokens available to one conversation.
     pub per_slot: u64,
+    /// How many conversations the server handles at once. It may divide its context between them, or let them share it.
     pub slots: u64,
-    /// Whether the server is known to divide its context between slots, rather than let them share it.
-    pub split_is_certain: bool,
     /// The most the model was trained for.
     pub trained: Option<u64>,
     pub overflow: Overflow,

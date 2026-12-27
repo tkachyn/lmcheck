@@ -22,7 +22,7 @@ pub struct Options {
     pub deep: bool,
     /// Tokens of context the calling app needs.
     pub min_context: Option<u64>,
-    /// Limit for each request.
+    /// Limit for each request that does not need the model.
     pub timeout: Duration,
 }
 
@@ -46,7 +46,8 @@ impl fmt::Display for InvalidOption {
 impl std::error::Error for InvalidOption {}
 
 impl Options {
-    /// Default options for the server at `url`. A trailing `/v1` is accepted, because many apps store that form.
+    /// Default options for the server at `url`. A trailing `/v1` or `/v1/chat/completions` is accepted, because many
+    /// apps store these forms.
     ///
     /// # Errors
     /// The URL is not a plain `http` or `https` address.
@@ -85,7 +86,10 @@ impl Options {
             return Err(InvalidOption("the tools must be a JSON array".into()));
         };
         if let Some(index) = tools.iter().position(|tool| tool_name(tool).is_none()) {
-            return Err(InvalidOption(format!("tool {index} has no function name")));
+            return Err(InvalidOption(format!(
+                "tool {} does not have the form {{\"type\": \"function\", \"function\": {{\"name\": ...}}}}",
+                index + 1
+            )));
         }
         self.tools = tools;
         Ok(())
@@ -114,6 +118,7 @@ fn normalise_url(url: &str) -> Result<String, InvalidOption> {
         return Err(invalid("must not contain a query or fragment"));
     }
     let base = url.trim_end_matches('/');
+    let base = base.strip_suffix("/chat/completions").unwrap_or(base);
     Ok(base.strip_suffix("/v1").unwrap_or(base).trim_end_matches('/').to_owned())
 }
 
@@ -130,6 +135,7 @@ mod tests {
             ("http://127.0.0.1:8080/", "http://127.0.0.1:8080"),
             ("http://127.0.0.1:8080/v1", "http://127.0.0.1:8080"),
             ("http://127.0.0.1:8080/v1/", "http://127.0.0.1:8080"),
+            ("http://127.0.0.1:8080/v1/chat/completions", "http://127.0.0.1:8080"),
             ("localhost:8080", "http://localhost:8080"),
             ("http://[::1]:8080", "http://[::1]:8080"),
             ("https://host/llm/v1", "https://host/llm"),

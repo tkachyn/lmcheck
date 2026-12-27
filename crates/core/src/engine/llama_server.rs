@@ -11,9 +11,6 @@ use crate::options::Options;
 use crate::report::{EngineInfo, ErrorCode, Fix, FixKind};
 use crate::text::clean;
 
-/// The number of slots the server creates when `-np` is not set. These share the context instead of dividing it.
-const AUTOMATIC_SLOTS: u64 = 4;
-
 /// The server rounds the context up to a multiple of this.
 const CONTEXT_STEP: u64 = 256;
 
@@ -21,6 +18,7 @@ pub(super) struct LlamaServer<'a> {
     api: Api<'a>,
     /// Set only when the caller chose a model. Single-model servers ignore it.
     model: Option<&'a str>,
+    is_router: bool,
     props: Value,
     trained_context: Option<u64>,
 }
@@ -28,10 +26,16 @@ pub(super) struct LlamaServer<'a> {
 impl<'a> LlamaServer<'a> {
     pub(super) fn connect(transport: &'a dyn Transport, options: &'a Options) -> Result<Self, Failure> {
         let api = Api { transport, unavailable: "the server is still loading the model" };
-        let mut server =
-            Self { api, model: options.model.as_deref(), props: Value::Null, trained_context: None };
+        let mut server = Self {
+            api,
+            model: options.model.as_deref(),
+            is_router: false,
+            props: Value::Null,
+            trained_context: None,
+        };
         let mut props = server.api.get("/props")?;
         if props.get("role").and_then(Value::as_str) == Some("router") {
+            server.is_router = true;
             props = server.model_props()?;
         }
         if !props.get("default_generation_settings").is_some_and(Value::is_object) {
@@ -50,7 +54,7 @@ impl<'a> LlamaServer<'a> {
         let Some(model) = self.model else {
             return Err(Failure::new(
                 ErrorCode::ModelRequired,
-                "the server manages several models, so a model name is needed",
+                "the server manages several models; choose one with --model",
             ));
         };
         let path = format!("/props?model={}&autoload=false", encode_query(model));
@@ -76,10 +80,9 @@ impl<'a> LlamaServer<'a> {
         Ok(chosen.and_then(|model| model.pointer("/meta/n_ctx_train")?.as_u64()).filter(|tokens| *tokens > 0))
     }
 
-    fn post(&self, path: &str, body: Value) -> Result<Answer<Value>, Failure> {
+    fn post(&self, request: &Request) -> Result<Answer<Value>, Failure> {
         self.api.post(
-            path,
-            body,
+            request,
             |body| body.pointer("/error/message")?.as_str(),
             // The wording is the only sign: the server reports a general error of its own.
             |message| {
@@ -122,8 +125,9 @@ impl Engine for LlamaServer<'_> {
 
     fn model(&self) -> Option<String> {
         // The alias defaults to the path of the file. Folder names are private, so only the file name is reported.
+        let asked = self.model.filter(|_| self.is_router);
         let name =
-            self.model.or_else(|| self.text_prop("model_alias")).or_else(|| self.text_prop("model_path"))?;
+            asked.or_else(|| self.text_prop("model_alias")).or_else(|| self.text_prop("model_path"))?;
         let is_path = self.text_prop("model_path") == Some(name);
         let name = if is_path { name.rsplit(['/', '\\']).next().unwrap_or(name) } else { name };
         Some(clean(name, 200))
@@ -139,7 +143,13 @@ impl Engine for LlamaServer<'_> {
     }
 
     fn render(&self, chat: &Chat) -> Result<Answer<String>, Failure> {
-        let answer = self.post("/apply-template", Value::Object(self.chat_body(chat)))?;
+        let answer = self.post(&Request::post("/apply-template", Value::Object(self.chat_body(chat))))?;
+        if answer.as_ref().is_err_and(|refusal| [404, 405, 501].contains(&refusal.status)) {
+            return Err(Failure::new(
+                ErrorCode::UnsupportedEngine,
+                "this version of llama-server does not show the prompt it builds; a newer one does",
+            ));
+        }
         answer.map_or_else(
             |refusal| Ok(Err(refusal)),
             |value| match value.get("prompt").and_then(Value::as_str) {
@@ -153,7 +163,9 @@ impl Engine for LlamaServer<'_> {
         let mut body = self.chat_body(chat);
         body.insert("max_tokens".into(), json!(max_tokens));
         body.insert("temperature".into(), json!(0));
-        let answer = self.post("/v1/chat/completions", Value::Object(body))?;
+        let request =
+            Request { uses_model: true, ..Request::post("/v1/chat/completions", Value::Object(body)) };
+        let answer = self.post(&request)?;
         Ok(answer.map(|value| {
             let tokens = |key: &str| value.pointer(&format!("/timings/{key}"))?.as_u64();
             let prompt = tokens("cache_n").zip(tokens("prompt_n"));
@@ -169,8 +181,6 @@ impl Engine for LlamaServer<'_> {
                 .filter(|tokens| *tokens > 0)
                 .ok_or("the server does not report its context")?,
             slots,
-            // Four slots that share one context look exactly like four slots that split it.
-            split_is_certain: slots != AUTOMATIC_SLOTS,
             trained: self.trained_context,
             overflow: Overflow::Refuses,
         })
@@ -212,8 +222,9 @@ impl Engine for LlamaServer<'_> {
             }
             Remedy::UseToolTemplate => Fix {
                 kind: FixKind::Template,
-                summary: "If the original model supports tools, start the server with its own chat template. \
-                          Otherwise choose a model built for tools."
+                summary: "If the original model supports tools, use its own chat template: start the server without \
+                          --chat-template-file, or with the template from the model's page. Otherwise choose a model \
+                          built for tools."
                     .into(),
                 command: Some("--jinja --chat-template-file <file>".into()),
                 needs_restart: true,
@@ -242,7 +253,9 @@ impl Engine for LlamaServer<'_> {
             },
             Remedy::RaiseContext { needed, context } => raise_context(needed, &context),
             Remedy::RemoveSplit { needed } => option(
-                "Start the server with one slot that holds the whole context.".into(),
+                "Start the server with one slot that holds the whole context. It then answers one request at a time; to \
+                 answer several, replace -np 1 with --kv-unified."
+                    .into(),
                 format!("-np 1 -c {}", round_up(needed)),
             ),
             Remedy::EnablePromptCache => Fix {
@@ -274,16 +287,15 @@ fn raise_context(needed: u64, context: &Context) -> Fix {
         return Fix::longer_context_model(trained);
     }
     let mut summary = "Start the server with a larger context. This uses more memory.".to_owned();
-    let mut total = round_up(needed);
     if context.slots > 1 {
-        if context.split_is_certain {
-            total = total.saturating_mul(context.slots);
-            let _ = write!(summary, " The value is divided between {} slots.", context.slots);
-        } else {
-            let _ = write!(summary, " If -np is set, multiply the value by the number of slots.");
-        }
+        summary += " If the server divides its context between slots, multiply the value by their number.";
     }
-    Fix { kind: FixKind::Option, summary, command: Some(format!("-c {total}")), needs_restart: true }
+    Fix {
+        kind: FixKind::Option,
+        summary,
+        command: Some(format!("-c {}", round_up(needed))),
+        needs_restart: true,
+    }
 }
 
 fn round_up(tokens: u64) -> u64 {
@@ -308,23 +320,15 @@ mod tests {
     use super::{Context, Overflow, encode_query, raise_context};
     use crate::report::FixKind;
 
-    const CONTEXT: Context = Context {
-        per_slot: 2048,
-        slots: 1,
-        split_is_certain: true,
-        trained: Some(32768),
-        overflow: Overflow::Refuses,
-    };
+    const CONTEXT: Context =
+        Context { per_slot: 2048, slots: 1, trained: Some(32768), overflow: Overflow::Refuses };
 
     #[test]
-    fn raises_the_context_for_every_slot() {
-        assert_eq!(raise_context(8000, &CONTEXT).command.as_deref(), Some("-c 8192"));
-        let split = Context { slots: 3, ..CONTEXT };
-        assert_eq!(raise_context(8192, &split).command.as_deref(), Some("-c 24576"));
-        let unclear = Context { slots: 4, split_is_certain: false, ..CONTEXT };
-        let fix = raise_context(8192, &unclear);
+    fn rounds_up_and_mentions_slots() {
+        let fix = raise_context(8000, &CONTEXT);
         assert_eq!(fix.command.as_deref(), Some("-c 8192"));
-        assert!(fix.summary.contains("-np"));
+        assert!(!fix.summary.contains("slots"));
+        assert!(raise_context(8000, &Context { slots: 3, ..CONTEXT }).summary.contains("slots"));
     }
 
     #[test]

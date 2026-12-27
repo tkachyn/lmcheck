@@ -14,8 +14,5 @@ fn healthy_server_starts_answers_and_stops() {
     assert!(reply.contains(r#"{"status":"ok"}"#), "{reply}");
     assert!(reply.contains("Server: llama.cpp"), "{reply}");
     server.stop();
-    assert!(
-        get(port, "/health").is_none(),
-        "the server is still answering"
-    );
+    assert!(get(port, "/health").is_none(), "the server is still answering");
 }

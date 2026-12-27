@@ -11,10 +11,7 @@ use std::time::{Duration, Instant};
 const START_LIMIT: Duration = Duration::from_secs(60);
 
 pub fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap()
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
 /// The folder that `tests/kit/setup.sh` fills.
@@ -24,27 +21,17 @@ pub fn kit_dir() -> PathBuf {
 
 /// A chat template from the llama.cpp checkout.
 pub fn upstream_template(name: &str) -> PathBuf {
-    kit_dir()
-        .join("llama.cpp/models/templates")
-        .join(format!("{name}.jinja"))
+    kit_dir().join("llama.cpp/models/templates").join(format!("{name}.jinja"))
 }
 
 fn server_binary() -> PathBuf {
     let bin = kit_dir().join("build/bin");
-    let candidates = [
-        bin.join("llama-server"),
-        bin.join("llama-server.exe"),
-        bin.join("Release/llama-server.exe"),
-    ];
+    let candidates =
+        [bin.join("llama-server"), bin.join("llama-server.exe"), bin.join("Release/llama-server.exe")];
     candidates
         .iter()
         .find(|path| path.is_file())
-        .unwrap_or_else(|| {
-            panic!(
-                "no llama-server in {}; run tests/kit/setup.sh",
-                bin.display()
-            )
-        })
+        .unwrap_or_else(|| panic!("no llama-server in {}; run tests/kit/setup.sh", bin.display()))
         .clone()
 }
 
@@ -69,11 +56,7 @@ impl Server {
     }
 
     fn try_start(name: &str, extra: &[&str]) -> Result<Self, String> {
-        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
         let logs = kit_dir().join("logs");
         std::fs::create_dir_all(&logs).unwrap();
         let log = logs.join(format!("{name}-{port}.log"));
@@ -93,10 +76,7 @@ impl Server {
         let started = Instant::now();
         while started.elapsed() < START_LIMIT {
             if let Ok(Some(status)) = server.child.try_wait() {
-                return Err(format!(
-                    "exited with {status}, see {}",
-                    server.log.display()
-                ));
+                return Err(format!("exited with {status}, see {}", server.log.display()));
             }
             if get(port, "/health").is_some_and(|reply| reply.starts_with("HTTP/1.1 200")) {
                 return Ok(server);

@@ -1,0 +1,46 @@
+//! Handling of text that comes from the server.
+
+/// Removes control and invisible formatting characters and shortens the text to `max_chars`.
+///
+/// Server replies, model names and error messages are untrusted. Printed as they are, they could move the cursor,
+/// recolour a terminal or reorder the visible text.
+#[must_use]
+pub fn clean(text: &str, max_chars: usize) -> String {
+    let mut kept = text
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|c| !c.is_control() && !is_invisible(*c));
+    let mut out: String = kept.by_ref().take(max_chars).collect();
+    if kept.next().is_some() {
+        out.pop();
+        out.push('…');
+    }
+    out.trim().to_owned()
+}
+
+fn is_invisible(c: char) -> bool {
+    matches!(c,
+        '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean;
+
+    #[test]
+    fn removes_terminal_escapes_and_direction_overrides() {
+        assert_eq!(clean("a\u{1b}[31mb\u{7}\u{202e}c", 50), "a[31mbc");
+    }
+
+    #[test]
+    fn turns_line_breaks_into_spaces() {
+        assert_eq!(clean("one\r\ntwo\tthree\n", 50), "one  two three");
+    }
+
+    #[test]
+    fn shortens_long_text_without_splitting_characters() {
+        assert_eq!(clean("žžžžž", 3), "žž…");
+        assert_eq!(clean("žžž", 3), "žžž");
+    }
+}

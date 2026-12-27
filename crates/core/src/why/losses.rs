@@ -9,6 +9,7 @@ use crate::checks::into_first_user_message;
 use crate::engine::{Chat, Engine, Overflow, Remedy};
 use crate::http::Failure;
 use crate::report::{Fix, FixKind};
+use crate::session::{role, text_of};
 
 pub(crate) struct Losses {
     account: Account,
@@ -113,6 +114,13 @@ impl Losses {
         )
     }
 
+    /// What the missing messages say.
+    pub fn texts(&self, chat: &Chat) -> Vec<String> {
+        let mut messages: Vec<_> = self.lost_parts().filter_map(Part::message).collect();
+        messages.dedup();
+        messages.iter().filter_map(|index| text_of(chat.messages.get(*index)?)).collect()
+    }
+
     /// Looks for a change that brings back everything that is missing.
     pub fn delivery(&self, engine: &dyn Engine, chat: &Chat) -> Result<Option<Delivery>, Failure> {
         let render = |chat: &Chat| engine.render(chat);
@@ -174,6 +182,16 @@ impl Losses {
             needed *= 2;
         }
     }
+}
+
+/// The request with these texts in front of the last thing the user said.
+pub(crate) fn into_last_message(chat: &Chat, texts: &[String]) -> Option<Chat> {
+    let mut chat = chat.clone();
+    let last = chat.messages.iter_mut().rfind(|message| role(message) == "user")?;
+    let text = text_of(last)?;
+    let texts = texts.iter().map(String::as_str).chain([text.as_str()]).collect::<Vec<_>>();
+    last.as_object_mut()?.insert("content".into(), texts.join("\n\n").into());
+    (texts.len() > 1).then_some(chat)
 }
 
 /// A rough number, on the safe side for English and code.

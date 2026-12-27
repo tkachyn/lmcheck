@@ -5,7 +5,7 @@ use serde_json::{Map, Value, json};
 use super::api::{Api, parse};
 use super::{
     Answer, Chat, Context, Engine, Generated, ModelReply, Overflow, PromptUse, RefusalReason, Remedy,
-    Residency,
+    Residency, Writing,
 };
 use crate::http::{Failure, Request, Transport};
 use crate::options::Options;
@@ -165,8 +165,12 @@ impl<'a> Ollama<'a> {
     }
 
     fn post(&self, body: Value, uses_model: bool) -> Result<Answer<Value>, Failure> {
+        self.post_to("/api/chat", body, uses_model)
+    }
+
+    fn post_to(&self, path: &str, body: Value, uses_model: bool) -> Result<Answer<Value>, Failure> {
         self.api.post(
-            &Request { uses_model, ..Request::post("/api/chat", body) },
+            &Request { uses_model, ..Request::post(path, body) },
             |body| body.get("error")?.as_str(),
             |message| {
                 if message.contains("does not support tools") {
@@ -268,6 +272,16 @@ impl Engine for Ollama<'_> {
             calls_tool: value.pointer("/message/tool_calls/0").is_some(),
             is_cut_off: value.get("done_reason").is_some_and(|reason| reason == "length"),
         }))
+    }
+
+    fn write(&self, prompt: &str, settings: &Writing) -> Result<Answer<String>, Failure> {
+        let body = json!({
+            "model": self.model, "prompt": prompt, "raw": true, "stream": false,
+            "options": {"seed": settings.seed, "temperature": settings.temperature,
+                        "num_predict": settings.max_tokens},
+        });
+        let answer = self.post_to("/api/generate", body, true)?;
+        Ok(answer.map(|value| value.get("response").and_then(Value::as_str).unwrap_or_default().to_owned()))
     }
 
     fn context(&self) -> Result<Context, &'static str> {

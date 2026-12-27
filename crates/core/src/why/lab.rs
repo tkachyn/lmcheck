@@ -4,27 +4,28 @@ use serde_json::{Map, Value, json};
 
 use super::mistake::Mistake;
 use super::search::is_fewer;
-use crate::engine::{Chat, native_message};
+use crate::engine::{Chat, Writing, native_message};
 use crate::http::{Failure, Request, Transport};
 use crate::report::ErrorCode;
 use crate::session::{Dialect, ModelAnswer, Turn, reply_of};
 
-/// The same answer every time would say nothing about chance.
+/// Below this, the answers hardly differ, and the same answer every time says nothing about chance.
 const LEAST_TEMPERATURE: f64 = 0.4;
 
 pub(crate) struct Lab<'a> {
     transport: &'a dyn Transport,
     path: String,
     dialect: Dialect,
-    /// The settings of the app, with some variation between answers.
-    settings: Map<String, Value>,
     /// Tokens for one answer if the app sets no limit. Some models never stop when they are led astray.
-    limit: Option<u64>,
+    enough: u64,
+    pub model: Option<String>,
     pub mistake: Mistake,
     /// How often each variation is tried.
     pub runs: u32,
-    /// Answers to the request as it was, and how many of them had the mistake.
-    pub as_sent: (u32, u32),
+    /// Mistakes and answers that the variations are compared with.
+    pub before: (u32, u32),
+    /// Whether to raise a temperature at which every answer is the same.
+    pub varies: bool,
     /// Seeds that gave the mistake with the request as it was.
     pub seeds: Vec<u32>,
     pub progress: &'a dyn Fn(&str),
@@ -42,11 +43,12 @@ impl<'a> Lab<'a> {
             transport,
             path: turn.path.clone(),
             dialect,
-            settings: turn.settings(),
-            limit: (!has_limit(&turn.request)).then(|| enough_for(turn.answer.as_ref())),
+            enough: enough_for(turn.answer.as_ref()),
+            model: turn.model().map(str::to_owned),
             mistake: Mistake::Text,
             runs,
-            as_sent: (0, 0),
+            before: (0, 0),
+            varies: false,
             seeds: Vec::new(),
             progress,
         }
@@ -67,12 +69,12 @@ impl<'a> Lab<'a> {
     fn request(&self, chat: &Chat, seed: u32) -> Request {
         // Only Ollama's own API accepts another context.
         let is_native = self.dialect == Dialect::Ollama || chat.context.is_some();
-        let mut body = self.settings.clone();
+        let mut body = chat.extra.clone();
         let mut options = Map::new();
         let mut path = self.path.clone();
         if is_native {
             if self.dialect == Dialect::OpenAi {
-                body = native_settings(&self.settings);
+                body = native_settings(&chat.extra);
                 "/api/chat".clone_into(&mut path);
             }
             if let Some(Value::Object(known)) = body.remove("options") {
@@ -84,11 +86,12 @@ impl<'a> Lab<'a> {
         }
         let place = if is_native { &mut options } else { &mut body };
         place.insert("seed".into(), json!(seed));
-        if place.get("temperature").and_then(Value::as_f64).is_some_and(|value| value < LEAST_TEMPERATURE) {
+        let is_low = place.get("temperature").and_then(Value::as_f64).is_some_and(is_low);
+        if self.varies && is_low {
             place.insert("temperature".into(), json!(LEAST_TEMPERATURE));
         }
-        if let Some(limit) = self.limit {
-            place.insert(if is_native { "num_predict" } else { "max_tokens" }.into(), json!(limit));
+        if !has_limit(chat) {
+            place.insert(if is_native { "num_predict" } else { "max_tokens" }.into(), json!(self.enough));
         }
         if is_native {
             body.insert("options".into(), Value::Object(options));
@@ -104,21 +107,39 @@ impl<'a> Lab<'a> {
         Request::post(path, Value::Object(body))
     }
 
-    /// Whether one more answer has the mistake.
-    fn fails(&self, chat: &Chat, seed: u32) -> Result<bool, Failure> {
-        let answer = self.answer(chat, seed)?;
-        // A variation that was refused, or stopped before the model was done, does not show that the mistake is gone.
-        let is_unknown = answer.refusal.is_some() || (self.limit.is_some() && answer.is_cut_off);
-        Ok(is_unknown || self.mistake.is_in(&answer, chat))
+    /// Whether the app asks for answers that are always the same.
+    pub fn is_steady(chat: &Chat) -> bool {
+        setting(chat, "temperature").is_some_and(is_low)
     }
 
-    /// Counts the mistakes with a variation. Stops as soon as it cannot be better than the request as it was.
+    /// Whether one more answer is wrong, with the same mistake or another one.
+    pub fn fails(&self, chat: &Chat, seed: u32) -> Result<bool, Failure> {
+        let answer = self.answer(chat, seed)?;
+        Ok(!self.mistake.is_corrected_by(&answer, chat))
+    }
+
+    /// How the model picks its words in the attempts, for an answer that the server does not read.
+    pub fn writing(&self, chat: &Chat, seed: u32) -> Writing {
+        let temperature = setting(chat, "temperature").unwrap_or(0.8).max(LEAST_TEMPERATURE);
+        Writing { seed, temperature, max_tokens: self.enough }
+    }
+
+    /// Counts the wrong answers with a variation. Stops as soon as it cannot be better than the request as it was.
     pub fn count(&self, chat: &Chat, what: &str) -> Result<(u32, u32), Failure> {
+        self.count_with(what, |seed| self.fails(chat, seed))
+    }
+
+    /// The same for another way to get an answer. `fails` tells whether it has the mistake.
+    pub fn count_with(
+        &self,
+        what: &str,
+        fails: impl Fn(u32) -> Result<bool, Failure>,
+    ) -> Result<(u32, u32), Failure> {
         let mut mistakes = 0;
         for run in 1..=self.runs {
             (self.progress)(&format!("{what}: answer {run} of {}", self.runs));
-            mistakes += u32::from(self.fails(chat, run)?);
-            if !is_fewer(self.as_sent, (mistakes, self.runs)) {
+            mistakes += u32::from(fails(run)?);
+            if !is_fewer(self.before, (mistakes, self.runs)) {
                 return Ok((mistakes, run));
             }
         }
@@ -136,10 +157,18 @@ impl<'a> Lab<'a> {
     }
 }
 
-fn has_limit(request: &Value) -> bool {
-    ["/max_tokens", "/max_completion_tokens", "/options/num_predict"]
-        .iter()
-        .any(|place| request.pointer(place).is_some_and(|value| !value.is_null()))
+fn setting(chat: &Chat, name: &str) -> Option<f64> {
+    chat.extra.get(name).or_else(|| chat.extra.get("options")?.get(name)).and_then(Value::as_f64)
+}
+
+fn is_low(temperature: f64) -> bool {
+    temperature < LEAST_TEMPERATURE
+}
+
+fn has_limit(chat: &Chat) -> bool {
+    let of_ollama = chat.extra.get("options").and_then(|options| options.get("num_predict"));
+    let limits = ["max_tokens", "max_completion_tokens"].map(|name| chat.extra.get(name));
+    limits.into_iter().chain([of_ollama]).flatten().any(|value| !value.is_null())
 }
 
 /// Room for answers that are much longer than the recorded one. A token has about four letters.
@@ -148,7 +177,7 @@ fn enough_for(answer: Option<&ModelAnswer>) -> u64 {
         let calls = answer.calls.iter().map(|call| call.arguments.len()).sum::<usize>();
         answer.text.len() + answer.reasoning.len() + calls
     });
-    (letters as u64).max(1024)
+    (letters as u64).max(512)
 }
 
 /// The settings of the chat completions API in the words of Ollama's own.

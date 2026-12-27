@@ -1,17 +1,12 @@
 //! What went wrong in an answer, so that other answers can be compared with it.
 
-use std::collections::BTreeSet;
-
 use serde_json::Value;
 
 use crate::checks::contains_call;
 use crate::engine::Chat;
 use crate::options::tool_name;
-use crate::session::{Call, ModelAnswer};
+use crate::session::{Call, ModelAnswer, role};
 use crate::text::clean;
-
-/// Values longer than this are text that the model writes, which is different every time.
-const MAX_COMPARED: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Mistake {
@@ -31,7 +26,7 @@ pub(crate) enum Mistake {
         tool: String,
         problem: Problem,
     },
-    /// The same call as one before, whose result is in the conversation.
+    /// The same call as the one before it, whose result is in the conversation.
     Repeated(Call),
     /// The app offered tools and got ordinary text.
     NoTool,
@@ -80,15 +75,18 @@ impl Mistake {
         !matches!(self, Self::NoTool | Self::Calls(_) | Self::Text)
     }
 
-    /// Whether this answer has the same mistake.
-    pub fn is_in(&self, answer: &ModelAnswer, chat: &Chat) -> bool {
+    /// Whether this is an answer that the app could want instead. One that only makes another mistake is not.
+    pub fn is_corrected_by(&self, answer: &ModelAnswer, chat: &Chat) -> bool {
+        let other = Self::in_answer(answer, chat);
+        let is_unfinished = answer.is_cut_off && !matches!(other, Self::Calls(_));
         match self {
-            Self::Contains(words) => contains(answer, words),
-            Self::Lacks(words) => !contains(answer, words),
-            Self::Calls(call) => answer.calls.iter().any(|other| is_same(call, other)),
-            Self::Text => false,
-            Self::NoTool => answer.calls.is_empty(),
-            other => Self::in_answer(answer, chat) == *other,
+            Self::Lacks(words) => contains(answer, words),
+            _ if is_unfinished => false,
+            Self::Contains(words) => !contains(answer, words) && !other.is_certain(),
+            Self::NoTool | Self::CallAsText(_) | Self::UnknownTool(_) | Self::BadArguments { .. } => {
+                matches!(other, Self::Calls(_))
+            }
+            _ => !other.is_certain(),
         }
     }
 
@@ -165,8 +163,10 @@ fn wrong_call(call: &Call, chat: &Chat) -> Option<Mistake> {
     {
         return bad(problem);
     }
-    let earlier = chat.messages.iter().filter_map(|message| message.get("tool_calls")?.as_array()).flatten();
-    let is_repeated = earlier.filter_map(known_call).any(|earlier| {
+    // Only the last step counts: after another call, or if the user asks again, the result can be different.
+    let steps = chat.messages.iter().rev().take_while(|message| role(message) != "user");
+    let last = steps.filter_map(|message| message.get("tool_calls")?.as_array()).next();
+    let is_repeated = last.into_iter().flatten().filter_map(known_call).any(|earlier| {
         earlier.name == call.name
             && serde_json::from_str(&earlier.arguments).ok().as_ref() == Some(&arguments)
     });
@@ -215,26 +215,6 @@ fn problem(schema: &Value, value: &Value, field: &str) -> Option<Problem> {
     }
     let items = schema.get("items")?;
     value.as_array()?.iter().find_map(|item| problem(items, item, &format!("{}[]", name())))
-}
-
-/// Whether two calls do the same. Long texts are not compared, because the model words them differently every time.
-fn is_same(one: &Call, other: &Call) -> bool {
-    let (Ok(first), Ok(second)) =
-        (serde_json::from_str::<Value>(&one.arguments), serde_json::from_str::<Value>(&other.arguments))
-    else {
-        return one == other;
-    };
-    let keys = |value: &Value| -> BTreeSet<String> {
-        value.as_object().into_iter().flatten().map(|(key, _)| key.clone()).collect()
-    };
-    one.name == other.name
-        && keys(&first) == keys(&second)
-        && keys(&first).iter().all(|key| match (first.get(key), second.get(key)) {
-            (Some(Value::String(one)), Some(Value::String(other))) => {
-                one.trim() == other.trim() || (one.len() > MAX_COMPARED && other.len() > MAX_COMPARED)
-            }
-            (one, other) => one == other,
-        })
 }
 
 #[cfg(test)]
@@ -298,20 +278,35 @@ mod tests {
     }
 
     #[test]
-    fn the_same_call_can_word_long_texts_differently() {
-        let write = |path: &str, text: &str| call("write", &json!({"path": path, "text": text}).to_string());
-        let tools = json!([{"function": {"name": "write"}}]).as_array().unwrap().clone();
-        let chat = Chat { tools, ..Chat::default() };
-        let mistake = Mistake::in_answer(&write("a", &"x".repeat(300)), &chat);
-        assert!(mistake.is_in(&write("a", &"y".repeat(400)), &chat));
-        assert!(!mistake.is_in(&write("b", &"x".repeat(300)), &chat));
-        assert!(!mistake.is_in(&write("a", "short"), &chat));
+    fn a_call_is_repeated_only_if_nothing_happened_in_between() {
+        let answer = call("edit", "{\"path\":\"old\"}");
+        let mut chat = chat();
+        chat.messages.push(json!({"role": "tool", "content": "done"}));
+        assert!(matches!(Mistake::in_answer(&answer, &chat), Mistake::Repeated(_)));
+        chat.messages.push(json!({"role": "user", "content": "Once more"}));
+        assert!(matches!(Mistake::in_answer(&answer, &chat), Mistake::Calls(_)));
+    }
+
+    #[test]
+    fn another_mistake_is_no_correction() {
+        let good = call("edit", "{\"path\":\"new\"}");
+        let bad = call("edit", "{}");
+        let text = ModelAnswer { text: "It is pytest".to_owned(), ..ModelAnswer::default() };
+        let corrects = |mistake: &Mistake, answer: &ModelAnswer| mistake.is_corrected_by(answer, &chat());
+        assert!(corrects(&Mistake::NoTool, &good));
+        assert!(!corrects(&Mistake::NoTool, &bad));
+        assert!(!corrects(&Mistake::UnknownTool("x".to_owned()), &text));
+        assert!(corrects(&Mistake::Empty, &text));
+        assert!(!corrects(&Mistake::Empty, &bad));
+        let pytest = Mistake::Contains("pytest".to_owned());
+        assert!(corrects(&pytest, &good) && !corrects(&pytest, &bad) && !corrects(&pytest, &text));
+        assert!(corrects(&Mistake::Lacks("pytest".to_owned()), &text));
     }
 
     #[test]
     fn looks_for_words_in_texts_and_calls() {
         let answer = call("run", "{\"command\": \"PIP install x\"}");
-        assert!(Mistake::Contains("pip install".to_owned()).is_in(&answer, &chat()));
-        assert!(!Mistake::Lacks("run".to_owned()).is_in(&answer, &chat()));
+        assert!(super::contains(&answer, "pip install") && super::contains(&answer, "Run"));
+        assert!(!super::contains(&answer, "pytest"));
     }
 }

@@ -1,0 +1,163 @@
+//! `lmcheck record` and `lmcheck why` together, the way a person uses them.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+#[path = "support/fake.rs"]
+mod fake;
+#[path = "kit/recorder.rs"]
+mod recorder;
+#[path = "support/schema.rs"]
+mod schema;
+#[path = "support/tool.rs"]
+mod tool;
+
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, TcpStream};
+use std::path::{Path, PathBuf};
+
+use fake::{Asked, llama, serve};
+use insta::assert_snapshot;
+use recorder::Recorder;
+use serde_json::{Value, json};
+use tool::lmcheck;
+
+/// A server that leaves out the system prompt and the tools as soon as there is a system prompt, and a model that uses
+/// a tool only if it has one.
+fn forgetful_server() -> String {
+    serve(|asked: &Asked, stream| {
+        let messages = asked.body["messages"].as_array().cloned().unwrap_or_default();
+        let loses = messages.first().is_some_and(|message| message["role"] == "system");
+        let tools = if loses { Value::Null } else { asked.body["tools"].clone() };
+        let prompt = format!("{tools}{}", json!(&messages[usize::from(loses)..]));
+        let answer = if prompt.contains("read_file") {
+            let call = json!({"name": "read_file", "arguments": "{\"path\":\"a.txt\"}"});
+            json!({"content": null, "tool_calls": [{"id": "1", "type": "function", "function": call}]})
+        } else {
+            json!({"content": "It probably says hello."})
+        };
+        let body = match asked.path.as_str() {
+            "/props" => json!({"default_generation_settings": {"n_ctx": 8192}, "total_slots": 1,
+                               "model_alias": "small", "build_info": "b1", "chat_template": "{{ messages }}"}),
+            "/v1/models" => json!({"data": [{"id": "small"}]}),
+            "/apply-template" => json!({"prompt": prompt}),
+            "/v1/chat/completions" => json!({"choices": [{"message": answer, "finish_reason": "stop"}]}),
+            _ => return llama(stream, 404, "{}"),
+        };
+        llama(stream, 200, &body.to_string());
+    })
+}
+
+fn send(port: u16, body: &Value) -> String {
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+    let body = body.to_string();
+    let head = "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer secret-key";
+    write!(stream, "{head}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    reply
+}
+
+fn question() -> Value {
+    json!({"messages": [{"role": "system", "content": "You are careful."}, {"role": "user", "content": "What is in a.txt?"}],
+        "tools": [{"type": "function", "function": {"name": "read_file", "description": "Reads a file.",
+            "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}}]})
+}
+
+fn recorded(name: &str) -> PathBuf {
+    let mut recorder = Recorder::start(&forgetful_server(), name);
+    let reply = send(recorder.port(), &question());
+    assert!(reply.ends_with("\"It probably says hello.\"},\"finish_reason\":\"stop\"}]}"), "{reply}");
+    let line = recorder.wait_for("  1  ");
+    assert!(line.starts_with("  1  \"It probably says hello.\"  2 messages, 1 tool, "), "{line}");
+    recorder.stop()
+}
+
+#[test]
+fn records_an_app_and_explains_its_wrong_answer() {
+    let file = recorded("wrong-answer");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(text.lines().count(), 2);
+    assert!(!text.contains("secret-key"));
+    let outcome = lmcheck(&["why", file.to_str().unwrap()]);
+    assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+    let explanation: Value = serde_json::from_str(&outcome.stdout).unwrap();
+    assert_eq!(schema::violations_of("why", &explanation), Vec::<String>::new());
+    assert_eq!(explanation["cause"]["kind"], "never-arrived");
+    assert_eq!(explanation["fix"]["tried"], true);
+}
+
+#[cfg(unix)]
+#[test]
+fn only_the_owner_can_read_a_session() {
+    use std::os::unix::fs::PermissionsExt;
+    let file = recorded("private");
+    assert_eq!(std::fs::metadata(file).unwrap().permissions().mode() & 0o777, 0o600);
+}
+
+#[test]
+fn explains_in_words() {
+    let file = recorded("in-words");
+    let outcome = lmcheck(&["why", file.to_str().unwrap(), "--format", "text"]);
+    let path = outcome.stdout.split('"').nth(1).unwrap().to_owned();
+    assert!(std::fs::read_to_string(&path).unwrap().ends_with("{{ messages }}"));
+    assert_snapshot!(outcome.stdout.replace(&path, "PATH"), @r#"
+    Answer 1 of 1: the model answered without using a tool.
+
+    Why    Your system prompt and the tool never reached the model. The server
+           accepted the request and left this out without a warning.
+
+    Wrong  5 of 5  As your app sent it
+           0 of 5  With the system prompt at the start of the first user message
+
+    Fix    In the app, put the text of the system prompt at the start of the first
+           user message. If you cannot change the app, use another model or correct
+           the chat template. Tried above on your server.
+
+           Or correct it for every app: start the server with this chat template,
+           which lmcheck has written for you.
+
+           --jinja --chat-template-file "PATH"
+    "#);
+}
+
+#[test]
+fn explains_a_single_request() {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("request.json");
+    std::fs::write(&file, question().to_string()).unwrap();
+    let file = file.to_str().unwrap();
+    let outcome = lmcheck(&["why", file]);
+    assert_eq!(outcome.code, 3);
+    assert_snapshot!(outcome.stderr, @"error: the file does not say which server it was for; add --server and its address");
+    let outcome = lmcheck(&["why", file, "--server", &forgetful_server()]);
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    assert!(outcome.stdout.contains("never-arrived"));
+}
+
+#[test]
+fn says_what_is_wrong_with_a_file() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let why = |name: &str, content: &str, more: &[&str]| {
+        let file = folder.join(name);
+        std::fs::write(&file, content).unwrap();
+        let outcome = lmcheck(&[&["why", file.to_str().unwrap()][..], more].concat());
+        assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
+        outcome.stderr.replace(file.to_str().unwrap(), "FILE")
+    };
+    assert_snapshot!(why("not.json", "hello", &[]), @"error: FILE is not valid JSON: expected value at line 1 column 1");
+    assert_snapshot!(why("other.json", "{}", &[]), @"error: FILE is neither a recorded session nor a chat request with messages");
+    let empty = "{\"lmcheck_session\": 1, \"server\": \"http://127.0.0.1:1\"}";
+    assert_snapshot!(why("empty.jsonl", empty, &[]), @"error: the recorded session is empty: no chat request came through the address that lmcheck record showed");
+    let one = format!(
+        "{empty}\n{}",
+        json!({"path": "/v1/chat/completions", "request": question(), "answer": null, "duration_ms": 1})
+    );
+    assert_snapshot!(why("one.jsonl", &one, &["--turn", "2"]), @"error: there is no answer 2; the session has 1");
+    let file = folder.join("one.jsonl");
+    let outcome = lmcheck(&["why", file.to_str().unwrap(), "--format", "text"]);
+    assert_eq!(outcome.code, 2);
+    assert_snapshot!(outcome.stdout, @"
+    Could not look at the session.
+
+    Error  could not connect to http://127.0.0.1:1; check the address and that the
+           server is running.
+    ");
+}

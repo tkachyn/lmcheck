@@ -1,0 +1,461 @@
+//! The experiments, from the quickest and most certain to those that take many answers.
+
+use super::lab::Lab;
+use super::losses::{Losses, into_last_message};
+use super::mistake::Mistake;
+use super::parts::{self, Unit};
+use super::refusal::explain_refusal;
+use super::sanity::knows_simple_things;
+use super::search::{is_fewer, minimise};
+use super::{Cause, CauseKind, Explanation, MistakeInfo, Question, Trial};
+use crate::checks::{contains_call, into_first_user_message};
+use crate::engine::{Chat, Engine, Remedy};
+use crate::http::{Failure, Transport};
+use crate::options::tool_name;
+use crate::report::{ErrorCode, Fix, FixKind};
+use crate::session::{ModelAnswer, Turn, role};
+
+/// Attempts for one search. Enough to find one message among a hundred.
+const MAX_SEARCH: usize = 40;
+
+const NOTHING_LOST: &str = "losses: everything that your app sent reached the model";
+
+pub(crate) struct Investigation<'a> {
+    engine: &'a dyn Engine,
+    lab: Lab<'a>,
+    chat: Chat,
+    recorded: Option<ModelAnswer>,
+    question: &'a Question,
+    result: &'a mut Explanation,
+}
+
+fn advice(kind: FixKind, summary: &str, tried: bool) -> Fix {
+    Fix { kind, summary: summary.to_owned(), command: None, needs_restart: false, tried }
+}
+
+impl<'a> Investigation<'a> {
+    pub fn new(
+        engine: &'a dyn Engine,
+        transport: &'a dyn Transport,
+        turn: &Turn,
+        question: &'a Question,
+        progress: &'a dyn Fn(&str),
+        result: &'a mut Explanation,
+    ) -> Result<Self, Failure> {
+        let dialect = turn.dialect().ok_or_else(|| {
+            Failure::new(ErrorCode::BadSession, "only requests to a chat completions API can be explained")
+        })?;
+        let lab = Lab::new(transport, turn, dialect, question.runs.max(1), progress);
+        Ok(Self { engine, lab, chat: turn.chat(), recorded: turn.answer.clone(), question, result })
+    }
+
+    /// Explains the answer that was asked about.
+    pub fn run(mut self) -> Result<(), Failure> {
+        let recorded = self.find_mistake()?;
+        if self.lab.mistake == Mistake::Refused {
+            return explain_refusal(self.engine, &self.chat, &recorded, self.result);
+        }
+        (self.lab.progress)("comparing the request with what the model receives");
+        let can_compare = self.engine.cannot_render(&self.chat).is_none();
+        let losses = if can_compare { Losses::find(self.engine, &self.chat)? } else { None };
+        if self.is_fine() {
+            if can_compare && losses.is_none() {
+                self.rule_out(NOTHING_LOST);
+            }
+            return losses.map_or(Ok(()), |losses| self.report_loss(&losses));
+        }
+        if !self.repeat()? {
+            return Ok(());
+        }
+        match &losses {
+            Some(losses) if self.deliver(losses)? => return Ok(()),
+            None if can_compare => self.rule_out(NOTHING_LOST),
+            _ => {}
+        }
+        if self.compare_with_written()?
+            || self.search_settings()?
+            || self.search_conversation()?
+            || self.search_tools()?
+            || self.search_last_message()?
+            || self.say_it_elsewhere()?
+        {
+            return Ok(());
+        }
+        if !knows_simple_things(&self.lab)? {
+            self.result.cause = Some(Cause {
+                kind: CauseKind::Broken,
+                summary:
+                    "The model cannot answer even the simplest questions on this server, so the file of the \
+                          model is damaged, or the server runs it with settings that do not suit it."
+                        .to_owned(),
+            });
+            self.result.fix = Some(advice(
+                FixKind::Option,
+                "Start the server with the model alone and no other options. If it still writes nonsense, download the \
+                 model again.",
+                false,
+            ));
+            return Ok(());
+        }
+        self.rule_out("a broken model: it answers simple questions on this server");
+        self.result.cause = Some(Cause {
+            kind: CauseKind::Model,
+            summary: "The model makes this mistake whatever else is changed, so it comes from the model itself or from \
+                      the wording of the last question."
+                .to_owned(),
+        });
+        self.result.fix = Some(advice(
+            FixKind::Model,
+            "Say in the last message exactly what to do, or choose a stronger model.",
+            false,
+        ));
+        Ok(())
+    }
+
+    /// Explains a request that lost something, although nothing is visibly wrong with its answer.
+    pub fn explain_loss(mut self, losses: &Losses) -> Result<(), Failure> {
+        self.find_mistake()?;
+        // Whether the loss changes what the model does can only be seen from its use of tools.
+        if !self.is_fine() && self.repeat()? && self.deliver(losses)? {
+            return Ok(());
+        }
+        self.report_loss(losses)
+    }
+
+    /// Whether the answer looks like one that an app wants. Then only the person can say what is wrong with it.
+    fn is_fine(&self) -> bool {
+        let is_last = self.chat.messages.last().is_some_and(|message| role(message) == "tool");
+        match self.lab.mistake {
+            Mistake::Calls(_) | Mistake::Text => true,
+            // After the result of a tool, an answer in words is what everyone hopes for.
+            Mistake::NoTool => is_last,
+            _ => false,
+        }
+    }
+
+    /// Says what was lost without a claim about the answer.
+    fn report_loss(&mut self, losses: &Losses) -> Result<(), Failure> {
+        self.result.mistake = None;
+        let delivery = losses.delivery(self.engine, &self.chat)?;
+        let kind = delivery.as_ref().map_or(CauseKind::NeverArrived, |delivery| delivery.kind);
+        self.result.also.clear();
+        self.result.cause = Some(Cause { kind, summary: losses.describe() });
+        self.result.fix = Some(match delivery {
+            Some(delivery) => {
+                self.result.corrected_template = delivery.template;
+                delivery.fix
+            }
+            None => self.engine.fix(&Remedy::CorrectTemplate),
+        });
+        Ok(())
+    }
+
+    fn find_mistake(&mut self) -> Result<ModelAnswer, Failure> {
+        let recorded = match self.recorded.take() {
+            Some(answer) => answer,
+            None => {
+                (self.lab.progress)("sending the request");
+                self.lab.answer(&self.chat, 0)?
+            }
+        };
+        self.lab.mistake = match (&self.question.wrong, &self.question.expected) {
+            _ if recorded.refusal.is_some() => Mistake::Refused,
+            (Some(words), _) => Mistake::Contains(words.clone()),
+            (None, Some(words)) => Mistake::Lacks(words.clone()),
+            (None, None) => Mistake::in_answer(&recorded, &self.chat),
+        };
+        let mistake = &self.lab.mistake;
+        self.result.mistake = (!self.is_fine())
+            .then(|| MistakeInfo { id: mistake.id().to_owned(), summary: mistake.describe() });
+        Ok(recorded)
+    }
+
+    fn rule_out(&mut self, what: &str) {
+        self.result.ruled_out.push(what.to_owned());
+    }
+
+    /// Notes how often the mistake came up. Returns whether that is less often than with the request as it was.
+    fn judge(&mut self, change: String, (mistakes, answers): (u32, u32)) -> bool {
+        self.result.trials.push(Trial { change, answers, mistakes });
+        is_fewer(self.lab.before, (mistakes, answers))
+    }
+
+    fn conclude(&mut self, kind: CauseKind, summary: String, fix: Fix) {
+        self.result.cause = Some(Cause { kind, summary });
+        self.result.fix = Some(fix);
+    }
+
+    /// Sends the request as it was. Returns whether the mistake comes up often enough to look for its cause.
+    fn repeat(&mut self) -> Result<bool, Failure> {
+        if Lab::is_steady(&self.chat) {
+            // The app gets the same answer every time, so a second one is enough.
+            let steady = self.ask_again("As your app sent it", 2, 2)?;
+            self.judge("As your app sent it".to_owned(), steady);
+            if steady.0 == 0 {
+                self.blame_chance(steady.0);
+                return Ok(false);
+            }
+            self.lab.varies = true;
+        }
+        let runs = self.lab.runs;
+        let change = if self.lab.varies {
+            "The same with a little variation, at temperature 0.4"
+        } else {
+            "As your app sent it"
+        };
+        self.lab.before = self.ask_again(change, runs, runs * 2)?;
+        self.lab.runs = self.lab.before.1;
+        self.judge(change.to_owned(), self.lab.before);
+        if is_fewer(self.lab.before, (0, self.lab.runs)) {
+            return Ok(true);
+        }
+        self.blame_chance(self.lab.before.0);
+        Ok(false)
+    }
+
+    /// Counts the wrong answers to the request as it was. A mistake that is not made every time needs up to `most`
+    /// answers before a difference means something.
+    fn ask_again(&mut self, change: &str, runs: u32, most: u32) -> Result<(u32, u32), Failure> {
+        self.lab.seeds.clear();
+        let mut mistakes = 0;
+        let mut done = 0;
+        while done < most && (done == 0 || (mistakes > 0 && !is_fewer((mistakes, done), (0, done)))) {
+            for seed in done + 1..=done + runs {
+                (self.lab.progress)(&format!("{change}: answer {seed} of {}", done + runs));
+                if self.lab.fails(&self.chat, seed)? {
+                    mistakes += 1;
+                    self.lab.seeds.push(seed);
+                }
+            }
+            done += runs;
+        }
+        Ok((mistakes, done))
+    }
+
+    fn blame_chance(&mut self, mistakes: u32) {
+        let summary = if self.lab.varies {
+            "The model is unsure between good and wrong answers here. Your app always asks for the likeliest one, and \
+             that happens to be wrong."
+        } else if mistakes == 0 {
+            "The same request did not lead to the mistake again. A model picks its words partly by chance, and this was \
+             bad luck."
+        } else {
+            "The same request leads to the mistake only sometimes. A model picks its words partly by chance, and is \
+             unsure here."
+        };
+        let fix = if Lab::is_steady(&self.chat) {
+            advice(FixKind::Request, "Say in the last message more exactly what to do.", false)
+        } else {
+            let text = "A lower temperature makes the model choose the likeliest answer more often.";
+            let command = Some("\"temperature\": 0.2".to_owned());
+            Fix { command, ..advice(FixKind::Request, text, false) }
+        };
+        self.conclude(CauseKind::Chance, summary.to_owned(), fix);
+    }
+
+    /// Gives the model what it never got. Returns whether that was the cause.
+    fn deliver(&mut self, losses: &Losses) -> Result<bool, Failure> {
+        (self.lab.progress)("looking for a way to deliver what is missing");
+        let Some(delivery) = losses.delivery(self.engine, &self.chat)? else {
+            return self.deliver_by_hand(losses);
+        };
+        let counts = self.lab.count(&delivery.chat, &delivery.change)?;
+        if !self.judge(delivery.change, counts) {
+            self.result.also.push(format!("{} It is not the cause of this mistake.", losses.describe()));
+            return Ok(false);
+        }
+        self.conclude(delivery.kind, losses.describe(), delivery.fix);
+        self.result.corrected_template = delivery.template;
+        Ok(true)
+    }
+
+    /// Writes the missing texts into the last message, only to see whether they make the difference.
+    fn deliver_by_hand(&mut self, losses: &Losses) -> Result<bool, Failure> {
+        if let Some(chat) = into_last_message(&self.chat, &losses.texts(&self.chat)) {
+            let change = "With the missing texts copied into the last message";
+            let counts = self.lab.count(&chat, change)?;
+            if self.judge(change.to_owned(), counts) {
+                let fix = self.engine.fix(&Remedy::CorrectTemplate);
+                self.conclude(CauseKind::NeverArrived, losses.describe(), fix);
+                return Ok(true);
+            }
+        }
+        self.result.also.push(losses.describe());
+        Ok(false)
+    }
+
+    /// Reads what the model writes before the server turns it into an answer.
+    fn compare_with_written(&mut self) -> Result<bool, Failure> {
+        let tools: Vec<_> = self.chat.tools.iter().filter_map(tool_name).map(str::to_owned).collect();
+        let calls_tool = |text: &str| tools.iter().any(|tool| contains_call(text, tool));
+        let is_fine: Box<dyn Fn(&str) -> bool> = match self.lab.mistake.clone() {
+            Mistake::Empty => Box::new(|text| !text.trim().is_empty()),
+            Mistake::NoTool | Mistake::CallAsText(_) => Box::new(calls_tool),
+            Mistake::Lacks(words) => {
+                let words = words.to_lowercase();
+                Box::new(move |text| text.to_lowercase().contains(&words))
+            }
+            _ => return Ok(false),
+        };
+        let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
+        let change = "What the model wrote, before the server read it";
+        let counts = self.lab.count_with(change, |seed| {
+            let written = self.engine.write(&prompt, &self.lab.writing(&self.chat, seed))?;
+            Ok(!written.is_ok_and(|text| is_fine(&text)))
+        })?;
+        if !is_fewer(self.lab.before, counts) {
+            self.rule_out("the server's reading of the answer: the model itself wrote it like this");
+            return Ok(false);
+        }
+        self.judge(change.to_owned(), counts);
+        self.conclude(
+            CauseKind::AnswerChanged,
+            "The model gave the right answer. The server did not read it correctly, so your app received something \
+             else."
+                .to_owned(),
+            self.engine.fix(&Remedy::RecogniseToolCalls),
+        );
+        Ok(true)
+    }
+
+    fn seems_gone(&self, units: &[Unit], what: &str) -> Result<bool, Failure> {
+        (self.lab.progress)(&format!("leaving out {what}: {} at once", units.len()));
+        self.lab.seems_gone(&parts::without(&self.chat, units))
+    }
+
+    /// Tries once more what a search has found. Returns whether it makes the difference.
+    fn confirm(&mut self, found: &[Unit], kind: CauseKind, advice_text: &str) -> Result<bool, Failure> {
+        let names = parts::names(&self.chat, found);
+        let change = format!("Without {names}");
+        let counts = self.lab.count(&parts::without(&self.chat, found), &change)?;
+        if !self.judge(change, counts) {
+            return Ok(false);
+        }
+        self.result.quote = parts::quote(&self.chat, found);
+        let summary = format!("The model is led to the mistake by {names}.");
+        self.conclude(kind, summary, advice(FixKind::Request, advice_text, true));
+        Ok(true)
+    }
+
+    fn search_settings(&mut self) -> Result<bool, Failure> {
+        let settings = parts::settings(&self.chat);
+        if settings.is_empty() {
+            return Ok(false);
+        }
+        let what = "settings";
+        let all = parts::names(&self.chat, &settings);
+        if self.seems_gone(&settings, what)? {
+            let found = minimise(settings, MAX_SEARCH, |some| self.seems_gone(some, what))?;
+            let advice = "Remove this from the request, or change its value, in the settings of the app.";
+            if self.confirm(&found, CauseKind::Settings, advice)? {
+                return Ok(true);
+            }
+        }
+        self.rule_out(&all);
+        Ok(false)
+    }
+
+    fn search_conversation(&mut self) -> Result<bool, Failure> {
+        let texts = parts::texts(&self.chat);
+        if texts.is_empty() {
+            return Ok(false);
+        }
+        let what = "texts of the conversation";
+        if self.seems_gone(&texts, what)? {
+            let mut found = minimise(texts, MAX_SEARCH, |some| self.seems_gone(some, what))?;
+            if let [Unit::Message(index)] = found.as_slice() {
+                let lines = parts::lines(&self.chat, *index);
+                if !lines.is_empty() && self.seems_gone(&lines, "lines")? {
+                    found = minimise(lines, MAX_SEARCH, |some| self.seems_gone(some, "lines"))?;
+                }
+            }
+            let advice = "Change this text, or start a new conversation without it.";
+            return self.confirm(&found, CauseKind::Conversation, advice);
+        }
+        self.rule_out("the rest of the conversation: the mistake stays when only the last question is left");
+        Ok(false)
+    }
+
+    fn search_tools(&mut self) -> Result<bool, Failure> {
+        let tools = parts::spare_tools(&self.chat, &self.lab.mistake);
+        if tools.is_empty() {
+            return Ok(false);
+        }
+        let what = "tools";
+        // Without all of them the model may have none that it needs, so only some are left out at once.
+        if let Some(found) = self.search_some(&tools, what)? {
+            let advice = "Switch this off in the app if you do not need it.";
+            return self.confirm(&found, CauseKind::Tools, advice);
+        }
+        self.rule_out(if tools.len() == 1 { "the other tool" } else { "the other tools" });
+        Ok(false)
+    }
+
+    /// Apps add files and reminders to what the user said.
+    fn search_last_message(&mut self) -> Result<bool, Failure> {
+        let lines =
+            parts::question(&self.chat).map(|index| parts::lines(&self.chat, index)).unwrap_or_default();
+        if lines.is_empty() {
+            return Ok(false);
+        }
+        if let Some(found) = self.search_some(&lines, "lines of the last message")? {
+            return self.confirm(&found, CauseKind::Conversation, "Change this text, or leave it out.");
+        }
+        self.rule_out("single parts of the last message");
+        Ok(false)
+    }
+
+    /// Looks for a part of `units` without which the answer is good, when leaving out all of them would take away too
+    /// much.
+    fn search_some(&self, units: &[Unit], what: &str) -> Result<Option<Vec<Unit>>, Failure> {
+        for parts in [2, 4, 8] {
+            if parts > 2 && parts > units.len() {
+                break;
+            }
+            for some in units.chunks(units.len().div_ceil(parts).max(1)) {
+                // A model without any tool cannot use one.
+                let is_everything =
+                    self.chat.tools.len() == some.len() && matches!(some, [Unit::Tool(_), ..]);
+                if !is_everything && self.seems_gone(some, what)? {
+                    return minimise(some.to_vec(), MAX_SEARCH, |some| self.seems_gone(some, what)).map(Some);
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Repeats the instructions where models pay the most attention.
+    fn say_it_elsewhere(&mut self) -> Result<bool, Failure> {
+        let moved = into_first_user_message(&self.chat);
+        let repeated =
+            parts::system_prompt(&self.chat).and_then(|text| into_last_message(&self.chat, &[text]));
+        let changes = [
+            (
+                (moved.messages != self.chat.messages).then_some(moved),
+                "at the start of the first user message",
+            ),
+            (repeated, "repeated in the last message"),
+        ];
+        for (chat, place) in changes {
+            let Some(chat) = chat else { continue };
+            (self.lab.progress)(&format!("the system prompt {place}"));
+            if !self.lab.seems_gone(&chat)? {
+                continue;
+            }
+            let change = format!("With the system prompt {place}");
+            let counts = self.lab.count(&chat, &change)?;
+            if self.judge(change, counts) {
+                let summary =
+                    "The system prompt reached the model, but the model does not follow it from there.";
+                let fix = format!("In the app, put the instructions that matter {place}.");
+                self.conclude(
+                    CauseKind::Overlooked,
+                    summary.to_owned(),
+                    advice(FixKind::Request, &fix, true),
+                );
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}

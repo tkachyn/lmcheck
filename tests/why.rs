@@ -14,7 +14,11 @@ use serde_json::{Value, json};
 struct FakeServer {
     template: fn(&Value) -> Result<String, &'static str>,
     model: fn(&str, u64) -> Value,
+    /// What the server makes of the model's message.
+    reader: fn(Value) -> Value,
     is_ollama: bool,
+    /// Whether the model knows simple things.
+    works: bool,
     answers: Cell<u32>,
     max_answers: u32,
 }
@@ -24,7 +28,15 @@ impl FakeServer {
         template: fn(&Value) -> Result<String, &'static str>,
         model: fn(&str, u64) -> Value,
     ) -> Self {
-        Self { template, model, is_ollama: false, answers: Cell::new(0), max_answers: u32::MAX }
+        Self {
+            template,
+            model,
+            reader: |message| message,
+            is_ollama: false,
+            works: true,
+            answers: Cell::new(0),
+            max_answers: u32::MAX,
+        }
     }
 
     fn reply(&self, request: &Request) -> (u16, Value) {
@@ -41,13 +53,35 @@ impl FakeServer {
                 Ok(prompt) => (200, json!({"prompt": prompt})),
                 Err(message) => refused(message),
             },
+            "/v1/chat/completions" if self.works && body["messages"].to_string().contains("banana") => {
+                (200, json!({"choices": [{"message": text("Banana."), "finish_reason": "stop"}]}))
+            }
             "/v1/chat/completions" => match (self.template)(&body) {
                 Ok(prompt) => {
-                    let message = (self.model)(&prompt, body["seed"].as_u64().unwrap());
+                    let message = (self.reader)((self.model)(&prompt, body["seed"].as_u64().unwrap()));
                     (200, json!({"choices": [{"message": message, "finish_reason": "stop"}]}))
                 }
                 Err(message) => refused(message),
             },
+            "/completion" => {
+                let message = (self.model)(body["prompt"].as_str().unwrap(), body["seed"].as_u64().unwrap());
+                let call = &message["tool_calls"][0]["function"];
+                let written = if call.is_null() {
+                    message["content"].as_str().unwrap().to_owned()
+                } else {
+                    format!(
+                        "<tool_call>{{\"name\": {}, \"arguments\": {}}}",
+                        call["name"],
+                        call["arguments"].as_str().unwrap()
+                    )
+                };
+                (200, json!({"content": "", "tokens": written.bytes().collect::<Vec<_>>()}))
+            }
+            "/detokenize" => {
+                let letters = body["tokens"].as_array().unwrap().iter();
+                let letters = letters.map(|token| u8::try_from(token.as_u64().unwrap()).unwrap()).collect();
+                (200, json!({"content": String::from_utf8(letters).unwrap()}))
+            }
             "/api/version" => (200, json!({"version": "0.40.26"})),
             "/api/show" => (
                 200,
@@ -217,7 +251,8 @@ fn a_loss_that_makes_no_difference_is_not_the_cause() {
             "function": {"name": "read", "arguments": "{\"path\": \"page\"}"}}]},
         {"role": "tool", "tool_call_id": "1", "content": page.join("\n")}
     ], "tools": [tool("read"), tool("delete")]});
-    let explanation = ask(&server, request, &default_question());
+    let question = Question { wrong: Some("delete".to_owned()), ..default_question() };
+    let explanation = ask(&server, request, &question);
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Conversation);
     assert!(summary.contains("line 18 of message 4, the result of read"), "{summary}");
@@ -360,11 +395,148 @@ fn the_wrong_answer_is_chosen_from_the_session() {
     recorded.turns.extend(session(&server, request(json!([]))).turns);
     let options = Options::new("http://127.0.0.1:1").unwrap();
     let explain = |question: &Question| explain_with(&server, &options, &recorded, question, &|_| {});
-    assert_eq!(explain(&default_question()).turn, 1);
+    assert_eq!(explain(&default_question()).turn, None);
     let title = explain(&Question { turn: Some(2), ..default_question() });
-    assert_eq!(title.error.unwrap().code, ErrorCode::BadSession);
+    assert_eq!((title.turn, title.mistake, title.cause, title.error), (Some(2), None, None, None));
     assert_eq!(
         explain(&Question { turn: Some(3), ..default_question() }).error.unwrap().code,
         ErrorCode::BadSession
     );
+}
+
+/// Nothing in the program knows this setting.
+#[test]
+fn a_setting_that_nobody_has_heard_of_can_be_the_cause() {
+    let template = |body: &Value| Ok(format!("{}{}", healthy(body)?, body["mystery_mode"]));
+    let server = FakeServer::llama_server(template, |prompt, _| {
+        if prompt.contains("turbo") { text("Hm.") } else { call("read", "{\"path\": \"a\"}") }
+    });
+    let request = json!({"messages": [{"role": "user", "content": "Go"}], "tools": [tool("read")],
+        "top_p": 0.9, "mystery_mode": "turbo", "chat_template_kwargs": {"a": 1, "b": 2}});
+    let explanation = ask(&server, request, &default_question());
+    assert_eq!(
+        cause(&explanation),
+        (CauseKind::Settings, "The model is led to the mistake by the setting mystery_mode.")
+    );
+    assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
+}
+
+#[test]
+fn an_answer_that_the_server_spoils_is_not_the_fault_of_the_model() {
+    let server = FakeServer {
+        reader: |_| text(""),
+        ..FakeServer::llama_server(healthy, |_, _| call("read", "{\"path\": \"a\"}"))
+    };
+    let request = json!({"messages": [{"role": "user", "content": "Go"}], "tools": [tool("read")]});
+    let mut recorded = session(&server, request);
+    recorded.turns[0].answer = Some(ModelAnswer { status: 200, ..ModelAnswer::default() });
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let explanation = explain_with(&server, &options, &recorded, &default_question(), &|_| {});
+    assert_eq!(explanation.mistake.as_ref().unwrap().id, "empty-answer");
+    assert_eq!(cause(&explanation).0, CauseKind::AnswerChanged);
+}
+
+#[test]
+fn a_model_that_overlooks_the_system_prompt_can_be_helped() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let last = prompt.rsplit("null").nth(1).unwrap();
+        text(if last.contains("in French") { "Oui." } else { "Yes." })
+    });
+    let request = json!({"messages": [{"role": "system", "content": "Answer in French."},
+        {"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}, {"role": "user", "content": "Is it?"}]});
+    let question = Question { expected: Some("oui".to_owned()), ..default_question() };
+    let explanation = ask(&server, request, &question);
+    assert_eq!(cause(&explanation).0, CauseKind::Overlooked);
+    assert!(explanation.fix.unwrap().summary.contains("repeated in the last message"));
+    assert_eq!(explanation.ruled_out.len(), 3, "{:?}", explanation.ruled_out);
+}
+
+#[test]
+fn a_good_session_gets_no_explanation() {
+    let server = FakeServer::llama_server(healthy, |_, _| text("Hello."));
+    let request = json!({"messages": [{"role": "user", "content": "Hi"}], "tools": [tool("read")]});
+    let mut recorded = session(&server, request.clone());
+    recorded.turns.extend(session(&server, request).turns);
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let explanation = explain_with(&server, &options, &recorded, &default_question(), &|_| {});
+    assert_eq!((explanation.turn, &explanation.mistake, &explanation.cause), (None, &None, &None));
+    assert_eq!(server.answers.get(), 0);
+}
+
+#[test]
+fn a_change_that_leads_to_another_mistake_is_no_fix() {
+    // Without the note, the model invents a tool.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        if prompt.contains("note") { call("read", "{}") } else { call("guess", "{}") }
+    });
+    let mut read = tool("read");
+    read["function"]["parameters"]["required"] = json!(["path"]);
+    let request = json!({"messages": [{"role": "system", "content": "A note."}, {"role": "user", "content": "Go"}],
+        "tools": [read]});
+    let explanation = ask(&server, request, &default_question());
+    assert_eq!(explanation.mistake.as_ref().unwrap().summary, "called read without the required path");
+    assert_eq!(cause(&explanation).0, CauseKind::Model);
+}
+
+#[test]
+fn a_call_without_a_visible_mistake_is_not_judged() {
+    let server = FakeServer::llama_server(healthy, |_, _| call("read", "{\"path\": \"main.py\"}"));
+    let request = json!({"messages": [{"role": "user", "content": "Read main.py"}], "tools": [tool("read")]});
+    let explanation = ask(&server, request, &default_question());
+    assert_eq!((explanation.mistake, explanation.cause), (None, None));
+    assert_eq!(server.answers.get(), 0);
+}
+
+#[test]
+fn arguments_of_an_earlier_call_can_be_the_cause() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        call(
+            "read",
+            if prompt.contains("conifg") { "{\"path\": \"conifg\"}" } else { "{\"path\": \"config\"}" },
+        )
+    });
+    let earlier = json!({"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function",
+        "function": {"name": "write", "arguments": "{\"path\": \"conifg\"}"}}]});
+    let request = json!({"messages": [{"role": "user", "content": "Write it"}, earlier,
+        {"role": "tool", "tool_call_id": "1", "content": "ok"}, {"role": "user", "content": "Read it"}],
+        "tools": [tool("read"), tool("write")]});
+    let question = Question { expected: Some("config".to_owned()), ..default_question() };
+    let explanation = ask(&server, request, &question);
+    assert!(
+        cause(&explanation).1.contains("the arguments of the tool call in message 2"),
+        "{explanation:#?}"
+    );
+}
+
+#[test]
+fn a_reminder_in_the_last_message_can_be_the_cause() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        if prompt.contains("Never use tools") || !prompt.contains("port") {
+            text("8080")
+        } else {
+            call("read", "{\"path\": \"config\"}")
+        }
+    });
+    let last = "Which port is set?\n\n<reminder>\nBe short.\nNever use tools.\nBe kind.\n</reminder>";
+    let request = json!({"messages": [{"role": "user", "content": last}], "tools": [tool("read")]});
+    let explanation = ask(&server, request, &default_question());
+    assert!(cause(&explanation).1.contains("line 5 of the last message of the user"), "{explanation:#?}");
+}
+
+#[test]
+fn an_app_that_wants_steady_answers_gets_its_own_settings_first() {
+    let server = FakeServer::llama_server(healthy, |_, _| text("No."));
+    let request =
+        json!({"messages": [{"role": "user", "content": "Go"}], "tools": [tool("read")], "temperature": 0});
+    let explanation = ask(&server, request, &default_question());
+    assert_eq!(counts(&explanation)[..2], [(2, 2), (5, 5)]);
+    assert!(explanation.trials[1].change.contains("temperature 0.4"));
+}
+
+#[test]
+fn a_model_that_knows_nothing_is_broken() {
+    let server = FakeServer { works: false, ..FakeServer::llama_server(healthy, |_, _| text("xq zzt")) };
+    let request = json!({"messages": [{"role": "user", "content": "Go"}], "tools": [tool("read")]});
+    let explanation = ask(&server, request, &default_question());
+    assert_eq!(cause(&explanation).0, CauseKind::Broken);
 }

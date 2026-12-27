@@ -27,6 +27,10 @@ pub fn lmcheck_with_input(arguments: &[&str], input: &str) -> Outcome {
 fn run(arguments: &[&str], key: Option<&str>, input: &str) -> Outcome {
     let mut command = Command::new(env!("CARGO_BIN_EXE_lmcheck"));
     command.args(arguments).env_remove("LMCHECK_API_KEY");
+    // The last session of the person who runs the tests must stay as it is.
+    for folder in ["XDG_STATE_HOME", "LOCALAPPDATA", "HOME"] {
+        command.env(folder, env!("CARGO_TARGET_TMPDIR"));
+    }
     if let Some(key) = key {
         command.env("LMCHECK_API_KEY", key);
     }

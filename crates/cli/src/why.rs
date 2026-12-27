@@ -79,12 +79,7 @@ fn write_template(template: &str) -> Result<PathBuf, InvalidOption> {
 /// `template` is where the corrected template was written.
 pub fn text(explanation: &Explanation, template: Option<&Path>, terminal: Terminal) -> String {
     let mut page = Page::new(terminal.width);
-    let turn = format!("Answer {} of {}", explanation.turn, explanation.turns);
-    if let Some(mistake) = &explanation.mistake {
-        page.text(&[(STRONG, &format!("{turn}: the model {}.", clean(&mistake.summary, 300)))]);
-    } else {
-        page.text(&[(STRONG, &format!("{turn} could not be explained."))]);
-    }
+    write_verdict(&mut page, explanation);
     page.gap();
     if let Some(cause) = &explanation.cause {
         page.labelled((STRONG, "Why"), INDENT, &[(PLAIN, &clean(&cause.summary, 600))]);
@@ -92,8 +87,8 @@ pub fn text(explanation: &Explanation, template: Option<&Path>, terminal: Termin
             page.labelled((PLAIN, ""), INDENT, &[(QUIET, &format!("\"{}\"", clean(quote, 200)))]);
         }
         page.gap();
-    } else if explanation.error.is_none() {
-        let text = "No single change to the conversation made a clear difference.";
+    } else if explanation.error.is_none() && explanation.mistake.is_some() {
+        let text = "No single change made a clear difference. More attempts can show smaller ones: --runs 20";
         page.labelled((STRONG, "Why"), INDENT, &[(PLAIN, text)]);
         page.gap();
     }
@@ -117,6 +112,11 @@ pub fn text(explanation: &Explanation, template: Option<&Path>, terminal: Termin
             page.gap();
         }
     }
+    for (index, what) in explanation.ruled_out.iter().enumerate() {
+        let label = if index == 0 { "Not" } else { "" };
+        page.labelled((STRONG, label), INDENT, &[(PLAIN, &clean(what, 300))]);
+    }
+    page.gap();
     for also in &explanation.also {
         page.labelled((STRONG, "Also"), INDENT, &[(PLAIN, &clean(also, 600))]);
         page.gap();
@@ -125,6 +125,47 @@ pub fn text(explanation: &Explanation, template: Option<&Path>, terminal: Termin
         page.labelled((FAULT, "Error"), INDENT, &[(PLAIN, &format!("{}.", clean(&error.message, 400)))]);
     }
     page.finish()
+}
+
+fn write_verdict(page: &mut Page, explanation: &Explanation) {
+    let turns = explanation.turns;
+    let answer = explanation.turn.map(|turn| format!("Answer {turn} of {turns}"));
+    if let (Some(answer), Some(mistake)) = (&answer, &explanation.mistake) {
+        page.text(&[(STRONG, &format!("{answer}: the model {}.", clean(&mistake.summary, 300)))]);
+        return;
+    }
+    if explanation.error.is_some() {
+        page.text(&[(STRONG, "Could not look at the session.")]);
+        return;
+    }
+    let is_complete = explanation.cause.is_none();
+    match answer {
+        Some(answer) if is_complete => {
+            page.text(&[(STRONG, &format!("{answer}: nothing is visibly wrong with it."))]);
+        }
+        Some(answer) => {
+            page.text(&[(
+                STRONG,
+                &format!("{answer}: the model did not get everything that your app sent."),
+            )]);
+        }
+        None => page.text(&[(STRONG, &format!("Nothing is visibly wrong with the {turns} answers."))]),
+    }
+    if !is_complete {
+        return;
+    }
+    if !explanation.ruled_out.is_empty() || explanation.turn.is_none() {
+        page.text(&[(PLAIN, "Everything that your app sent reached the model.")]);
+    }
+    page.gap();
+    page.text(&[(
+        PLAIN,
+        "If you know which answer was wrong, say what should be in it, or what should not:",
+    )]);
+    page.gap();
+    let turn = explanation.turn.unwrap_or(turns);
+    page.line(&[(STRONG, &format!("  lmcheck why --turn {turn} --expected \"npm test\""))]);
+    page.line(&[(STRONG, &format!("  lmcheck why --turn {turn} --wrong \"npm publish\""))]);
 }
 
 /// How often the answer was wrong, with the numbers below each other.

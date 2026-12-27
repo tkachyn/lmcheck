@@ -5,16 +5,21 @@ use std::path::Path;
 
 use serde_json::Value;
 
-pub fn committed_schema() -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/report.v1.json");
+pub fn committed_schema(name: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../schema/{name}.v1.json"));
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
 /// Every place where the report does not follow the schema.
 pub fn violations(report: &Value) -> Vec<String> {
-    let schema = committed_schema();
+    violations_of("report", report)
+}
+
+/// The same for another committed schema.
+pub fn violations_of(name: &str, report: &Value) -> Vec<String> {
+    let schema = committed_schema(name);
     let mut found = Vec::new();
-    check(&schema, &schema, report, "report", &mut found);
+    check(&schema, &schema, report, name, &mut found);
     found
 }
 

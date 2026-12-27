@@ -46,6 +46,10 @@ pub(crate) trait Engine {
     /// Lets the model answer and returns what an app would get.
     fn ask(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<ModelReply>, Failure>;
 
+    /// Lets the model continue a prompt and returns everything it writes, also the marks that the server would read as
+    /// a tool call or as reasoning. `settings` go to the server as they are.
+    fn write(&self, prompt: &str, settings: &Writing) -> Result<Answer<String>, Failure>;
+
     /// The context of the running model, or why it is not known.
     fn context(&self) -> Result<Context, &'static str>;
 
@@ -114,6 +118,14 @@ pub(crate) struct ModelReply {
     pub calls_tool: bool,
     /// Whether the reply ended only because it reached the allowed length.
     pub is_cut_off: bool,
+}
+
+/// How the model picks its words.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Writing {
+    pub seed: u32,
+    pub temperature: f64,
+    pub max_tokens: u64,
 }
 
 /// How many prompt tokens a request had, and how many of those were already in the cache.

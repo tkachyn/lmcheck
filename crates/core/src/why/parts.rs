@@ -13,25 +13,50 @@ const LEFT_OUT: &str = "(left out)";
 /// More pieces than this would take too many answers.
 const MAX_PIECES: usize = 64;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Unit {
-    /// The text of a message.
+    /// The path of a setting in the request, such as `temperature` or `options/top_k`.
+    Setting(String),
+    /// The text of a message, and what the model thought before it.
     Message(usize),
+    /// The arguments of the tool calls in a message.
+    Calls(usize),
     /// Some lines of a message, from the first to before the last.
     Lines(usize, usize, usize),
     Tool(usize),
 }
 
-/// Every text except for the last thing the user said, which is the question itself.
+/// Where engines and apps keep what the model thought.
+const REASONING: [&str; 3] = ["reasoning_content", "reasoning", "thinking"];
+
+/// The position of the last thing the user said.
+pub(crate) fn question(chat: &Chat) -> Option<usize> {
+    chat.messages.iter().rposition(|message| role(message) == "user")
+}
+
+/// Every text except for the question itself.
 pub(crate) fn texts(chat: &Chat) -> Vec<Unit> {
-    let question = chat.messages.iter().rposition(|message| role(message) == "user");
-    let texts = chat.messages.iter().enumerate();
-    texts
-        .filter(|(index, message)| {
-            Some(*index) != question && text_of(message).is_some_and(|text| !text.trim().is_empty())
-        })
-        .map(|(index, _)| Unit::Message(index))
-        .collect()
+    let question = question(chat);
+    let has_text = |message: &Value| {
+        let thoughts = REASONING.iter().filter_map(|key| message.get(*key)?.as_str().map(str::to_owned));
+        text_of(message).into_iter().chain(thoughts).any(|text| !text.trim().is_empty())
+    };
+    let has_calls = |message: &Value| message.pointer("/tool_calls/0").is_some();
+    let mut units = Vec::new();
+    for (index, message) in chat.messages.iter().enumerate().filter(|(index, _)| Some(*index) != question) {
+        if has_text(message) {
+            units.push(Unit::Message(index));
+        }
+        if has_calls(message) {
+            units.push(Unit::Calls(index));
+        }
+    }
+    units
+}
+
+pub(crate) fn system_prompt(chat: &Chat) -> Option<String> {
+    let first = chat.messages.first()?;
+    if ["system", "developer"].contains(&role(first)) { text_of(first) } else { None }
 }
 
 /// Tools that nothing depends on: they were not called before, and the mistake is not about them.
@@ -39,7 +64,7 @@ pub(crate) fn spare_tools(chat: &Chat, mistake: &Mistake) -> Vec<Unit> {
     let calls = chat.messages.iter().filter_map(|message| message.get("tool_calls")?.as_array()).flatten();
     let mut used: Vec<String> = calls.filter_map(known_call).map(|call| call.name).collect();
     match mistake {
-        Mistake::Calls(call) | Mistake::Repeated(call) => used.push(call.name.clone()),
+        Mistake::Repeated(call) => used.push(call.name.clone()),
         Mistake::CallAsText(tool) | Mistake::BadArguments { tool, .. } => used.push(tool.clone()),
         _ => {}
     }
@@ -47,6 +72,27 @@ pub(crate) fn spare_tools(chat: &Chat, mistake: &Mistake) -> Vec<Unit> {
     tools
         .filter(|(_, tool)| tool_name(tool).is_some_and(|name| !used.iter().any(|used| used == name)))
         .map(|(index, _)| Unit::Tool(index))
+        .collect()
+}
+
+/// Names of settings that hold other settings.
+const GROUPS: [&str; 3] = ["options", "chat_template_kwargs", "extra_body"];
+/// Settings that say where the answer comes from, or that every attempt sets by itself.
+const NEEDED: [&str; 4] = ["model", "seed", "keep_alive", "n"];
+
+/// Everything else that the app sends, whatever it means.
+pub(crate) fn settings(chat: &Chat) -> Vec<Unit> {
+    let mut found = Vec::new();
+    for (name, value) in &chat.extra {
+        match value.as_object().filter(|_| GROUPS.contains(&name.as_str())) {
+            Some(group) => found.extend(group.keys().map(|key| (key, format!("{name}/{key}")))),
+            None => found.push((name, name.clone())),
+        }
+    }
+    found
+        .into_iter()
+        .filter(|(name, _)| !NEEDED.contains(&name.as_str()))
+        .map(|(_, path)| Unit::Setting(path))
         .collect()
 }
 
@@ -65,9 +111,40 @@ pub(crate) fn without(chat: &Chat, units: &[Unit]) -> Chat {
     let mut chat = chat.clone();
     let mut lines: Vec<(usize, usize, usize)> = Vec::new();
     for unit in units {
-        match *unit {
-            Unit::Message(index) => replace(&mut chat, index, LEFT_OUT),
-            Unit::Lines(index, start, end) => lines.push((index, start, end)),
+        match unit {
+            Unit::Message(index) => {
+                if let Some(fields) = chat.messages.get_mut(*index).and_then(Value::as_object_mut) {
+                    fields.retain(|key, _| !REASONING.contains(&key.as_str()));
+                }
+                if chat.messages.get(*index).and_then(text_of).is_some_and(|text| !text.is_empty()) {
+                    replace(&mut chat, *index, LEFT_OUT);
+                }
+            }
+            Unit::Calls(index) => {
+                let calls = chat
+                    .messages
+                    .get_mut(*index)
+                    .and_then(|message| message.get_mut("tool_calls")?.as_array_mut());
+                for arguments in
+                    calls.into_iter().flatten().filter_map(|call| call.pointer_mut("/function/arguments"))
+                {
+                    let parsed = arguments.as_str().and_then(|text| serde_json::from_str(text).ok());
+                    if let Some(mut parsed) = parsed {
+                        hide_texts(&mut parsed);
+                        *arguments = Value::String(parsed.to_string());
+                    }
+                }
+            }
+            Unit::Lines(index, start, end) => lines.push((*index, *start, *end)),
+            Unit::Setting(path) => match path.split_once('/') {
+                Some((group, name)) => {
+                    chat.extra
+                        .get_mut(group)
+                        .and_then(Value::as_object_mut)
+                        .map(|group| group.shift_remove(name));
+                }
+                None => _ = chat.extra.shift_remove(path),
+            },
             Unit::Tool(_) => {}
         }
     }
@@ -88,6 +165,15 @@ pub(crate) fn without(chat: &Chat, units: &[Unit]) -> Chat {
     chat
 }
 
+fn hide_texts(value: &mut Value) {
+    match value {
+        Value::String(text) => LEFT_OUT.clone_into(text),
+        Value::Array(items) => items.iter_mut().for_each(hide_texts),
+        Value::Object(fields) => fields.values_mut().for_each(hide_texts),
+        _ => {}
+    }
+}
+
 fn replace(chat: &mut Chat, message: usize, text: &str) {
     if let Some(message) = chat.messages.get_mut(message).and_then(Value::as_object_mut) {
         message.insert("content".into(), json!(text));
@@ -100,6 +186,7 @@ pub(crate) fn name_of_message(chat: &Chat, index: usize) -> String {
     let number = index + 1;
     match role(message) {
         "system" | "developer" => "the system prompt".to_owned(),
+        "user" if question(chat) == Some(index) => "the last message of the user".to_owned(),
         "user" => format!("message {number}, from the user"),
         "assistant" => format!("message {number}, an earlier answer of the model"),
         "tool" => {
@@ -132,9 +219,25 @@ pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
         })
         .collect();
     for unit in units {
-        if let Unit::Message(index) = unit {
-            names.push(name_of_message(chat, *index));
+        match unit {
+            Unit::Message(index) => names.push(name_of_message(chat, *index)),
+            Unit::Calls(index) => {
+                names.push(format!("the arguments of the tool call in message {}", index + 1))
+            }
+            _ => {}
         }
+    }
+    let settings: Vec<_> = units
+        .iter()
+        .filter_map(|unit| match unit {
+            Unit::Setting(path) => Some(clean(path.rsplit('/').next().unwrap_or(path), 60)),
+            _ => None,
+        })
+        .collect();
+    match settings.as_slice() {
+        [] => {}
+        [one] => names.push(format!("the setting {one}")),
+        many => names.push(format!("the settings {}", joined(many))),
     }
     if let (Some((index, start, _)), Some((_, _, end))) = (lines.first(), lines.last()) {
         let is_one = end - start == 1;
@@ -166,7 +269,12 @@ pub(crate) fn quote(chat: &Chat, units: &[Unit]) -> Option<String> {
     let (index, range) = match units.first()? {
         Unit::Message(index) => (*index, 0..usize::MAX),
         Unit::Lines(index, start, end) => (*index, *start..*end),
-        Unit::Tool(_) => return None,
+        Unit::Calls(index) => {
+            let calls = chat.messages.get(*index)?.get("tool_calls")?.as_array()?;
+            let calls: Vec<_> = calls.iter().filter_map(known_call).map(|call| call.arguments).collect();
+            return Some(clean(&calls.join(" "), 160));
+        }
+        Unit::Tool(_) | Unit::Setting(_) => return None,
     };
     let text = text_of(chat.messages.get(index)?)?;
     let lines: Vec<_> = text.lines().skip(range.start).take(range.len()).collect();
@@ -187,7 +295,8 @@ mod tests {
         let messages = json!([
             {"role": "system", "content": "a\nb\nc\nd"},
             {"role": "user", "content": "Hi"},
-            {"role": "assistant", "tool_calls": [{"id": "1", "function": {"name": "read", "arguments": "{}"}}]},
+            {"role": "assistant", "reasoning_content": "Hm", "tool_calls": [
+                {"id": "1", "function": {"name": "read", "arguments": "{\"path\":\"a\",\"line\":3}"}}]},
             {"role": "tool", "tool_call_id": "1", "content": [{"type": "text", "text": "secret"}]}
         ]);
         let messages = messages.as_array().unwrap().clone();
@@ -197,13 +306,17 @@ mod tests {
     #[test]
     fn everything_but_the_question_can_be_left_out() {
         let chat = chat();
-        assert_eq!(texts(&chat), [Unit::Message(0), Unit::Message(3)]);
-        let mistake = Mistake::Calls(Call { name: "list".to_owned(), arguments: String::new() });
+        assert_eq!(texts(&chat), [Unit::Message(0), Unit::Message(2), Unit::Calls(2), Unit::Message(3)]);
+        let mistake = Mistake::Repeated(Call { name: "list".to_owned(), arguments: String::new() });
         assert_eq!(spare_tools(&chat, &mistake), [Unit::Tool(1)]);
         let less = without(&chat, &[Unit::Message(3), Unit::Tool(0), Unit::Tool(2)]);
         assert_eq!(less.messages[3]["content"], "(left out)");
         assert_eq!(less.messages[3]["tool_call_id"], "1");
         assert_eq!(less.tools, [chat.tools[1].clone()]);
+        let less = without(&chat, &[Unit::Message(2), Unit::Calls(2)]);
+        assert_eq!(less.messages[2].get("reasoning_content"), None);
+        let arguments = &less.messages[2]["tool_calls"][0]["function"]["arguments"];
+        assert_eq!(arguments, "{\"path\":\"(left out)\",\"line\":3}");
     }
 
     #[test]

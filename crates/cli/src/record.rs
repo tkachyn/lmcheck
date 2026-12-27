@@ -25,10 +25,10 @@ pub fn run(arguments: &RecordArguments) -> Result<(), InvalidOption> {
         let Ok(mut state) = state.lock() else { return };
         state.0 += 1;
         let line = serde_json::to_string(&turn).unwrap_or_default() + "\n";
-        print(&describe(state.0, &turn));
         if let Err(error) = state.1.write_all(line.as_bytes()) {
             print(&format!("cannot write to {}: {error}\n", path.display()));
         }
+        print(&describe(state.0, &turn));
     });
     Ok(())
 }

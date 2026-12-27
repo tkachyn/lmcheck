@@ -30,10 +30,13 @@
       ]
     },
     "turn": {
-      "type": "integer",
+      "type": [
+        "integer",
+        "null"
+      ],
       "format": "uint",
       "minimum": 0,
-      "description": "The answer that is explained, counted from 1."
+      "description": "The answer that is explained, counted from 1. Null if nothing is wrong with any of them, as far as can be seen."
     },
     "turns": {
       "type": "integer",
@@ -50,7 +53,7 @@
           "type": "null"
         }
       ],
-      "description": "What went wrong, or null if nothing was asked of the model."
+      "description": "What went wrong, or null if there is no mistake to look for."
     },
     "cause": {
       "anyOf": [
@@ -69,6 +72,13 @@
         "$ref": "#/$defs/Trial"
       },
       "description": "What was tried. The first one is the request as the app sent it."
+    },
+    "ruled_out": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What cannot be the cause, because the mistake stays without it."
     },
     "fix": {
       "anyOf": [
@@ -122,6 +132,7 @@
     "mistake",
     "cause",
     "trials",
+    "ruled_out",
     "fix",
     "corrected_template",
     "also",
@@ -205,6 +216,16 @@
         },
         {
           "type": "string",
+          "const": "answer-changed",
+          "description": "The model wrote something else than the app received."
+        },
+        {
+          "type": "string",
+          "const": "settings",
+          "description": "A setting that the app sends leads to the mistake."
+        },
+        {
+          "type": "string",
           "const": "conversation",
           "description": "Something that is part of the conversation leads the model to the mistake."
         },
@@ -212,6 +233,16 @@
           "type": "string",
           "const": "tools",
           "description": "The app offers tools that lead the model to the mistake."
+        },
+        {
+          "type": "string",
+          "const": "overlooked",
+          "description": "The instructions arrived, but the model follows them only if they stand in another place."
+        },
+        {
+          "type": "string",
+          "const": "broken",
+          "description": "The model does not work on this server."
         },
         {
           "type": "string",

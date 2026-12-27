@@ -36,6 +36,10 @@ name = "failures"
 path = "../../tests/failures.rs"
 
 [[test]]
+name = "session"
+path = "../../tests/session.rs"
+
+[[test]]
 name = "ollama"
 path = "../../tests/ollama.rs"
 

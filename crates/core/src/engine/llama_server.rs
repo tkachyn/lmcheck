@@ -5,7 +5,7 @@ use serde_json::{Map, Value, json};
 use super::api::{Api, parse};
 use super::{
     Answer, Chat, Context, Engine, Generated, ModelReply, Overflow, PromptUse, RefusalReason, Remedy,
-    Residency,
+    Residency, Writing,
 };
 use crate::http::{Failure, Request, Transport};
 use crate::options::Options;
@@ -185,6 +185,27 @@ impl Engine for LlamaServer<'_> {
                 is_cut_off: field("/finish_reason").is_some_and(|reason| reason == "length"),
             }
         }))
+    }
+
+    fn write(&self, prompt: &str, settings: &Writing) -> Result<Answer<String>, Failure> {
+        let mut body = json!({
+            "prompt": prompt, "seed": settings.seed, "temperature": settings.temperature,
+            "n_predict": settings.max_tokens, "return_tokens": true, "stream": false,
+        });
+        let model = self.model;
+        if let (Some(model), Some(fields)) = (model, body.as_object_mut()) {
+            fields.insert("model".into(), json!(model));
+        }
+        let answer = self.post(&Request { uses_model: true, ..Request::post("/completion", body) })?;
+        let Ok(answer) = answer else { return Ok(answer.map(|_| String::new())) };
+        // The text leaves out marks that are single tokens.
+        let Some(tokens) = answer.get("tokens").filter(|tokens| tokens.is_array()) else {
+            return Err(Failure::bad_reply("the server did not return the tokens that the model wrote"));
+        };
+        let tokens = model
+            .map_or_else(|| json!({"tokens": tokens}), |model| json!({"tokens": tokens, "model": model}));
+        let text = self.post(&Request::post("/detokenize", tokens))?;
+        Ok(text.map(|text| text.get("content").and_then(Value::as_str).unwrap_or_default().to_owned()))
     }
 
     fn context(&self) -> Result<Context, &'static str> {

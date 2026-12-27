@@ -12,6 +12,7 @@ mod parts;
 mod refusal;
 mod sanity;
 mod search;
+mod shortened;
 
 use std::time::Instant;
 
@@ -38,7 +39,8 @@ const LOOKED_AT: usize = 5;
 /// Which answer to explain, and what is wrong with it.
 #[derive(Debug, Clone, Default)]
 pub struct Question {
-    /// Counted from 1. Without it, the last answer that is visibly wrong is chosen, or one whose request lost something.
+    /// Counted from 1. Without it, the answer is chosen where the last question of the user visibly went wrong first, or
+    /// one whose request lost something.
     pub turn: Option<usize>,
     /// Words that should not be in the answer.
     pub wrong: Option<String>,
@@ -81,8 +83,8 @@ pub struct Explanation {
     pub duration_ms: u64,
     /// Why the work ended early, or null.
     pub error: Option<RunError>,
-    /// The beginning of the part of the conversation that is the cause. For the person who asked, so it is not part of
-    /// the JSON form.
+    /// The beginning of the part of the conversation that is the cause, or the words with which the server refused it. For
+    /// the person who asked, so it is not part of the JSON form.
     #[serde(skip)]
     pub quote: Option<String>,
 }
@@ -106,6 +108,7 @@ pub struct Cause {
 
 /// Where the cause lies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(transform = crate::report::open_list)]
 #[serde(rename_all = "kebab-case")]
 pub enum CauseKind {
     /// Parts of the request never reached the model.
@@ -178,7 +181,7 @@ pub fn explain_with(
         tool_version: VERSION.to_owned(),
         engine: None,
         model: None,
-        turn: question.turn.or_else(|| visibly_wrong(session)),
+        turn: question.turn.or_else(|| asked_about(session, question)).or_else(|| visibly_wrong(session)),
         turns: session.turns.len(),
         mistake: None,
         cause: None,
@@ -207,10 +210,30 @@ pub fn visible_mistake(turn: &Turn) -> Option<String> {
     mistake.is_certain().then(|| mistake.describe())
 }
 
-/// The last answer that is wrong whatever the app wanted.
+/// The mistake that the person named.
+fn named_mistake(question: &Question) -> Option<Mistake> {
+    let wrong = question.wrong.clone().map(Mistake::Contains);
+    wrong.or_else(|| question.expected.clone().map(Mistake::Lacks))
+}
+
+/// The last answer with the mistake that the person named.
+fn asked_about(session: &Session, question: &Question) -> Option<usize> {
+    let mistake = named_mistake(question)?;
+    let has_it = |turn: &Turn| turn.answer.as_ref().is_some_and(|answer| mistake.is_in(answer, &turn.chat()));
+    session.turns.iter().rposition(has_it).map(|index| index + 1)
+}
+
+/// The answer to explain if nobody says which one: where the last question of the user went wrong first. What an agent
+/// does after that is often only a consequence.
 fn visibly_wrong(session: &Session) -> Option<usize> {
-    let is_wrong = |turn: &Turn| visible_mistake(turn).is_some();
-    session.turns.iter().rposition(is_wrong).map(|index| index + 1)
+    let is_wrong = |turn: &&Turn| visible_mistake(turn).is_some();
+    let last = session.turns.iter().rfind(is_wrong)?;
+    let asked = |turn: &Turn| {
+        let chat = turn.chat();
+        parts::question(&chat).and_then(|index| Some((index, chat.messages.get(index)?.clone())))
+    };
+    let question = asked(last);
+    session.turns.iter().position(|turn| is_wrong(&turn) && asked(turn) == question).map(|index| index + 1)
 }
 
 fn investigate(
@@ -229,6 +252,15 @@ fn investigate(
     let turn = |number: usize| session.turns.get(number.wrapping_sub(1));
     let any =
         turn(chosen.unwrap_or(last)).ok_or_else(|| bad_session("the session does not have this answer"))?;
+    if let (Some(mistake), Some(answer)) = (named_mistake(question), &any.answer)
+        && answer.refusal.is_none()
+        && !mistake.is_in(answer, &any.chat())
+    {
+        return Err(bad_session(match mistake {
+            Mistake::Contains(_) => "the answer does not have the words that should be wrong in it",
+            _ => "the answer already has the words that you expected",
+        }));
+    }
     options.model = options.model.or_else(|| any.model().map(str::to_owned));
     let engine = detect_any(transport, &options)?;
     result.engine = Some(engine.info());

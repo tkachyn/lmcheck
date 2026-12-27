@@ -101,7 +101,7 @@ lmcheck 9931                              # llama-server
 lmcheck 11434 --model qwen3:4b --deep     # Ollama
 ```
 
-This runs [18 checks](docs/checks.md) for known faults in a few milliseconds, or up to 30 seconds with `--deep`. The result
+This runs [19 checks](docs/checks.md) for known faults in a few milliseconds, or up to 30 seconds with `--deep`. The result
 is text on a terminal and JSON for programs, with exit codes and a schema, so that [apps and scripts](docs/integrate.md) can
 use it.
 

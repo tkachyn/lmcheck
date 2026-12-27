@@ -53,6 +53,7 @@ If the server needs a key, set `LMCHECK_API_KEY`. The key is sent only to that s
 | `tool-call-as-text` | deep | The model calls a tool, but the app receives the call as ordinary text |
 | `no-generation-prompt` | quick | The prompt never tells the model that it is its turn |
 | `template-marks-in-reply` | deep | The model writes marks of the chat template into its answers, and may not stop |
+| `forgets-long-text` | deep | The model cannot repeat a list that it has just read, because a setting damages it |
 | `context-split` | quick | The context would be large enough if it were not divided between slots |
 | `context-too-small` | quick | The context is smaller than the app needs |
 | `cpu-offload` | quick | Part of the model runs on the CPU because it does not fit in graphics memory |

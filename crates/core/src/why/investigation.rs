@@ -2,10 +2,10 @@
 
 use super::lab::Lab;
 use super::losses::{Losses, Sight, into_last_message};
-use super::mistake::Mistake;
+use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Unit};
 use super::refusal::explain_refusal;
-use super::sanity::knows_simple_things;
+use super::sanity::{knows_simple_things, remembers_long_text};
 use super::search::{is_fewer, minimise};
 use super::{Cause, CauseKind, Explanation, MistakeInfo, Question, Trial};
 use crate::checks::{contains_call, into_first_user_message};
@@ -14,6 +14,7 @@ use crate::http::{Failure, Transport};
 use crate::options::tool_name;
 use crate::report::{ErrorCode, Fix, FixKind};
 use crate::session::{ModelAnswer, Turn, role};
+use crate::text::without_thoughts;
 
 /// Attempts for one search. Enough to find one message among a hundred.
 const MAX_SEARCH: usize = 40;
@@ -73,6 +74,8 @@ impl<'a> Investigation<'a> {
             return losses.map_or(Ok(()), |losses| self.report_loss(&losses));
         }
         if !self.repeat()? {
+            let lost = losses.map(|losses| losses.describe(&self.chat));
+            self.result.also.extend(lost);
             return Ok(());
         }
         if self.is_stored()? {
@@ -86,6 +89,7 @@ impl<'a> Investigation<'a> {
         if (is_replaced && self.explain_replaced()?)
             || self.search_settings()?
             || self.compare_with_written()?
+            || self.is_damaged()?
             || self.search_conversation()?
             || self.search_tools()?
             || self.search_descriptions()?
@@ -94,23 +98,17 @@ impl<'a> Investigation<'a> {
         {
             return Ok(());
         }
-        if !knows_simple_things(&self.lab)? {
-            self.result.cause = Some(Cause {
-                kind: CauseKind::Broken,
-                summary:
-                    "The model cannot answer even the simplest questions on this server, so the file of the \
-                          model is damaged, or the server runs it with settings that do not suit it."
-                        .to_owned(),
-            });
-            self.result.fix = Some(advice(
-                FixKind::Option,
-                "Start the server with the model alone and no other options. If it still writes nonsense, download the \
-                 model again.",
-                false,
-            ));
+        let knows = knows_simple_things(&self.lab)?;
+        if knows == Some(false) {
+            self.blame_server(
+                "The model cannot answer even the simplest questions on this server, so the file of the model is \
+                 damaged, or the server runs it with settings that do not suit it.",
+            );
             return Ok(());
         }
-        self.rule_out("a broken model: it answers simple questions on this server");
+        if knows == Some(true) {
+            self.rule_out("a broken model: it answers simple questions on this server");
+        }
         self.result.cause = Some(Cause {
             kind: CauseKind::Model,
             summary: "The model makes this mistake whatever else is changed, so it comes from the model itself or from \
@@ -123,6 +121,25 @@ impl<'a> Investigation<'a> {
             false,
         ));
         Ok(())
+    }
+
+    fn blame_server(&mut self, summary: &str) {
+        self.conclude(CauseKind::Broken, summary.to_owned(), self.engine.fix(&Remedy::RestoreModel));
+    }
+
+    /// Whether the model loses track of what it reads. Then every shorter request looks like a correction.
+    fn is_damaged(&mut self) -> Result<bool, Failure> {
+        let remembers = remembers_long_text(&self.lab, self.engine)?;
+        match remembers {
+            Some(false) => self.blame_server(
+                "The model loses track of longer texts on this server: it failed twice to repeat a long list of \
+                 words, which healthy models can do even when they are very small. The server probably runs it with a \
+                 setting that damages it.",
+            ),
+            Some(true) => self.rule_out("a damaged model: it can repeat a long list on this server"),
+            None => {}
+        }
+        Ok(remembers == Some(false))
     }
 
     /// Explains a request that lost something, although nothing is visibly wrong with its answer.
@@ -150,15 +167,15 @@ impl<'a> Investigation<'a> {
     fn report_loss(&mut self, losses: &Losses) -> Result<(), Failure> {
         self.result.mistake = None;
         let delivery = losses.delivery(self.engine, &self.chat)?;
-        let kind = delivery.as_ref().map_or(CauseKind::NeverArrived, |delivery| delivery.kind);
+        let kind = delivery.as_ref().map_or(losses.kind(), |delivery| delivery.kind);
         self.result.also.clear();
-        self.result.cause = Some(Cause { kind, summary: losses.describe() });
+        self.result.cause = Some(Cause { kind, summary: losses.describe(&self.chat) });
         self.result.fix = Some(match delivery {
             Some(delivery) => {
                 self.result.corrected_template = delivery.template;
                 delivery.fix
             }
-            None => self.engine.fix(&Remedy::CorrectTemplate),
+            None => losses.advice(self.engine, &self.chat),
         });
         Ok(())
     }
@@ -178,8 +195,10 @@ impl<'a> Investigation<'a> {
             (None, None) => Mistake::in_answer(&recorded, &self.chat),
         };
         let mistake = &self.lab.mistake;
-        self.result.mistake = (!self.is_fine())
-            .then(|| MistakeInfo { id: mistake.id().to_owned(), summary: mistake.describe() });
+        self.result.mistake = (!self.is_fine()).then(|| MistakeInfo {
+            id: mistake.id().to_owned(),
+            summary: mistake.describe_in(&recorded, &self.chat),
+        });
         Ok(recorded)
     }
 
@@ -235,7 +254,9 @@ impl<'a> Investigation<'a> {
         while done < most && (done == 0 || (mistakes > 0 && !is_fewer((mistakes, done), (0, done)))) {
             for seed in done + 1..=done + runs {
                 (self.lab.progress)(&format!("{change}: answer {seed} of {}", done + runs));
-                if self.lab.fails(&self.chat, seed)? {
+                let answer = self.lab.answer(&self.chat, seed)?;
+                self.lab.check_accepted(&answer)?;
+                if !self.lab.mistake.is_corrected_by(&answer, &self.chat) {
                     mistakes += 1;
                     self.lab.seeds.push(seed);
                 }
@@ -286,7 +307,7 @@ impl<'a> Investigation<'a> {
         let summary = "The model was not asked. Something between your app and the model stores answers, and gave an old \
                        one, although the conversation had gone on.";
         if !self.judge(change.to_owned(), counts) {
-            self.result.also.push(format!("{summary} It is not the cause of this mistake."));
+            self.result.also.push(format!("{summary} Without that, there was no clear difference."));
             return Ok(false);
         }
         let fix = "Switch off the store of answers in the program between your app and the model server, or connect \
@@ -325,10 +346,12 @@ impl<'a> Investigation<'a> {
         };
         let counts = self.lab.count(&delivery.chat, &delivery.change)?;
         if !self.judge(delivery.change, counts) {
-            self.result.also.push(format!("{} It is not the cause of this mistake.", losses.describe()));
+            self.result
+                .also
+                .push(format!("{} Bringing it back made no clear difference.", losses.describe(&self.chat)));
             return Ok(false);
         }
-        self.conclude(delivery.kind, losses.describe(), delivery.fix);
+        self.conclude(delivery.kind, losses.describe(&self.chat), delivery.fix);
         self.result.corrected_template = delivery.template;
         Ok(true)
     }
@@ -339,12 +362,12 @@ impl<'a> Investigation<'a> {
             let change = "With the missing texts copied into the last message";
             let counts = self.lab.count(&chat, change)?;
             if self.judge(change.to_owned(), counts) {
-                let fix = self.engine.fix(&Remedy::CorrectTemplate);
-                self.conclude(CauseKind::NeverArrived, losses.describe(), fix);
+                let fix = losses.advice(self.engine, &self.chat);
+                self.conclude(losses.kind(), losses.describe(&self.chat), fix);
                 return Ok(true);
             }
         }
-        self.result.also.push(losses.describe());
+        self.result.also.push(losses.describe(&self.chat));
         Ok(false)
     }
 
@@ -353,8 +376,15 @@ impl<'a> Investigation<'a> {
         let tools: Vec<_> = self.chat.tools.iter().filter_map(tool_name).map(str::to_owned).collect();
         let calls_tool = |text: &str| tools.iter().any(|tool| contains_call(text, tool));
         let is_fine: Box<dyn Fn(&str) -> bool> = match self.lab.mistake.clone() {
-            Mistake::Empty => Box::new(|text| !text.trim().is_empty()),
+            // The mark at the end of an answer is no answer.
+            Mistake::Empty => Box::new(|text| {
+                let text = text.trim();
+                !text.is_empty() && !(text.starts_with('<') && text.ends_with('>') && !text.contains(' '))
+            }),
             Mistake::NoTool | Mistake::CallAsText(_) => Box::new(calls_tool),
+            Mistake::Lacks(words) if is_tool(&self.chat, &words) => {
+                Box::new(move |text| contains_call(text, &words))
+            }
             Mistake::Lacks(words) => {
                 let words = words.to_lowercase();
                 Box::new(move |text| text.to_lowercase().contains(&words))
@@ -365,7 +395,7 @@ impl<'a> Investigation<'a> {
         let change = "What the model wrote, before the server read it";
         let counts = self.lab.count_with(change, |seed| {
             let written = self.engine.write(&prompt, &self.lab.writing(&self.chat, seed))?;
-            Ok(!written.is_ok_and(|text| is_fine(&text)))
+            Ok(!written.is_ok_and(|text| is_fine(without_thoughts(&prompt, &text))))
         })?;
         if !is_fewer(self.lab.before, counts) {
             self.rule_out("the server's reading of the answer: the model itself wrote it like this");

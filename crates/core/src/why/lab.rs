@@ -13,6 +13,8 @@ use crate::session::{Dialect, ModelAnswer, Turn, reply_of};
 
 /// Below this, the answers hardly differ, and the same answer every time says nothing about chance.
 const LEAST_TEMPERATURE: f64 = 0.4;
+/// Seeds from here on are used only to count.
+const FRESH_SEEDS: u32 = 1000;
 
 pub(crate) struct Lab<'a> {
     transport: &'a dyn Transport,
@@ -68,8 +70,13 @@ impl<'a> Lab<'a> {
         match reply.status {
             401 | 403 => Err(Failure::new(ErrorCode::Unauthorized, "the server needs a valid API key")),
             503 => Err(Failure::new(ErrorCode::NotReady, "the server is busy or still loading the model")),
-            status => reply_of(status, &reply.body)
-                .ok_or_else(|| Failure::bad_reply("the server sent an answer in an unknown form")),
+            status => reply_of(status, &reply.body).ok_or_else(|| {
+                Failure::bad_reply(if status < 400 {
+                    "the server sent an answer in an unknown form".to_owned()
+                } else {
+                    format!("the server refused the request with status {status} and gave no reason")
+                })
+            }),
         }
     }
 
@@ -77,12 +84,21 @@ impl<'a> Lab<'a> {
     pub fn prompt_tokens(&self, chat: &Chat) -> Result<Option<u64>, Failure> {
         let mut chat = chat.clone();
         chat.extra.remove("max_completion_tokens");
-        if self.dialect == Dialect::Ollama {
-            chat.extra.insert("options".into(), json!({"num_predict": 1}));
-        } else {
-            chat.extra.insert("max_tokens".into(), json!(1));
-        }
+        self.limit(&mut chat, 1);
         Ok(self.answer(&chat, 1)?.prompt_tokens)
+    }
+
+    /// Allows this many tokens for the answer.
+    pub fn limit(&self, chat: &mut Chat, tokens: u32) {
+        if self.dialect == Dialect::OpenAi {
+            chat.extra.insert("max_tokens".into(), json!(tokens));
+            return;
+        }
+        // The other settings stay, because the length of the context is one of them.
+        let options = chat.extra.entry("options").or_insert_with(|| json!({}));
+        if let Some(options) = options.as_object_mut() {
+            options.insert("num_predict".into(), json!(tokens));
+        }
     }
 
     fn request(&self, chat: &Chat, seed: u32) -> Request {
@@ -131,9 +147,29 @@ impl<'a> Lab<'a> {
         setting(chat, "temperature").is_some_and(is_low)
     }
 
+    /// Whether the server now refuses a request that it once answered. That says nothing about the model.
+    pub fn check_accepted(&self, answer: &ModelAnswer) -> Result<(), Failure> {
+        if answer.refusal.is_none() || self.mistake == Mistake::Refused {
+            return Ok(());
+        }
+        Err(match answer.status {
+            404 => Failure::new(
+                ErrorCode::ModelNotAvailable,
+                "the server does not have the model of the session",
+            ),
+            429 => Failure::new(ErrorCode::NotReady, "the server does not take so many requests"),
+            status => Failure::bad_reply(format!(
+                "the server refuses the request now with status {status}, but it answered when the session was recorded"
+            )),
+        })
+    }
+
     /// Whether one more answer is wrong, with the same mistake or another one.
     pub fn fails(&self, chat: &Chat, seed: u32) -> Result<bool, Failure> {
         let answer = self.answer(chat, seed)?;
+        if answer.status == 429 {
+            self.check_accepted(&answer)?;
+        }
         Ok(!self.mistake.is_corrected_by(&answer, chat))
     }
 
@@ -157,7 +193,8 @@ impl<'a> Lab<'a> {
         let mut mistakes = 0;
         for run in 1..=self.runs {
             (self.progress)(&format!("{what}: answer {run} of {}", self.runs));
-            mistakes += u32::from(fails(run)?);
+            // The seeds that a search has used say nothing new.
+            mistakes += u32::from(fails(FRESH_SEEDS + run)?);
             if !is_fewer(self.before, (mistakes, self.runs)) {
                 return Ok((mistakes, run));
             }

@@ -1,5 +1,7 @@
 //! The report as text for people: the verdict first, then what is wrong and how to fix it, then what was not checked.
 
+use std::net::Ipv4Addr;
+
 use lmcheck_core::{ErrorCode, Evidence, Finding, Fix, FixKind, Level, Report, RunError, clean};
 
 use crate::page::{FAULT, GOOD, LIKELY, NOTE, PLAIN, Page, QUIET, STRONG, Span};
@@ -276,9 +278,12 @@ fn authority(url: &str) -> &str {
     rest.split('/').next().unwrap_or(rest)
 }
 
-fn is_this_computer(url: &str) -> bool {
+pub fn is_this_computer(url: &str) -> bool {
     let host = authority(url);
-    ["localhost", "127.", "[::1]"].iter().any(|start| host.starts_with(start))
+    let name = host.strip_suffix(&format!(":{}", port(url).unwrap_or_default())).unwrap_or(host);
+    // Only whole names count: 127.example.com is somewhere else.
+    let is_loopback = |name: &str| name.parse::<Ipv4Addr>().is_ok_and(|address| address.is_loopback());
+    ["localhost", "[::1]"].contains(&name) || is_loopback(name)
 }
 
 fn port(url: &str) -> Option<&str> {
@@ -543,7 +548,7 @@ mod tests {
             ("context-too-small", "needs --min-context"),
         ];
         let text = show(&build(&[fault], &skipped, &Value::Null), Terminal { width: 40, ..WINDOW });
-        assert_snapshot!(text, @r"
+        assert_snapshot!(text, @"
         1 fault found.
 
         your app ─── ollama ─×─ qwen3:4b
@@ -558,8 +563,8 @@ mod tests {
 
         Passed    tool calls, system prompt,
                   messages, start of reply, end
-                  of reply, graphics memory,
-                  reply speed
+                  of reply, long texts, graphics
+                  memory, reply speed
         Skipped   context size: add
                   --min-context N (tokens your
                   app needs)
@@ -588,6 +593,8 @@ mod tests {
             ("http://[::1]:8080/llm", true, Some("8080")),
             ("https://example.com/a:1", false, None),
             ("http://192.168.1.2:80", false, Some("80")),
+            ("http://127.example.com:80", false, Some("80")),
+            ("http://localhost.example.com", false, None),
         ] {
             assert_eq!((is_this_computer(url), port(url)), (is_local, expected), "{url}");
         }

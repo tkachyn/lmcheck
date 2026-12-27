@@ -178,6 +178,10 @@ impl HttpTransport {
     }
 
     fn exchange(&self, request: &Request, limit: Duration) -> Result<Reply, ureq::Error> {
+        // Without the slash, the path could name another host.
+        if !request.path.starts_with('/') {
+            return Err(ureq::Error::BadUri("a path starts with a slash".to_owned()));
+        }
         let url = format!("{}{}", self.base_url, request.path);
         let mut response = match (request.method, &request.body) {
             (Method::Post, body) => {

@@ -249,7 +249,10 @@ fn read_body(reader: &mut impl BufRead, mut app: &TcpStream, head: &Head) -> Res
     }
     let broken = || Rejection::bad_request("the request ended too early");
     if head.is_chunked() {
-        return read_chunks(reader).ok_or_else(broken);
+        return match read_chunks(reader) {
+            (body, true) => Ok(body),
+            _ => Err(broken()),
+        };
     }
     let Some(length) = head.header("content-length") else { return Ok(Vec::new()) };
     let length: u64 =
@@ -262,21 +265,24 @@ fn read_body(reader: &mut impl BufRead, mut app: &TcpStream, head: &Head) -> Res
     if body.len() as u64 == length { Ok(body) } else { Err(broken()) }
 }
 
-/// Reads a body that is sent in chunks. Nothing if it is not complete or too large.
-fn read_chunks(reader: &mut impl BufRead) -> Option<Vec<u8>> {
+/// Reads a body that is sent in chunks, and whether it was complete.
+fn read_chunks(reader: &mut impl BufRead) -> (Vec<u8>, bool) {
     let mut body = Vec::new();
+    let is_complete = add_chunks(reader, &mut body).is_some();
+    (body, is_complete)
+}
+
+/// Nothing if the body ends too early or is too large.
+fn add_chunks(reader: &mut impl BufRead, body: &mut Vec<u8>) -> Option<()> {
     loop {
         let mut size = String::new();
         reader.by_ref().take(1024).read_line(&mut size).ok()?;
         let size = u64::from_str_radix(size.split(';').next()?.trim(), 16).ok()?;
-        if body.len() as u64 + size > MAX_BODY {
-            return None;
-        }
         if size == 0 {
-            return Some(body);
+            return Some(());
         }
-        let expected = body.len() as u64 + size;
-        reader.by_ref().take(size).read_to_end(&mut body).ok()?;
+        let expected = (body.len() as u64).checked_add(size).filter(|total| *total <= MAX_BODY)?;
+        reader.by_ref().take(size).read_to_end(body).ok()?;
         let mut end = String::new();
         reader.by_ref().take(2).read_line(&mut end).ok()?;
         if body.len() as u64 != expected || !end.trim().is_empty() {
@@ -285,7 +291,32 @@ fn read_chunks(reader: &mut impl BufRead) -> Option<Vec<u8>> {
     }
 }
 
-/// Sends every byte on as soon as it arrives. Returns a copy, unless it became too long.
+/// The beginning of an answer, until its head is complete.
+#[derive(Default)]
+struct Beginning(Vec<u8>);
+
+impl Beginning {
+    /// Adds a piece. Returns everything so far once the head is complete, and says in it that the connection ends with
+    /// this answer. Otherwise an app would send its next request on it, if the server has not said so itself.
+    fn add(&mut self, piece: &[u8]) -> Option<Vec<u8>> {
+        const END: &[u8] = b"\r\n\r\n";
+        self.0.extend_from_slice(piece);
+        let Some(end) = self.0.windows(END.len()).position(|bytes| bytes == END) else {
+            return (self.0.len() as u64 > MAX_HEAD).then(|| std::mem::take(&mut self.0));
+        };
+        let all = std::mem::take(&mut self.0);
+        let (head, rest) = all.split_at_checked(end)?;
+        let is_kept = |line: &&[u8]| {
+            let name = line.split(|byte| *byte == b':').next().unwrap_or_default().to_ascii_lowercase();
+            ![b"connection".as_slice(), b"keep-alive", b"proxy-connection"].contains(&name.as_slice())
+        };
+        let lines = head.split(|byte| *byte == b'\n').map(|line| line.strip_suffix(b"\r").unwrap_or(line));
+        let lines = lines.filter(is_kept).chain([b"Connection: close".as_slice()]);
+        Some([lines.collect::<Vec<_>>().join(b"\r\n".as_slice()).as_slice(), rest].concat())
+    }
+}
+
+/// Sends every piece on as soon as it arrives. Returns a copy, unless it became too long.
 fn pass_on(mut server: &TcpStream, mut app: &TcpStream) -> Option<Vec<u8>> {
     let is_done = AtomicBool::new(false);
     let is_done = &is_done;
@@ -305,21 +336,34 @@ fn pass_on(mut server: &TcpStream, mut app: &TcpStream) -> Option<Vec<u8>> {
             let _ = server.shutdown(Shutdown::Both);
         });
         let mut copy = Some(Vec::new());
+        let mut beginning = Some(Beginning::default());
         let mut buffer = vec![0; 64 * 1024];
         loop {
             let count = match server.read(&mut buffer) {
-                Ok(0) => break,
                 Ok(count) => count,
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-                Err(_) => break,
+                Err(_) => 0,
             };
             let piece = buffer.get(..count).unwrap_or_default();
-            if app.write_all(piece).is_err() {
-                break;
+            let whole = match &mut beginning {
+                // The answer ended inside its head.
+                Some(Beginning(so_far)) if count == 0 => Some(std::mem::take(so_far)),
+                Some(so_far) => match so_far.add(piece) {
+                    Some(whole) => Some(whole),
+                    None => continue,
+                },
+                None => None,
+            };
+            if whole.is_some() {
+                beginning = None;
             }
-            copy = copy.filter(|copy| copy.len() + count <= MAX_COPY);
+            let piece = whole.as_deref().unwrap_or(piece);
+            copy = copy.filter(|copy| copy.len() + piece.len() <= MAX_COPY);
             if let Some(copy) = &mut copy {
                 copy.extend_from_slice(piece);
+            }
+            if app.write_all(piece).is_err() || count == 0 {
+                break;
             }
         }
         // Both end the thread above.
@@ -348,7 +392,8 @@ fn read_answer(reply: &[u8]) -> Option<super::ModelAnswer> {
         }
         is_chunked |= line.starts_with(b"transfer-encoding:") && line.ends_with(b"chunked");
     }
-    let body = if is_chunked { read_chunks(&mut reader)? } else { reader.to_vec() };
+    // A person can stop an answer that never ends, and that one is worth explaining too.
+    let body = if is_chunked { read_chunks(&mut reader).0 } else { reader.to_vec() };
     reply_of(status, &body)
 }
 
@@ -417,6 +462,46 @@ mod tests {
         let turn = turns.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(turn.answer.as_ref().unwrap().text, "Hi");
         assert!(!serde_json::to_string(&turn).unwrap().contains("key"));
+    }
+
+    fn ask(address: &str) -> (TcpStream, String) {
+        let mut app = TcpStream::connect(address).unwrap();
+        write!(app, "POST /api/chat HTTP/1.1\r\nHost: localhost:1\r\nContent-Length: 15\r\n\r\n{BODY}")
+            .unwrap();
+        let mut reply = String::new();
+        app.read_to_string(&mut reply).unwrap();
+        (app, reply)
+    }
+
+    #[test]
+    fn an_app_does_not_send_its_next_request_on_the_same_connection() {
+        let (address, turns) = relay(|mut stream| {
+            read_request(&mut stream, 40);
+            let body = "{\"message\":{\"content\":\"Hi\"},\"done\":true}";
+            // In two pieces, so that the end of the head comes later.
+            write!(stream, "HTTP/1.1 200 OK\r\nconnection: keep-alive\r\nKeep-Alive: 5\r\nContent-Le")
+                .unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+            write!(stream, "ngth: {}\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let (_, reply) = ask(&address);
+        let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+        assert!(head.ends_with("\r\nConnection: close") && !head.contains("eep-"), "{head}");
+        assert!(body.contains("Hi"));
+        assert!(!turns.recv_timeout(Duration::from_secs(5)).unwrap().answer.unwrap().is_unfinished);
+    }
+
+    #[test]
+    fn keeps_the_beginning_of_an_answer_that_was_stopped() {
+        let (address, turns) = relay(|mut stream| {
+            read_request(&mut stream, 40);
+            let piece = "{\"message\":{\"content\":\"and so on \"},\"done\":false}\n";
+            write!(stream, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n").unwrap();
+            write!(stream, "{:x}\r\n{piece}\r\nffffffffffffffff\r\n{{", piece.len()).unwrap();
+        });
+        ask(&address);
+        let answer = turns.recv_timeout(Duration::from_secs(5)).unwrap().answer.unwrap();
+        assert_eq!((answer.text.as_str(), answer.is_unfinished), ("and so on ", true));
     }
 
     #[test]

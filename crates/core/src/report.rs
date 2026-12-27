@@ -165,6 +165,7 @@ impl Fix {
 
 /// What has to change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(transform = open_list)]
 #[serde(rename_all = "kebab-case")]
 pub enum FixKind {
     /// The chat template.
@@ -194,6 +195,7 @@ pub struct RunError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(transform = open_list)]
 #[serde(rename_all = "kebab-case")]
 pub enum ErrorCode {
     /// Nothing accepted the connection.
@@ -218,6 +220,16 @@ pub enum ErrorCode {
     ModelNotAvailable,
     /// The recorded session does not contain what is needed to explain the answer.
     BadSession,
+}
+
+/// Lets a list of values grow within a version of the format, without breaking programs that check the schema.
+pub(crate) fn open_list(schema: &mut schemars::Schema) {
+    let Some(serde_json::Value::Array(mut values)) = schema.remove("oneOf") else { return };
+    values.push(serde_json::json!({
+        "description": "Later versions can add values. Treat one that you do not know as the most general case.",
+        "type": "string"
+    }));
+    schema.insert("anyOf".to_owned(), values.into());
 }
 
 /// The JSON schema of [`Report`].

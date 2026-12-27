@@ -270,7 +270,7 @@ fn text_output_with_faults() {
     let url = serve_recording("refuses-history");
     let outcome = lmcheck(&["--url", &url, "--format", "text"]);
     assert_eq!(outcome.code, 1);
-    assert_snapshot!(with_usual_port(&outcome.stdout, &url), @r"
+    assert_snapshot!(with_usual_port(&outcome.stdout, &url), @"
     2 faults found.
 
     your app -x- llama-server -x- tiny.gguf
@@ -295,7 +295,8 @@ fn text_output_with_faults() {
 
     Passed    system prompt, messages, start of reply
     Skipped   tools, tool results: run again after the fix
-              tool calls, end of reply, reply speed: add --deep (uses the model)
+              tool calls, end of reply, long texts, reply speed: add --deep (uses
+              the model)
               context size: add --min-context N (tokens your app needs)
               graphics memory: llama-server does not report where the model is
     ");
@@ -306,7 +307,7 @@ fn text_output_without_faults() {
     let url = serve_recording("no-cache");
     let outcome = lmcheck(&["--url", &url, "--format", "text"]);
     assert_eq!(outcome.code, 0);
-    assert_snapshot!(with_usual_port(&outcome.stdout, &url), @r"
+    assert_snapshot!(with_usual_port(&outcome.stdout, &url), @"
     No fault found in what was checked.
 
     llama-server, model tiny.gguf
@@ -315,7 +316,8 @@ fn text_output_without_faults() {
     If the model forgets things, add --min-context 32768 (or what your app needs).
 
     Passed    tools, tool results, system prompt, messages, start of reply
-    Skipped   tool calls, end of reply, reply speed: add --deep (uses the model)
+    Skipped   tool calls, end of reply, long texts, reply speed: add --deep (uses
+              the model)
               your app's own tools: add --tools FILE with their definitions
               graphics memory: llama-server does not report where the model is
     ");
@@ -335,11 +337,11 @@ fn a_note_is_not_a_fault() {
     assert!(outcome.stdout.contains("\nNote      "), "{}", outcome.stdout);
 }
 
-/// The table in the readme lists the same checks as the program.
+/// The table in the documentation lists the same checks as the program.
 #[test]
-fn readme_lists_every_check() {
-    let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md")).unwrap();
-    let rows = readme.lines().filter(|line| line.contains("| quick |") || line.contains("| deep |"));
+fn documentation_lists_every_check() {
+    let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/checks.md")).unwrap();
+    let rows = page.lines().filter(|line| line.contains("| quick |") || line.contains("| deep |"));
     let rows: Vec<_> = rows.map(|row| row.replace('`', "")).collect();
     let list: Value = serde_json::from_str(&lmcheck(&["--list-checks"]).stdout).unwrap();
     let text = |check: &Value, key: &str| check[key].as_str().unwrap().to_owned();
@@ -370,7 +372,7 @@ fn text_output_without_a_server() {
 fn check_list() {
     let outcome = lmcheck(&["--list-checks", "--format", "text"]);
     assert_eq!(outcome.code, 0);
-    assert_snapshot!(outcome.stdout, @r"
+    assert_snapshot!(outcome.stdout, @"
     Every run
       tools-disabled              The server rejects tools because chat templates are switched off
       tools-rejected              The server returns an error when tools are sent
@@ -391,6 +393,7 @@ fn check_list() {
     With --deep
       tool-call-as-text           The model calls a tool, but the app receives the call as ordinary text
       template-marks-in-reply     The model writes marks of the chat template into its answers, and may not stop
+      forgets-long-text           The model cannot repeat a list that it has just read, because a setting damages it
       model-reload                The server loads the model again for every request
       prompt-unstable             The same conversation gives a different prompt a second later
       prompt-reread               A follow-up message makes the server read the whole conversation again

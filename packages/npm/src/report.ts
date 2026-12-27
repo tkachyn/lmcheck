@@ -43,7 +43,8 @@ export type FixKind =
   /**
    * The cause is not known.
    */
-  | "unknown";
+  | "unknown"
+  | string;
 export type ErrorCode =
   /**
    * Nothing accepted the connection.
@@ -88,7 +89,8 @@ export type ErrorCode =
   /**
    * The recorded session does not contain what is needed to explain the answer.
    */
-  | "bad-session";
+  | "bad-session"
+  | string;
 
 /**
  * The result of one run.

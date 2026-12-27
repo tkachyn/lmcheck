@@ -20,7 +20,9 @@ pub(crate) fn explain_refusal(
 ) -> Result<(), Failure> {
     let words = recorded.refusal.as_deref().unwrap_or_default();
     let last = words.trim_end().lines().next_back().unwrap_or(words);
-    let said = format!("The server says: {}", clean(last, 200));
+    // The server can repeat a part of the conversation in its words, so they are only for the person who asked.
+    result.quote = (!last.trim().is_empty()).then(|| clean(last, 200));
+    let said = "The server does not accept the request.".to_owned();
     let refused = |summary: String| Some(Cause { kind: CauseKind::Refused, summary });
     if engine.cannot_render(chat).is_some() || engine.render(chat)?.is_ok() {
         // The prompt can be built, so it is about its length or about something that happens later.
@@ -32,6 +34,7 @@ pub(crate) fn explain_refusal(
             (words.contains("context"), numbers.first(), engine.context())
             && *needed > context.per_slot
         {
+            result.quote = None;
             result.cause = Some(Cause {
                 kind: CauseKind::ContextFull,
                 summary: format!(
@@ -53,7 +56,7 @@ pub(crate) fn explain_refusal(
     if !all.is_empty() && accepts(&all)? {
         let found = minimise(all, MAX_TESTS, accepts)?;
         let names = parts::names(chat, &found);
-        result.cause = refused(format!("The server accepts the request without {names}. {said}"));
+        result.cause = refused(format!("The server accepts the request without {names}."));
         result.fix = Some(engine.fix(&Remedy::CorrectToolDefinitions));
         return Ok(());
     }

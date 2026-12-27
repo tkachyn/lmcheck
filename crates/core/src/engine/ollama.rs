@@ -22,6 +22,7 @@ pub(super) struct Ollama<'a> {
     version: Option<String>,
     /// The longest context the model was trained for.
     trained_context: Option<u64>,
+    parameters: Option<u64>,
     /// The context that the Modelfile sets. It has priority over the setting of the server.
     configured_context: Option<u64>,
     supports_tools: bool,
@@ -30,6 +31,8 @@ pub(super) struct Ollama<'a> {
     state: State,
     /// Whether the server returns the prompt it builds instead of generating text.
     shows_prompt: bool,
+    /// Whether the run has time for loading the model.
+    may_load: bool,
 }
 
 /// Where the model is.
@@ -79,6 +82,7 @@ impl<'a> Ollama<'a> {
             model,
             version: version.get("version").and_then(Value::as_str).map(str::to_owned),
             trained_context: trained_context(&details),
+            parameters: details.pointer("/model_info/general.parameter_count").and_then(Value::as_u64),
             configured_context: configured_context(&details),
             supports_tools: details
                 .get("capabilities")
@@ -88,6 +92,7 @@ impl<'a> Ollama<'a> {
             weights: weights(&details).map(str::to_owned),
             state: State::NotLoaded,
             shows_prompt: true,
+            may_load: options.deep,
         };
         engine.state = engine.find_loaded()?;
         let is_ready = matches!(&engine.state, State::Loaded(loaded) if !loaded.for_another_model);
@@ -206,6 +211,22 @@ impl<'a> Ollama<'a> {
         body
     }
 
+    /// Sends a prompt as it is.
+    fn go_on(&self, prompt: &str, settings: &Writing) -> Result<Answer<Value>, Failure> {
+        let mut body = json!({
+            "model": self.model, "prompt": prompt, "raw": true, "stream": false,
+            "options": {"seed": settings.seed, "temperature": settings.temperature,
+                        "num_predict": settings.max_tokens},
+        });
+        // With another context, the server would load the model again.
+        if let State::Loaded(Loaded { context: Some(context), .. }) = self.state
+            && let Some(options) = body.get_mut("options").and_then(Value::as_object_mut)
+        {
+            options.insert("num_ctx".into(), json!(context));
+        }
+        self.post_to("/api/generate", body, true)
+    }
+
     fn render_body(&self, chat: &Chat) -> Value {
         let mut body = self.chat_body(chat, 1);
         body.insert("_debug_render_only".into(), json!(true));
@@ -244,7 +265,8 @@ impl Engine for Ollama<'_> {
     }
 
     fn render(&self, chat: &Chat) -> Result<Answer<String>, Failure> {
-        Ok(match self.post(self.render_body(chat), false)? {
+        // With another context than the last request, the server loads the model again, which can take long.
+        Ok(match self.post(self.render_body(chat), self.may_load)? {
             Err(refusal) => Err(refusal),
             Ok(value) => Ok(rendered_prompt(&value)
                 .ok_or_else(|| Failure::bad_reply("the server did not return the prompt it built"))?
@@ -275,13 +297,13 @@ impl Engine for Ollama<'_> {
     }
 
     fn write(&self, prompt: &str, settings: &Writing) -> Result<Answer<String>, Failure> {
-        let body = json!({
-            "model": self.model, "prompt": prompt, "raw": true, "stream": false,
-            "options": {"seed": settings.seed, "temperature": settings.temperature,
-                        "num_predict": settings.max_tokens},
-        });
-        let answer = self.post_to("/api/generate", body, true)?;
+        let answer = self.go_on(prompt, settings)?;
         Ok(answer.map(|value| value.get("response").and_then(Value::as_str).unwrap_or_default().to_owned()))
+    }
+
+    fn count(&self, prompt: &str) -> Result<Option<u64>, Failure> {
+        let answer = self.go_on(prompt, &Writing { seed: 1, temperature: 0.0, max_tokens: 1 })?;
+        Ok(answer.ok().and_then(|value| value.get("prompt_eval_count")?.as_u64()))
     }
 
     fn context(&self) -> Result<Context, &'static str> {
@@ -292,6 +314,10 @@ impl Engine for Ollama<'_> {
             loaded.context.ok_or("the server does not report its context")?
         };
         Ok(Context { per_slot, slots: 1, trained: self.trained_context, overflow: Overflow::DropsOldest })
+    }
+
+    fn parameters(&self) -> Option<u64> {
+        self.parameters
     }
 
     fn residency(&self) -> Result<Residency, &'static str> {
@@ -411,6 +437,11 @@ impl Engine for Ollama<'_> {
                 "If this computer has a supported graphics card, update its driver and look for the reason in Ollama's \
                  log.",
                 None,
+            ),
+            Remedy::RestoreModel => fix(
+                FixKind::Option,
+                "Let the server keep what the model has read in full. If that does not help, download the model again.",
+                Some("OLLAMA_KV_CACHE_TYPE=f16".into()),
             ),
             Remedy::KeepLoaded => Fix {
                 kind: FixKind::Option,

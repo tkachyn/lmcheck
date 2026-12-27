@@ -4,7 +4,7 @@ use std::io::{BufRead, IsTerminal, Write, stderr, stdin, stdout};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use lmcheck_core::{InvalidOption, Pace, Turn, clean, visible_mistake, why_read_again};
+use lmcheck_core::{InvalidOption, Pace, Turn, clean, group, visible_mistake, why_read_again};
 use serde_json::Value;
 
 use crate::page::{FAULT, LIKELY, PLAIN, Page, QUIET, STRONG};
@@ -194,19 +194,6 @@ fn describe_pace(pace: &Pace) -> String {
     parts.push(format!("read {} tokens in {}{known}", group(pace.read_tokens), seconds(pace.read_ms)));
     parts.push(format!("wrote {} in {}", group(pace.written_tokens), seconds(pace.written_ms)));
     parts.join(", ")
-}
-
-/// 12,345 is easier to read than 12345.
-fn group(number: u64) -> String {
-    let digits = number.to_string();
-    let mut text = String::new();
-    for (index, digit) in digits.char_indices() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            text.push(',');
-        }
-        text.push(digit);
-    }
-    text
 }
 
 fn seconds(milliseconds: u64) -> String {

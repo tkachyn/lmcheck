@@ -92,3 +92,12 @@ fn template_of_another_model() {
     );
     assert_eq!(report["findings"][0]["evidence"]["mark"], "<|eot_id|>");
 }
+
+#[test]
+#[ignore = "needs real models"]
+fn cache_with_too_few_bits() {
+    let options = ["-ctk", "q4_0", "-ctv", "q4_0", "-fa", "on"];
+    check("qwen2.5-0.5b", &options, &["forgets-long-text"]);
+    let report = check("qwen2.5-0.5b", &[], &[]);
+    assert!(report["passed"].as_array().unwrap().iter().any(|check| check == "forgets-long-text"));
+}

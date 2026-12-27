@@ -2,21 +2,23 @@
 
 use super::CauseKind;
 use super::lab::Lab;
-use super::parts::{joined, with_other_words};
+use super::parts::{self, joined, with_other_words};
+use super::shortened::Shortened;
 use crate::account::{
     Account, Fate, Part, Role, account, helps, lost, missing_details, repeat_in_tool_descriptions,
 };
 use crate::checks::into_first_user_message;
 use crate::count::Counter;
-use crate::engine::{Chat, Engine, Overflow, Remedy};
+use crate::engine::{Answer, Chat, Engine, Overflow, Remedy};
 use crate::http::{Failure, Transport};
 use crate::report::{Fix, FixKind};
 use crate::session::{Turn, role, text_of};
+use crate::text::group;
 
 /// How to find out what the model receives.
 pub(crate) enum Sight<'a> {
-    /// The server shows the prompt.
-    Prompt(&'a dyn Engine),
+    /// The server shows the prompt, but may shorten it afterwards.
+    Prompt(&'a dyn Engine, Option<Shortened>),
     /// The server only says how long the prompt was.
     Length(Counter<'a>),
 }
@@ -30,11 +32,14 @@ impl<'a> Sight<'a> {
         progress: &'a dyn Fn(&str),
     ) -> Result<Option<Self>, Failure> {
         let chat = turn.chat();
-        if engine.cannot_render(&chat).is_none() {
-            return Ok(Some(Self::Prompt(engine)));
-        }
         let Some(dialect) = turn.dialect() else { return Ok(None) };
         let lab = Lab::new(transport, turn, dialect, 1, progress);
+        if engine.cannot_render(&chat).is_none() {
+            let may_cut = engine.context().is_ok_and(|context| context.overflow == Overflow::DropsOldest);
+            let got = if may_cut { lab.prompt_tokens(&chat)? } else { None };
+            let shortened = got.map(|got| Shortened::find(engine, &chat, got)).transpose()?.flatten();
+            return Ok(Some(Self::Prompt(engine, shortened)));
+        }
         let counter = Counter::new(&chat, Box::new(move |chat| lab.prompt_tokens(chat)))?;
         Ok(counter.map(Self::Length))
     }
@@ -53,19 +58,34 @@ impl<'a> Sight<'a> {
             return Ok(None);
         }
         Ok(match self {
-            Self::Prompt(engine) => {
-                engine.render(&longer)?.ok().map(|prompt| prompt.to_lowercase().contains(INSIDE))
-            }
+            Self::Prompt(engine, cut) => received(*engine, cut.as_ref(), &longer)?
+                .ok()
+                .map(|prompt| prompt.to_lowercase().contains(INSIDE)),
             Self::Length(counter) => counter.grows(chat, &longer)?,
         })
     }
 
     fn account(&self, chat: &Chat) -> Result<Option<Account>, Failure> {
         match self {
-            Self::Prompt(engine) => Ok(account(chat, &|chat| engine.render(chat))?.ok()),
+            Self::Prompt(engine, cut) => {
+                Ok(account(chat, &|chat| received(*engine, cut.as_ref(), chat))?.ok())
+            }
             Self::Length(counter) => counter.account(chat),
         }
     }
+}
+
+/// The prompt as the model gets it.
+fn received(
+    engine: &dyn Engine,
+    shortened: Option<&Shortened>,
+    chat: &Chat,
+) -> Result<Answer<String>, Failure> {
+    let prompt = engine.render(chat)?;
+    Ok(match shortened {
+        Some(shortened) => prompt.map(|prompt| shortened.apply(chat, prompt)),
+        None => prompt,
+    })
 }
 
 /// Many tokens for every model.
@@ -138,8 +158,12 @@ impl<'a> Losses<'a> {
     }
 
     /// One or two sentences on what is missing.
-    pub fn describe(&self) -> String {
+    pub fn describe(&self, chat: &Chat) -> String {
         let mut names = Vec::new();
+        let question = parts::question(chat);
+        if self.lost_parts().any(|part| part.role == Role::User && part.message() == question) {
+            names.push("your question".to_owned());
+        }
         let has = |wanted: fn(Role) -> bool| self.lost_parts().any(|part| wanted(part.role));
         if has(|role| role == Role::System) {
             names.push("your system prompt".to_owned());
@@ -147,6 +171,7 @@ impl<'a> Losses<'a> {
         let mut messages: Vec<usize> =
             self.lost_parts().filter(|part| part.role != Role::System).filter_map(Part::message).collect();
         messages.dedup();
+        messages.retain(|message| Some(*message) != question);
         match messages.as_slice() {
             [] => {}
             [one] => names.push(format!("message {} of {}", one + 1, self.messages)),
@@ -177,9 +202,35 @@ impl<'a> Losses<'a> {
         if let Some(first) = text.get(..1).map(str::to_uppercase) {
             text.replace_range(..1, &first);
         }
-        format!(
-            "{text} never reached the model. The server accepted the request and left this out without a warning."
-        )
+        let reason = match &self.sight {
+            Sight::Prompt(_, Some(cut)) => format!(
+                "The conversation is too long for the context of {} tokens. The server kept only the last {} of about \
+                 {} tokens, without a warning.",
+                group(cut.context),
+                group(cut.got),
+                group(cut.all / 100 * 100)
+            ),
+            _ => "The server accepted the request and left this out without a warning.".to_owned(),
+        };
+        format!("{text} never reached the model. {reason}")
+    }
+
+    /// The cause, if there is no way to deliver what is missing.
+    pub fn kind(&self) -> CauseKind {
+        match self.sight {
+            Sight::Prompt(_, Some(_)) => CauseKind::ContextFull,
+            _ => CauseKind::NeverArrived,
+        }
+    }
+
+    /// What to do if no other way to send the request helps.
+    pub fn advice(&self, engine: &dyn Engine, chat: &Chat) -> Fix {
+        match engine.context() {
+            Ok(context) if self.kind() == CauseKind::ContextFull => {
+                engine.fix(&Remedy::RaiseContext { needed: estimated_tokens(chat), context })
+            }
+            _ => engine.fix(&Remedy::CorrectTemplate),
+        }
     }
 
     /// What the missing messages say.
@@ -192,8 +243,9 @@ impl<'a> Losses<'a> {
     /// Looks for a change that brings back everything that is missing.
     pub fn delivery(&self, engine: &dyn Engine, chat: &Chat) -> Result<Option<Delivery>, Failure> {
         let works = |remedy: &dyn Fn(&Chat) -> Chat| match &self.sight {
-            Sight::Prompt(engine) => {
-                helps(chat, &self.account, &self.lost, remedy, &|chat| engine.render(chat))
+            Sight::Prompt(engine, cut) => {
+                let render = |chat: &Chat| received(*engine, cut.as_ref(), chat);
+                helps(chat, &self.account, &self.lost, remedy, &render)
             }
             Sight::Length(counter) => counter.helps(chat, &self.account, &self.lost, remedy),
         };
@@ -209,7 +261,12 @@ impl<'a> Losses<'a> {
             let template = template.map(|template| format!("{MOVE_SYSTEM_PROMPT}{template}"));
             return Ok(Some(Delivery {
                 chat: into_first_user_message(chat),
-                change: "With the system prompt at the start of the first user message".to_owned(),
+                change: if self.lost_tools().is_empty() {
+                    "With the system prompt at the start of the first user message".to_owned()
+                } else {
+                    "With the system prompt at the start of the first user message, which lets the tools arrive too"
+                        .to_owned()
+                },
                 kind: CauseKind::NeverArrived,
                 fix: request(
                     "In the app, put the text of the system prompt at the start of the first user message.",
@@ -233,7 +290,8 @@ impl<'a> Losses<'a> {
             return Ok(None);
         }
         let limit = context.trained.unwrap_or(u64::MAX);
-        let mut needed = estimated_tokens(chat).max(context.per_slot * 2);
+        let present = chat.own_context().unwrap_or(context.per_slot);
+        let mut needed = estimated_tokens(chat).max(present * 2);
         loop {
             needed = needed.checked_next_power_of_two().unwrap_or(limit).min(limit);
             let larger = |chat: &Chat| Chat { context: Some(needed), ..chat.clone() };
@@ -242,7 +300,7 @@ impl<'a> Losses<'a> {
                 fix.tried = true;
                 return Ok(Some(Delivery {
                     chat: larger(chat),
-                    change: format!("With a context of {needed} instead of {} tokens", context.per_slot),
+                    change: format!("With a context of {needed} instead of {present} tokens"),
                     kind: CauseKind::ContextFull,
                     fix,
                     template: None,
@@ -262,7 +320,7 @@ pub(crate) fn into_last_message(chat: &Chat, texts: &[String]) -> Option<Chat> {
     let last = chat.messages.iter_mut().rfind(|message| role(message) == "user")?;
     let text = text_of(last)?;
     let texts = texts.iter().map(String::as_str).chain([text.as_str()]).collect::<Vec<_>>();
-    last.as_object_mut()?.insert("content".into(), texts.join("\n\n").into());
+    parts::set_text(last, &texts.join("\n\n"));
     (texts.len() > 1).then_some(chat)
 }
 

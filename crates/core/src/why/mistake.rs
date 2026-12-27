@@ -18,6 +18,8 @@ pub(crate) enum Mistake {
     Empty,
     /// The answer reached the allowed length.
     CutOff,
+    /// Somebody or something closed the connection while the model was still writing.
+    Unfinished,
     /// The call of this tool arrived as ordinary text.
     CallAsText(String),
     UnknownTool(String),
@@ -55,6 +57,9 @@ impl Mistake {
         if answer.is_cut_off && !talks {
             return Self::CutOff;
         }
+        if answer.is_unfinished {
+            return Self::Unfinished;
+        }
         if let Some(wrong) = answer.calls.iter().find_map(|call| wrong_call(call, chat)) {
             return wrong;
         }
@@ -72,7 +77,7 @@ impl Mistake {
 
     /// Whether the answer is wrong whatever the app wanted.
     pub fn is_certain(&self) -> bool {
-        !matches!(self, Self::NoTool | Self::Calls(_) | Self::Text)
+        !matches!(self, Self::NoTool | Self::Calls(_) | Self::Text | Self::Unfinished)
     }
 
     /// Whether this is an answer that the app could want instead. One that only makes another mistake is not.
@@ -80,13 +85,26 @@ impl Mistake {
         let other = Self::in_answer(answer, chat);
         let is_unfinished = answer.is_cut_off && !matches!(other, Self::Calls(_));
         match self {
-            Self::Lacks(words) => contains(answer, words) && !matches!(other, Self::UnknownTool(_)),
+            Self::Lacks(words) if is_tool(chat, words) => {
+                matches!(other, Self::Calls(_)) && answer.calls.iter().any(|call| call.name == *words)
+            }
+            Self::Lacks(words) => contains(answer, words) && (!other.is_certain() || other == Self::CutOff),
             _ if is_unfinished => false,
+            // The conversation may have been changed so that the earlier call looks different now.
+            Self::Repeated(call) if answer.calls.iter().any(|other| is_same_call(other, call)) => false,
             Self::Contains(words) => !contains(answer, words) && !other.is_certain(),
             Self::NoTool | Self::CallAsText(_) | Self::UnknownTool(_) | Self::BadArguments { .. } => {
                 matches!(other, Self::Calls(_))
             }
             _ => !other.is_certain(),
+        }
+    }
+
+    /// Whether an answer has this mistake, which the person may have remembered from another one.
+    pub fn is_in(&self, answer: &ModelAnswer, chat: &Chat) -> bool {
+        match self {
+            Self::Contains(words) => contains(answer, words),
+            _ => !self.is_corrected_by(answer, chat),
         }
     }
 
@@ -99,6 +117,7 @@ impl Mistake {
             Self::Refused => "did not get the request, because the server refused it".to_owned(),
             Self::Empty => "gave an empty answer".to_owned(),
             Self::CutOff => "reached the allowed length before its answer was complete".to_owned(),
+            Self::Unfinished => "was stopped before its answer was complete".to_owned(),
             Self::CallAsText(tool) => format!("called {}, but the call arrived as ordinary text", name(tool)),
             Self::UnknownTool(tool) => format!("called {}, which is not one of the tools", name(tool)),
             Self::BadArguments { tool, problem } => {
@@ -123,6 +142,19 @@ impl Mistake {
         }
     }
 
+    /// The same for a known answer, in which the words can be the name of a tool.
+    pub fn describe_in(&self, answer: &ModelAnswer, chat: &Chat) -> String {
+        match self {
+            Self::Contains(words) if answer.calls.iter().any(|call| call.name == *words) => {
+                format!("called {}", clean(words, 60))
+            }
+            Self::Lacks(words) if is_tool(chat, words) => {
+                format!("did not call {}", clean(words, 60))
+            }
+            _ => self.describe(),
+        }
+    }
+
     /// Permanent name for programs that read the result.
     pub fn id(&self) -> &'static str {
         match self {
@@ -131,6 +163,7 @@ impl Mistake {
             Self::Refused => "refused",
             Self::Empty => "empty-answer",
             Self::CutOff => "cut-off",
+            Self::Unfinished => "unfinished",
             Self::CallAsText(_) => "call-as-text",
             Self::UnknownTool(_) => "unknown-tool",
             Self::BadArguments { .. } => "bad-arguments",
@@ -146,6 +179,15 @@ fn contains(answer: &ModelAnswer, words: &str) -> bool {
     let words = words.to_lowercase();
     let calls = answer.calls.iter().flat_map(|call| [&call.name, &call.arguments]);
     calls.chain([&answer.text]).any(|text| text.to_lowercase().contains(&words))
+}
+
+pub(crate) fn is_tool(chat: &Chat, name: &str) -> bool {
+    chat.tools.iter().any(|tool| tool_name(tool) == Some(name))
+}
+
+fn is_same_call(one: &Call, other: &Call) -> bool {
+    let arguments = |call: &Call| serde_json::from_str::<Value>(&call.arguments).ok();
+    one.name == other.name && arguments(one) == arguments(other)
 }
 
 fn wrong_call(call: &Call, chat: &Chat) -> Option<Mistake> {
@@ -166,10 +208,8 @@ fn wrong_call(call: &Call, chat: &Chat) -> Option<Mistake> {
     // Only the last step counts: after another call, or if the user asks again, the result can be different.
     let steps = chat.messages.iter().rev().take_while(|message| role(message) != "user");
     let last = steps.filter_map(|message| message.get("tool_calls")?.as_array()).next();
-    let is_repeated = last.into_iter().flatten().filter_map(known_call).any(|earlier| {
-        earlier.name == call.name
-            && serde_json::from_str(&earlier.arguments).ok().as_ref() == Some(&arguments)
-    });
+    let is_repeated =
+        last.into_iter().flatten().filter_map(known_call).any(|earlier| is_same_call(&earlier, call));
     is_repeated.then(|| Mistake::Repeated(call.clone()))
 }
 

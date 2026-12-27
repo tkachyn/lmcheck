@@ -103,7 +103,7 @@ fn healthy_server_passes_every_check() {
     let report = replay("healthy");
     assert_eq!(report.findings, []);
     let skipped: Vec<_> = report.skipped.iter().map(|skipped| skipped.id.as_str()).collect();
-    assert_eq!(skipped, ["cpu-offload", "model-reload"]);
+    assert_eq!(skipped, ["forgets-long-text", "cpu-offload", "model-reload"]);
     let engine = report.engine.unwrap();
     assert_eq!(engine.name, "llama-server");
     assert!(engine.version.is_some_and(|version| version.contains("a7309679")));
@@ -307,7 +307,8 @@ fn healthy_ollama_passes_every_check() {
     // The recording was made on a computer without a graphics card.
     assert_eq!(ids(&report), ["cpu-offload"]);
     assert_eq!(report.findings[0].level, Level::Different);
-    assert_eq!(report.skipped, []);
+    let skipped: Vec<_> = report.skipped.iter().map(|skipped| skipped.id.as_str()).collect();
+    assert_eq!(skipped, ["forgets-long-text"]);
     assert_eq!(report.engine.unwrap().name, "ollama");
     assert_eq!(report.model.as_deref(), Some("test"));
 }

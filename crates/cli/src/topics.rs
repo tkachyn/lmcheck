@@ -1,7 +1,7 @@
 //! What each check is about, in words that need no knowledge of the checks.
 
 /// Topics with their checks, in the order they are shown. A check that is missing here is shown with its id.
-const TOPICS: [(&str, &[&str]); 10] = [
+const TOPICS: [(&str, &[&str]); 11] = [
     ("tools", &["tools-disabled", "tools-rejected", "tools-not-rendered", "tool-details-not-rendered"]),
     ("tool calls", &["tool-call-as-text"]),
     ("tool results", &["tool-history-rejected", "tool-results-not-rendered"]),
@@ -9,6 +9,7 @@ const TOPICS: [(&str, &[&str]); 10] = [
     ("messages", &["messages-not-rendered"]),
     ("start of reply", &["no-generation-prompt"]),
     ("end of reply", &["template-marks-in-reply"]),
+    ("long texts", &["forgets-long-text"]),
     ("context size", &["context-split", "context-too-small"]),
     ("graphics memory", &["cpu-offload"]),
     ("reply speed", &["model-reload", "prompt-unstable", "prompt-reread"]),

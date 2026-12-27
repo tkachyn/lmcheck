@@ -49,9 +49,11 @@ pub fn can_ask() -> bool {
 }
 
 /// What the person said about the answers.
+#[derive(Default)]
 pub struct Reply {
     /// Counted from 1. Nothing if the person is not sure.
     pub answer: Option<usize>,
+    pub wrong: Option<String>,
     pub expected: Option<String>,
 }
 
@@ -70,7 +72,7 @@ pub fn ask(turns: &[Turn]) -> Option<Reply> {
         if word.is_empty() {
             match usual {
                 Some(number) => break number,
-                None => return Some(Reply { answer: None, expected: None }),
+                None => return Some(Reply::default()),
             }
         }
         match word.parse::<usize>() {
@@ -78,13 +80,26 @@ pub fn ask(turns: &[Turn]) -> Option<Reply> {
             _ => say(&format!("Give a number from 1 to {}.\n", turns.len())),
         }
     };
-    let is_visible = turns.get(answer - 1).is_some_and(|turn| visible_mistake(turn).is_some());
-    let expected = if is_visible {
-        String::new()
-    } else {
-        question("What should be in it, such as the name of a tool? Enter if you do not know: ")?
+    let turn = turns.get(answer - 1)?;
+    let mut reply = Reply { answer: Some(answer), ..Reply::default() };
+    if visible_mistake(turn).is_some() {
+        return Some(reply);
+    }
+    let called = turn.answer.as_ref().and_then(|answer| answer.calls.first()).map(|call| call.name.clone());
+    let text = match &called {
+        Some(tool) => format!(
+            "What should it have done? A word such as the name of a tool, or Enter for \"not {}\": ",
+            clean(tool, 40)
+        ),
+        None => "What should be in it, such as the name of a tool? Enter if you do not know: ".to_owned(),
     };
-    Some(Reply { answer: Some(answer), expected: Some(expected).filter(|words| !words.is_empty()) })
+    let words = question(&text)?;
+    if words.is_empty() {
+        reply.wrong = called;
+    } else {
+        reply.expected = Some(words);
+    }
+    Some(reply)
 }
 
 /// The last answer that is wrong whatever the app wanted, counted from 1.

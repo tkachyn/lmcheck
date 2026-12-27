@@ -1,0 +1,15 @@
+name: Problem or idea
+description: An app that cannot be recorded, a crash, a message that is hard to understand, or something that is missing
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, or what is missing
+      description: The command and what it printed, if there is one.
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Setup
+      placeholder: lmcheck 0.1.0, Ollama 0.40.26, qwen3:4b, OpenCode 1.19.6, Windows 11

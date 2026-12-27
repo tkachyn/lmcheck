@@ -19,7 +19,7 @@ pub fn run(arguments: &WhyArguments, terminal: Terminal) -> Result<(String, bool
     let session = read(&path, named.is_some())?;
     let question = arguments.question(answer);
     let is_open = question.turn.is_none() && question.wrong.is_none() && question.expected.is_none();
-    let mut reply = Reply { answer, expected: question.expected };
+    let mut reply = Reply { answer, wrong: question.wrong, expected: question.expected };
     if is_open
         && arguments.format != Some(Format::Json)
         && can_ask()
@@ -49,7 +49,8 @@ pub fn explain(
         let count = session.turns.len();
         return Err(InvalidOption::new(format!("there is no answer {turn}; the session has {count}")));
     }
-    let question = Question { expected: reply.expected, ..arguments.question(reply.answer) };
+    let question =
+        Question { wrong: reply.wrong, expected: reply.expected, ..arguments.question(reply.answer) };
     let format = arguments.format.unwrap_or(if terminal.is_terminal { Format::Text } else { Format::Json });
     let shows_progress = stderr().is_terminal() && terminal.is_terminal;
     let progress = |step: &str| {

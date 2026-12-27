@@ -1,14 +1,15 @@
 //! Finds the few things out of many that make the difference (delta debugging).
 
 /// Reduces `items`, for which `holds` is known to be true, to a part for which it is still true and of which nothing
-/// can be left out. Stops early after `max_tests`, with the smallest part found so far.
-pub(crate) fn minimise<T: Clone, E>(
+/// can be left out. Stops early after `max_tests`, with the smallest part found so far. No part is tested twice.
+pub(crate) fn minimise<T: Clone + PartialEq, E>(
     items: Vec<T>,
     max_tests: usize,
     mut holds: impl FnMut(&[T]) -> Result<bool, E>,
 ) -> Result<Vec<T>, E> {
     let mut items = items;
     let mut pieces = 2;
+    let mut failed: Vec<Vec<T>> = Vec::new();
     let mut tests = 0;
     'smaller: while items.len() > 1 {
         let size = items.len().div_ceil(pieces);
@@ -19,9 +20,6 @@ pub(crate) fn minimise<T: Clone, E>(
                 if count == 2 && !keeps_piece {
                     break;
                 }
-                if tests >= max_tests {
-                    return Ok(items);
-                }
                 let is_inside = |position: usize| (position / size == index) == keeps_piece;
                 let part: Vec<T> = items
                     .iter()
@@ -29,12 +27,19 @@ pub(crate) fn minimise<T: Clone, E>(
                     .filter(|(position, _)| is_inside(*position))
                     .map(|(_, item)| item.clone())
                     .collect();
+                if failed.contains(&part) {
+                    continue;
+                }
+                if tests >= max_tests {
+                    return Ok(items);
+                }
                 tests += 1;
                 if holds(&part)? {
                     items = part;
                     pieces = if keeps_piece { 2 } else { (pieces - 1).max(2) };
                     continue 'smaller;
                 }
+                failed.push(part);
             }
         }
         if size == 1 {
@@ -82,6 +87,17 @@ mod tests {
         assert_eq!(search(&[0], 1, 1000), (vec![0], 0));
         assert_eq!(search(&[0, 1, 2], 3, 1000).0, [0, 1, 2]);
         assert!(search(&[37], 100, 1000).1 <= 14);
+    }
+
+    #[test]
+    fn tests_no_part_twice() {
+        let mut tested = Vec::new();
+        let found = minimise((0..37).collect(), 1000, |part: &[u32]| {
+            assert!(!tested.contains(&part.to_vec()), "{part:?} was tested twice");
+            tested.push(part.to_vec());
+            Ok::<_, ()>([12, 15, 18].iter().all(|item| part.contains(item)))
+        });
+        assert_eq!(found.unwrap(), [12, 15, 18]);
     }
 
     #[test]

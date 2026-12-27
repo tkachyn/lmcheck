@@ -1,6 +1,7 @@
 //! Runs the built program the way another app would.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::io::Write;
 use std::process::{Command, Stdio};
 
 use serde_json::Value;
@@ -12,16 +13,28 @@ pub struct Outcome {
 }
 
 pub fn lmcheck(arguments: &[&str]) -> Outcome {
-    lmcheck_with_key(arguments, None)
+    run(arguments, None, "")
 }
 
 pub fn lmcheck_with_key(arguments: &[&str], key: Option<&str>) -> Outcome {
+    run(arguments, key, "")
+}
+
+pub fn lmcheck_with_input(arguments: &[&str], input: &str) -> Outcome {
+    run(arguments, None, input)
+}
+
+fn run(arguments: &[&str], key: Option<&str>, input: &str) -> Outcome {
     let mut command = Command::new(env!("CARGO_BIN_EXE_lmcheck"));
-    command.args(arguments).env_remove("LMCHECK_API_KEY").stdin(Stdio::null());
+    command.args(arguments).env_remove("LMCHECK_API_KEY");
     if let Some(key) = key {
         command.env("LMCHECK_API_KEY", key);
     }
-    let output = command.output().unwrap();
+    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    // The program may end without reading its input.
+    let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+    let output = child.wait_with_output().unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(!stderr.contains("panicked"), "{stderr}");
     Outcome {

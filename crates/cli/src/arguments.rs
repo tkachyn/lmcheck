@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, stdin};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -40,7 +40,7 @@ pub struct Arguments {
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..))]
     min_context: Option<u64>,
 
-    /// JSON file with an array of the tool definitions that the app sends
+    /// JSON file with an array of the tool definitions that the app sends, or - for standard input
     #[arg(long, value_name = "FILE")]
     tools: Option<PathBuf>,
 
@@ -104,10 +104,13 @@ impl Arguments {
 }
 
 fn read_tools(path: &Path) -> Result<Value, InvalidOption> {
-    let name = path.display();
+    let is_stdin = path.as_os_str() == "-";
+    let name = if is_stdin { "standard input".into() } else { path.display().to_string() };
     let mut text = Vec::new();
-    File::open(path)
-        .and_then(|file| file.take(MAX_TOOLS_FILE + 1).read_to_end(&mut text))
+    let source: std::io::Result<Box<dyn Read>> =
+        if is_stdin { Ok(Box::new(stdin())) } else { File::open(path).map(|file| Box::new(file) as _) };
+    source
+        .and_then(|source| source.take(MAX_TOOLS_FILE + 1).read_to_end(&mut text))
         .map_err(|error| InvalidOption::new(format!("cannot read {name}: {error}")))?;
     if text.len() as u64 > MAX_TOOLS_FILE {
         return Err(InvalidOption::new(format!("{name} is larger than {} MB", MAX_TOOLS_FILE >> 20)));

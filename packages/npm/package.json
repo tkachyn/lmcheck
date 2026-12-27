@@ -1,0 +1,34 @@
+{
+  "name": "lmcheck",
+  "version": "0.1.0",
+  "description": "Says what is broken or slow in a local AI model setup, why, and how to fix it",
+  "keywords": ["llama.cpp", "llama-server", "ollama", "local-llm", "diagnostics"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/tkachyn/lmcheck.git", "directory": "packages/npm" },
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "types": "./dist/index.d.ts",
+  "bin": { "lmcheck": "bin/lmcheck.js" },
+  "files": ["dist", "bin"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "types": "node scripts/report-types.mjs",
+    "platform": "node scripts/platform-package.mjs",
+    "test": "node --test test/unit.test.mjs",
+    "test:installed": "node --test --test-concurrency=1 test/installed.test.mjs",
+    "prepack": "npm run build"
+  },
+  "optionalDependencies": {
+    "@lmcheck/darwin-arm64": "0.1.0",
+    "@lmcheck/darwin-x64": "0.1.0",
+    "@lmcheck/linux-arm64": "0.1.0",
+    "@lmcheck/linux-x64": "0.1.0",
+    "@lmcheck/win32-x64": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "json-schema-to-typescript": "^17.0.2",
+    "typescript": "^7.1.2"
+  }
+}

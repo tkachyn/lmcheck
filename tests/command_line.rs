@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use fake::serve_recording;
 use insta::assert_snapshot;
 use serde_json::{Value, json};
-use tool::lmcheck;
+use tool::{lmcheck, lmcheck_with_input};
 
 fn temporary_file(name: &str, content: &[u8]) -> PathBuf {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -49,7 +49,7 @@ fn deep_run_finds_what_a_quick_run_skips() {
 }
 
 #[test]
-fn app_tools_are_read_from_a_file() {
+fn app_tools_are_read_from_a_file_or_standard_input() {
     let path = json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]});
     let tool = |name: &str| json!({"type": "function", "function": {"name": name, "description": "For tests.", "parameters": path}});
     let tools = json!([tool("read_file"), tool("list_folder")]).to_string();
@@ -62,6 +62,8 @@ fn app_tools_are_read_from_a_file() {
             json!({"tools_sent": 2, "tools_in_prompt": 1})
         );
     }
+    let outcome = lmcheck_with_input(&["--url", &url, "--tools", "-"], &tools);
+    assert_eq!(outcome.report()["findings"][0]["evidence"], json!({"tools_sent": 2, "tools_in_prompt": 1}));
 }
 
 #[test]

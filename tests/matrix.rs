@@ -1,0 +1,167 @@
+//! Fifteen server setups with known faults, or none, checked against a live server.
+//! Needs `tests/kit/setup.sh` to have run.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+#[path = "kit/server.rs"]
+mod server;
+
+use std::path::PathBuf;
+
+use lmcheck_core::{Options, Report, run};
+use server::{Server, kit_dir, upstream_template};
+
+struct Case {
+    name: &'static str,
+    server: &'static [&'static str],
+    template: Option<PathBuf>,
+    min_context: Option<u64>,
+}
+
+const JINJA: &[&str] = &["--jinja"];
+
+fn check(case: &Case) -> Report {
+    let mut arguments = case.server.to_vec();
+    if let Some(path) = &case.template {
+        arguments.extend(["--chat-template-file", path.to_str().unwrap()]);
+    }
+    let server = Server::start(case.name, &arguments);
+    let mut options = Options::new(&server.url()).unwrap();
+    options.deep = true;
+    options.min_context = case.min_context;
+    let report = run(&options);
+    server.stop();
+    assert_eq!(report.error, None, "{}", case.name);
+    report
+}
+
+fn expect(case: &Case, expected: &[&str]) -> Report {
+    let report = check(case);
+    let found: Vec<_> = report.findings.iter().map(|finding| finding.id.as_str()).collect();
+    assert_eq!(found, expected, "{}: {report:#?}", case.name);
+    report
+}
+
+fn with_template(name: &'static str, template: &str, min_context: Option<u64>) -> Case {
+    Case { name, server: JINJA, template: Some(upstream_template(template)), min_context }
+}
+
+/// The tiny model's own template with one change.
+fn altered_template(name: &str, alter: impl FnOnce(&str) -> String) -> PathBuf {
+    let original = std::fs::read_to_string(upstream_template("Qwen-Qwen2.5-7B-Instruct")).unwrap();
+    let altered = alter(&original);
+    assert_ne!(original, altered);
+    let folder = kit_dir().join("altered");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(format!("{name}.jinja"));
+    std::fs::write(&path, altered).unwrap();
+    path
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn f01_tools_not_rendered_smollm3() {
+    expect(&with_template("f01", "HuggingFaceTB-SmolLM3-3B", None), &["tools-not-rendered"]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn f02_tools_not_rendered_deepseek() {
+    expect(&with_template("f02", "deepseek-ai-DeepSeek-V3.1", None), &["tools-not-rendered"]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn f03_tools_and_results_not_rendered() {
+    let case = with_template("f03", "microsoft-Phi-3.5-mini-instruct", None);
+    expect(&case, &["tools-not-rendered", "tool-results-not-rendered"]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn f04_templates_off() {
+    let case = Case { name: "f04", server: &["--no-jinja"], template: None, min_context: None };
+    expect(&case, &["tools-disabled"]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn f05_context_split() {
+    let case =
+        Case { name: "f05", server: &["--jinja", "-np", "4"], template: None, min_context: Some(8192) };
+    expect(&case, &["context-split"]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn f06_context_too_small() {
+    let case = Case { name: "f06", server: JINJA, template: None, min_context: Some(65536) };
+    expect(&case, &["context-too-small"]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn f07_prompt_cache_off() {
+    let case =
+        Case { name: "f07", server: &["--jinja", "--no-cache-prompt"], template: None, min_context: None };
+    expect(&case, &["prompt-reread"]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn f08_no_generation_prompt() {
+    let template = altered_template("nogen", |text| {
+        let start = text.find("{%- if add_generation_prompt %}").unwrap();
+        let end = "{%- endif %}";
+        let stop = start + text[start..].find(end).unwrap() + end.len();
+        format!("{}{}", &text[..start], &text[stop..])
+    });
+    let case = Case { name: "f08", server: JINJA, template: Some(template), min_context: None };
+    expect(&case, &["no-generation-prompt"]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn f09_prompt_changes_every_second() {
+    let template =
+        altered_template("volatile", |text| format!("{{{{- strftime_now('%H:%M:%S') }}}}\n{text}"));
+    let case = Case { name: "f09", server: JINJA, template: Some(template), min_context: None };
+    let report = expect(&case, &["prompt-unstable"]);
+    assert_eq!(report.findings[0].related, ["prompt-reread"]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn f10_tools_ignored_and_history_refused() {
+    let case = with_template("f10", "google-gemma-2-2b-it", None);
+    expect(&case, &["tools-not-rendered", "tool-history-rejected"]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn h01_built_in_template() {
+    expect(&Case { name: "h01", server: JINJA, template: None, min_context: Some(8192) }, &[]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn h02_llama() {
+    expect(&with_template("h02", "meta-llama-Llama-3.1-8B-Instruct", Some(8192)), &[]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn h03_hermes() {
+    expect(&with_template("h03", "NousResearch-Hermes-3-Llama-3.1-8B-tool_use", Some(8192)), &[]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn h04_qwen_coder() {
+    expect(&with_template("h04", "Qwen3-Coder", Some(8192)), &[]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn h05_gpt_oss() {
+    expect(&with_template("h05", "openai-gpt-oss-120b", Some(8192)), &[]);
+}

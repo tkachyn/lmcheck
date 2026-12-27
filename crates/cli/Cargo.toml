@@ -19,5 +19,9 @@ insta.workspace = true
 name = "kit"
 path = "../../tests/kit.rs"
 
+[[test]]
+name = "matrix"
+path = "../../tests/matrix.rs"
+
 [lints]
 workspace = true

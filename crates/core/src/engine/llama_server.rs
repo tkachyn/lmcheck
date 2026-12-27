@@ -103,7 +103,7 @@ impl<'a> LlamaServer<'a> {
         // The wording is the only sign: the server reports a general error of its own.
         let reason =
             if message.contains("--jinja") { RefusalReason::TemplatesDisabled } else { RefusalReason::Other };
-        Ok(Err(Refusal { status: reply.status, message: message.to_owned(), reason }))
+        Ok(Err(Refusal { status: reply.status, message: essence(message).to_owned(), reason }))
     }
 
     fn chat_body(&self, chat: &Chat) -> Map<String, Value> {
@@ -294,6 +294,12 @@ fn parse(reply: &Reply) -> Result<Value, Failure> {
     reply.json().ok_or_else(|| Failure::bad_reply("the server sent a reply that is not JSON"))
 }
 
+/// Template errors quote the template over several lines and end with the cause.
+fn essence(message: &str) -> &str {
+    let last = message.trim_end().lines().next_back().unwrap_or(message);
+    last.strip_prefix("Error: ").unwrap_or(last)
+}
+
 /// Percent-encodes everything that is not safe in a query value.
 fn encode_query(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -309,7 +315,7 @@ fn encode_query(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Context, FixKind, encode_query, raise_context};
+    use super::{Context, FixKind, encode_query, essence, raise_context};
 
     const CONTEXT: Context =
         Context { per_slot: 2048, slots: 1, split_is_certain: true, trained: Some(32768) };
@@ -330,6 +336,16 @@ mod tests {
         let fix = raise_context(65536, &CONTEXT);
         assert_eq!(fix.kind, FixKind::Model);
         assert_eq!(fix.command, None);
+    }
+
+    #[test]
+    fn keeps_the_cause_of_a_template_error() {
+        assert_eq!(
+            essence("While executing\n  ^\nError: Jinja Exception: no tools"),
+            "Jinja Exception: no tools"
+        );
+        assert_eq!(essence("one line"), "one line");
+        assert_eq!(essence(""), "");
     }
 
     #[test]

@@ -1,0 +1,23 @@
+{%- if tools %}
+    {{- '<|im_start|>system\nThese functions are available:\n' }}
+    {%- for tool in tools[:1] %}
+        {{- tool.function | tojson }}
+        {{- '\n' }}
+    {%- endfor %}
+    {{- 'To use one, reply with <call>{"name": ..., "arguments": ...}</call>.<|im_end|>\n' }}
+{%- endif %}
+{%- for message in messages %}
+    {{- '<|im_start|>' + message.role + '\n' }}
+    {%- if message.content %}
+        {{- message.content }}
+    {%- endif %}
+    {%- for call in message.tool_calls or [] %}
+        {{- '<call>{"name": "' + call.function.name + '", "arguments": ' }}
+        {{- call.function.arguments | tojson }}
+        {{- '}</call>' }}
+    {%- endfor %}
+    {{- '<|im_end|>\n' }}
+{%- endfor %}
+{%- if add_generation_prompt %}
+    {{- '<|im_start|>assistant\n' }}
+{%- endif %}

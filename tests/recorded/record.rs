@@ -1,0 +1,69 @@
+//! Records the replies of a live server into `tests/recorded/`. Needs `tests/kit/setup.sh` to have run.
+//!
+//! Usage: `cargo run -p lmcheck-core --example record`
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod cases;
+#[path = "../kit/server.rs"]
+mod server;
+
+use std::cell::RefCell;
+use std::time::Duration;
+
+use cases::{CASES, Case};
+use lmcheck_core::{Failure, HttpTransport, Method, Reply, Request, Transport, run_with};
+use serde_json::{Value, json};
+use server::{Server, kit_dir, repo_root};
+
+struct Recorder {
+    live: HttpTransport,
+    exchanges: RefCell<Vec<Value>>,
+}
+
+impl Transport for Recorder {
+    fn send(&self, request: &Request) -> Result<Reply, Failure> {
+        let reply = self.live.send(request)?;
+        let method = match request.method {
+            Method::Get => "GET",
+            Method::Post => "POST",
+        };
+        let text = String::from_utf8_lossy(&reply.body).into_owned();
+        let body = serde_json::from_str(&text).unwrap_or(Value::String(text));
+        self.exchanges.borrow_mut().push(json!({
+            "request": {"method": method, "path": request.path, "body": request.body},
+            "reply": {"status": reply.status, "server": reply.server, "body": body},
+        }));
+        Ok(reply)
+    }
+
+    fn pause(&self, duration: Duration) -> Result<(), Failure> {
+        self.live.pause(duration)
+    }
+}
+
+fn record(case: &Case) {
+    let template = case.template.map(|name| repo_root().join(format!("tests/kit/templates/{name}.jinja")));
+    let mut arguments = case.server.to_vec();
+    if let Some(path) = &template {
+        arguments.extend(["--chat-template-file", path.to_str().unwrap()]);
+    }
+    let server = Server::start(&format!("record-{}", case.name), &arguments);
+    let options = case.options(&server.url());
+    let recorder = Recorder { live: HttpTransport::new(&options), exchanges: RefCell::default() };
+    let report = run_with(&recorder, &options);
+    server.stop();
+    assert_eq!(report.error, None, "{}", case.name);
+
+    // The folder names of this machine do not belong in the repository.
+    let kit = kit_dir().to_str().unwrap().replace('\\', "\\\\");
+    let text = serde_json::to_string_pretty(&recorder.exchanges.take()).unwrap().replace(&kit, "/models");
+    std::fs::write(repo_root().join(format!("tests/recorded/{}.json", case.name)), text + "\n").unwrap();
+    let findings: Vec<_> = report.findings.iter().map(|finding| finding.id.as_str()).collect();
+    println!("{}: {findings:?}", case.name);
+}
+
+fn main() {
+    for case in CASES {
+        record(case);
+    }
+}

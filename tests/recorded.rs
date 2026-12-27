@@ -1,0 +1,183 @@
+//! Runs every check on replies recorded from a real server.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+#[path = "recorded/cases.rs"]
+mod cases;
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::path::Path;
+use std::time::Duration;
+
+use cases::CASES;
+use lmcheck_core::{
+    Evidence, Failure, Finding, FixKind, Level, Method, Reply, Report, Request, Transport, list_checks,
+    run_with,
+};
+use serde_json::{Value, json};
+
+/// Answers with the recorded replies, and insists on the recorded requests in the recorded order.
+struct Replay {
+    name: &'static str,
+    exchanges: RefCell<VecDeque<Value>>,
+}
+
+impl Transport for Replay {
+    fn send(&self, request: &Request) -> Result<Reply, Failure> {
+        let method = match request.method {
+            Method::Get => "GET",
+            Method::Post => "POST",
+        };
+        let sent = json!({"method": method, "path": request.path, "body": request.body});
+        let exchange = self.exchanges.borrow_mut().pop_front();
+        let exchange = exchange.unwrap_or_else(|| panic!("{}: unexpected request {sent}", self.name));
+        assert_eq!(exchange["request"], sent, "{}: record the replies again", self.name);
+        let reply = &exchange["reply"];
+        let body = reply["body"].as_str().map_or_else(|| reply["body"].to_string(), str::to_owned);
+        Ok(Reply {
+            status: reply["status"].as_u64().unwrap().try_into().unwrap(),
+            server: reply["server"].as_str().map(str::to_owned),
+            body: body.into_bytes(),
+        })
+    }
+
+    fn pause(&self, _: Duration) -> Result<(), Failure> {
+        Ok(())
+    }
+}
+
+fn replay(name: &'static str) -> Report {
+    let case = CASES.iter().find(|case| case.name == name).unwrap();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../tests/recorded/{name}.json"));
+    let exchanges = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let transport = Replay { name, exchanges: RefCell::new(exchanges) };
+    let report = run_with(&transport, &case.options("http://127.0.0.1"));
+    assert!(transport.exchanges.borrow().is_empty(), "{name}: fewer requests than recorded");
+    assert_eq!(report.error, None, "{name}");
+    assert_accounts_for_every_check(&report);
+    report
+}
+
+fn assert_accounts_for_every_check(report: &Report) {
+    let mut seen: Vec<&str> = report.findings.iter().map(|finding| finding.id.as_str()).collect();
+    seen.extend(report.passed.iter().map(String::as_str));
+    seen.extend(report.skipped.iter().map(|skipped| skipped.id.as_str()));
+    seen.sort_unstable();
+    let mut known: Vec<&str> = list_checks().map(|check| check.id).collect();
+    known.sort_unstable();
+    assert_eq!(seen, known);
+}
+
+fn ids(report: &Report) -> Vec<&str> {
+    report.findings.iter().map(|finding| finding.id.as_str()).collect()
+}
+
+fn only_finding(name: &'static str, id: &str) -> Finding {
+    let report = replay(name);
+    assert_eq!(ids(&report), [id], "{name}");
+    report.findings.into_iter().next().unwrap()
+}
+
+fn skip_reason<'a>(report: &'a Report, id: &str) -> &'a str {
+    &report.skipped.iter().find(|skipped| skipped.id == id).unwrap().reason
+}
+
+fn count(finding: &Finding, name: &str) -> u64 {
+    match finding.evidence[name] {
+        Evidence::Count(value) => value,
+        ref other => panic!("{name} is {other:?}"),
+    }
+}
+
+#[test]
+fn healthy_server_passes_every_check() {
+    let report = replay("healthy");
+    assert_eq!(report.findings, []);
+    assert_eq!(report.skipped, []);
+    assert_eq!(report.passed.len(), list_checks().count());
+    let engine = report.engine.unwrap();
+    assert_eq!(engine.name, "llama-server");
+    assert!(engine.version.is_some_and(|version| version.contains("a7309679")));
+    assert_eq!(report.model.as_deref(), Some("tiny.gguf"));
+}
+
+#[test]
+fn templates_switched_off() {
+    let report = replay("templates-off");
+    assert_eq!(ids(&report), ["tools-disabled"]);
+    assert_eq!(report.findings[0].fix.command.as_deref(), Some("--jinja"));
+    for id in ["tools-rejected", "tools-not-rendered", "tool-history-rejected", "tool-results-not-rendered"] {
+        assert_eq!(skip_reason(&report, id), "tools disabled");
+    }
+}
+
+#[test]
+fn simple_tool_refused() {
+    let report = replay("refuses-tools");
+    assert_eq!(ids(&report), ["tools-rejected"]);
+    let Evidence::Text(message) = &report.findings[0].evidence["server_error"] else { panic!("no message") };
+    assert_eq!(message, "Jinja Exception: Tools are not supported.");
+    assert_eq!(skip_reason(&report, "tools-not-rendered"), "tools rejected");
+}
+
+#[test]
+fn app_tools_refused() {
+    let finding = only_finding("refuses-app-tools", "tools-rejected");
+    assert_eq!(finding.fix.kind, FixKind::Request);
+    let text = serde_json::to_string(&finding).unwrap();
+    assert!(!text.contains("no-such-type") && !text.contains("find_text"), "quotes the app's tools: {text}");
+}
+
+#[test]
+fn tools_and_results_left_out() {
+    let report = replay("ignores-tools");
+    assert_eq!(ids(&report), ["tools-not-rendered", "tool-results-not-rendered"]);
+    assert!(report.findings.iter().all(|finding| finding.level == Level::Proven));
+}
+
+#[test]
+fn some_app_tools_left_out() {
+    let finding = only_finding("first-tool-only", "tools-not-rendered");
+    assert_eq!((count(&finding, "tools_sent"), count(&finding, "tools_in_prompt")), (2, 1));
+}
+
+#[test]
+fn tool_history_refused() {
+    let report = replay("refuses-history");
+    assert_eq!(ids(&report), ["tools-not-rendered", "tool-history-rejected"]);
+    assert_eq!(skip_reason(&report, "tool-results-not-rendered"), "tool history rejected");
+}
+
+#[test]
+fn turn_marker_missing() {
+    assert_eq!(only_finding("no-turn", "no-generation-prompt").level, Level::Likely);
+}
+
+#[test]
+fn context_too_small() {
+    let finding = only_finding("context-too-small", "context-too-small");
+    assert_eq!((count(&finding, "context"), count(&finding, "context_needed")), (8192, 65536));
+    assert!(finding.fix.command.is_some_and(|command| command.starts_with("-c 65536")));
+}
+
+#[test]
+fn context_divided() {
+    let finding = only_finding("four-slots", "context-split");
+    assert_eq!(finding.level, Level::Likely, "four slots can also mean one shared context");
+    assert_eq!((count(&finding, "context_per_slot"), count(&finding, "slots")), (2048, 4));
+    let finding = only_finding("two-slots", "context-split");
+    assert_eq!(finding.level, Level::Proven);
+    assert_eq!(finding.fix.command.as_deref(), Some("-np 1 -c 8192"));
+}
+
+#[test]
+fn prompt_changes_with_the_clock() {
+    let finding = only_finding("clock", "prompt-unstable");
+    assert_eq!(finding.related, ["prompt-reread"]);
+}
+
+#[test]
+fn cache_switched_off() {
+    let finding = only_finding("no-cache", "prompt-reread");
+    assert_eq!(count(&finding, "reused_tokens"), 0);
+}

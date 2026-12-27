@@ -13,5 +13,13 @@ serde.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
 
+[[test]]
+name = "recorded"
+path = "../../tests/recorded.rs"
+
+[[example]]
+name = "record"
+path = "../../tests/recorded/record.rs"
+
 [lints]
 workspace = true

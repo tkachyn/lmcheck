@@ -11,9 +11,9 @@ use crate::options::Options;
 use crate::report::{EngineInfo, ErrorCode, Fix, FixKind};
 use crate::text::clean;
 
-/// How many models an error names, and how much of each name.
-const MAX_NAMES: usize = 5;
-const MAX_NAME: usize = 60;
+/// Characters for the names of models in an error, which leaves room for the rest of the message. A name that is cut
+/// off would be of no use.
+const MAX_NAMES: usize = 150;
 
 pub(super) struct Ollama<'a> {
     api: Api<'a>,
@@ -142,10 +142,14 @@ impl<'a> Ollama<'a> {
         })?;
         match answer {
             Ok(_) => Ok(()),
-            Err(refusal) => Err(Failure::new(
-                ErrorCode::ModelNotAvailable,
-                format!("the server could not load the model: {}", refusal.message),
-            )),
+            Err(refusal) => {
+                let reason = match refusal.message.as_str() {
+                    "" => format!("status {}", refusal.status),
+                    message => message.to_owned(),
+                };
+                let message = format!("the server could not load the model: {reason}");
+                Err(Failure::new(ErrorCode::ModelNotAvailable, message))
+            }
         }
     }
 
@@ -383,18 +387,30 @@ fn runs_elsewhere() -> Failure {
 
 /// Tells which models the server has, for an error about the choice of one.
 fn known_models(api: &Api) -> String {
-    let Ok(list) = api.get("/api/tags") else { return "`ollama list` shows the names".to_owned() };
-    let models = list.get("models").and_then(Value::as_array).into_iter().flatten();
+    let unknown = || "`ollama list` shows the names".to_owned();
+    let Ok(list) = api.get("/api/tags") else { return unknown() };
+    let Some(models) = list.get("models").and_then(Value::as_array) else { return unknown() };
+    if models.is_empty() {
+        return "it has none yet, and `ollama pull` downloads one".to_owned();
+    }
     let names: Vec<_> = models
+        .iter()
         .filter_map(|model| model.get("name")?.as_str())
         .filter(|name| !is_cloud_model(name))
-        .map(|name| clean(name, MAX_NAME))
         .collect();
-    let (shown, hidden) = names.split_at(names.len().min(MAX_NAMES));
-    match (shown, hidden) {
-        ([], _) => "it has none yet, and `ollama pull` downloads one".to_owned(),
-        (shown, []) => format!("it has {}", shown.join(", ")),
-        (shown, hidden) => format!("it has {} and {} more", shown.join(", "), hidden.len()),
+    let mut length = 0;
+    let shown: Vec<_> = names
+        .iter()
+        .map(|name| clean(name, usize::MAX))
+        .take_while(|name| {
+            length += name.chars().count() + 2;
+            length <= MAX_NAMES
+        })
+        .collect();
+    match (shown.len(), names.len() - shown.len()) {
+        (0, _) => unknown(),
+        (_, 0) => format!("it has {}", shown.join(", ")),
+        (_, hidden) => format!("it has {} and {hidden} more", shown.join(", ")),
     }
 }
 
@@ -404,10 +420,16 @@ fn show_request(model: &str) -> Request {
 
 fn show(api: &Api, model: &str) -> Result<Value, Failure> {
     let reply = api.send(&show_request(model))?;
+    if reply.status == 404 {
+        return Err(Failure::new(
+            ErrorCode::ModelNotAvailable,
+            format!("Ollama has no model named {}; {}", clean(model, 80), known_models(api)),
+        ));
+    }
     if !reply.is_success() {
         return Err(Failure::new(
             ErrorCode::ModelNotAvailable,
-            format!("Ollama has no model named {}; {}", clean(model, MAX_NAME), known_models(api)),
+            format!("Ollama could not describe the model (status {})", reply.status),
         ));
     }
     let details = parse(&reply)?;

@@ -115,11 +115,13 @@ fn missing_address_shows_what_to_type() {
     assert_snapshot!(outcome.stderr, @r"
     error: no address given
 
-      lmcheck 8080                       llama-server on this computer
-      lmcheck 11434 --model qwen3:4b     Ollama on this computer
+      lmcheck 9931                    llama-server
+      lmcheck 11434 --model qwen3:4b  Ollama
 
-    These are the usual ports. If yours differs, use the address that the server
-    prints when it starts. `ollama list` shows the names of the models.
+    These are the usual ports. Older versions of
+    llama-server use 8080. Each server prints its address
+    when it starts. `ollama list` shows the models.
+
     More: lmcheck --help
     ");
 }
@@ -137,6 +139,18 @@ fn mistakes_are_explained() {
     }
     let unknown = lmcheck(&["8080", "--ulr", "x"]).stderr;
     assert!(!unknown.contains("-- --ulr"), "{unknown}");
+}
+
+#[test]
+fn a_model_that_the_server_cannot_describe_is_not_called_missing() {
+    let url = serve(|asked, stream| match asked.path.as_str() {
+        "/" => reply(stream, 200, &[], "Ollama is running"),
+        "/api/version" => reply(stream, 200, &[], "{}"),
+        "/api/show" => reply(stream, 500, &[], r#"{"error": "broken"}"#),
+        _ => reply(stream, 404, &[], "{}"),
+    });
+    let outcome = lmcheck(&[&url, "--model", "test"]);
+    assert_eq!(outcome.report()["error"]["message"], "Ollama could not describe the model (status 500)");
 }
 
 /// Replies like an Ollama that has these models.
@@ -168,8 +182,10 @@ fn a_missing_or_unknown_model_gets_the_names_of_the_others() {
         message(&[&few, "--model", "nope"]),
         "Ollama has no model named nope; it has qwen3:4b, llama3.2:3b"
     );
-    let many = serve_ollama(&["a", "b", "c", "d", "e", "f", "g"]);
-    assert!(message(&[&many]).ends_with("it has a, b, c, d, e and 2 more"));
+    const LONG: &str = "hf.co/someone/a-model-with-a-rather-long-name-GGUF:Q4_K_M";
+    let many = serve_ollama(&[LONG, LONG, "a", "b", LONG, "c"]);
+    assert!(message(&[&many]).ends_with(&format!("it has {LONG}, {LONG}, a, b and 2 more")));
+    assert!(message(&[&serve_ollama(&["big:cloud"])]).ends_with("`ollama list` shows the names"));
     assert!(message(&[&serve_ollama(&[])]).ends_with("it has none yet, and `ollama pull` downloads one"));
 }
 
@@ -196,6 +212,24 @@ fn a_run_that_checked_nothing_says_so() {
     assert!(words.join(" ").contains("add --deep (loads and uses the model)"), "{}", outcome.stdout);
 }
 
+/// The text recognises the reasons of the checks by their words, so this uses real reports.
+#[test]
+fn checks_that_a_fault_blocked_are_for_the_next_run() {
+    let ollama = ["--engine", "ollama", "--model", "test", "--deep"];
+    for (recording, options, topics) in [
+        ("templates-off", &[][..], "tools, tool results"),
+        ("refuses-tools", &[], "tools, tool results"),
+        ("refuses-history", &[], "tool results"),
+        ("ollama-no-tools", &ollama[..4], "tools, tool results"),
+        ("ollama-unloads", &ollama, "tools, tool results, start of reply, reply speed"),
+    ] {
+        let outcome = lmcheck(&[&[&serve_recording(recording), "--format", "text"], options].concat());
+        let words = outcome.stdout.split_whitespace().collect::<Vec<_>>().join(" ");
+        let expected = format!("Skipped {topics}: run again after the fix");
+        assert!(words.contains(&expected), "{recording}: {}", outcome.stdout);
+    }
+}
+
 #[test]
 fn help_and_version_succeed() {
     let help = lmcheck(&["--help"]);
@@ -216,32 +250,32 @@ fn text_output_with_faults() {
     let outcome = lmcheck(&["--url", &url, "--format", "text"]);
     assert_eq!(outcome.code, 1);
     assert_snapshot!(with_usual_port(&outcome.stdout, &url), @r"
-    2 faults found in 5 checks.
+    2 faults found.
 
-    app -x- llama-server -x- tiny.gguf
+    your app -x- llama-server -x- tiny.gguf
     http://127.0.0.1:8080, version b13729-a7309679f
     Each conversation gets 8192 tokens; the model supports 131072.
 
-    Fault     The model never sees your tools
+    Fault     The model never sees your tools [tools-not-rendered]
               The server accepted the tools, but the prompt it builds does not
-              contain them. [tools-not-rendered]
+              contain them.
 
-    Fault     A finished tool call breaks the conversation
+    Fault     A finished tool call breaks the conversation [tool-history-rejected]
               The server returns an error as soon as the conversation contains a
-              tool call and its result. [tool-history-rejected]
+              tool call and its result.
               Server error: Jinja Exception: Only system, user and assistant
               messages are supported.
 
     Fix both  If the original model supports tools, use its own chat template:
-              start the server without --chat-template-file, or with the template
-              from the model's page. Otherwise choose a model built for tools.
+              start the server without --chat-template-file, or give it the
+              template from the model's page with these options. Otherwise choose a
+              model built for tools.
     Options   --jinja --chat-template-file <file>
 
     Passed    start of reply
     Skipped   tool results: run again after the fix
               reply speed: add --deep (uses the model)
-              context size: add --min-context N if the model forgets; N is the
-              number of tokens your app needs
+              context size: add --min-context N (tokens your app needs)
               graphics memory: llama-server does not report where the model is
     ");
 }
@@ -252,16 +286,15 @@ fn text_output_without_faults() {
     let outcome = lmcheck(&["--url", &url, "--format", "text"]);
     assert_eq!(outcome.code, 0);
     assert_snapshot!(with_usual_port(&outcome.stdout, &url), @r"
-    No fault found in 6 checks.
+    No fault found in what was checked.
 
-    app --- llama-server --- tiny.gguf
+    llama-server, model tiny.gguf
     http://127.0.0.1:8080, version b13729-a7309679f
     Each conversation gets 8192 tokens; the model supports 131072.
+    If the model forgets things, add --min-context 32768 (or what your app needs).
 
     Passed    tools, tool results, start of reply
     Skipped   reply speed: add --deep (uses the model)
-              context size: add --min-context N if the model forgets; N is the
-              number of tokens your app needs
               your app's own tools: add --tools FILE with their definitions
               graphics memory: llama-server does not report where the model is
     ");
@@ -273,7 +306,11 @@ fn a_note_is_not_a_fault() {
     let options = ["--engine", "ollama", "--model", "test", "--deep", "--format", "text"];
     let outcome = lmcheck(&[&["--url", &url][..], &options].concat());
     assert_eq!(outcome.code, 0, "{}", outcome.stdout);
-    assert!(outcome.stdout.starts_with("No fault found in 10 checks. 1 note.\n"), "{}", outcome.stdout);
+    assert!(
+        outcome.stdout.starts_with("No fault found in what was checked. 1 note.\n"),
+        "{}",
+        outcome.stdout
+    );
     assert!(outcome.stdout.contains("\nNote      "), "{}", outcome.stdout);
 }
 
@@ -303,7 +340,8 @@ fn text_output_without_a_server() {
 
     Reason    could not connect to http://127.0.0.1:9; check the address and that
               the server is running
-    Advice    llama-server usually listens on port 8080, Ollama on port 11434.
+    Advice    The usual ports are 9931 for llama-server, 8080 for older versions of
+              it, and 11434 for Ollama.
     ");
 }
 

@@ -19,8 +19,8 @@ You need [Rust](https://rustup.rs) 1.88 or later and a running llama-server or O
 ```sh
 cargo install --locked --git https://github.com/tkachyn/lmcheck lmcheck
 
-# llama-server on this computer: its port is enough
-lmcheck 8080
+# llama-server on this computer: its port is enough (9931, or 8080 for older versions)
+lmcheck 9931
 
 # Ollama: also name the model, as `ollama list` shows it
 lmcheck 11434 --model qwen3:4b --deep
@@ -29,22 +29,20 @@ lmcheck 11434 --model qwen3:4b --deep
 lmcheck http://192.168.1.20:8080
 ```
 
-The first line of the result is the verdict. Below it, a line shows the way from your app to the model, with a mark where
-something stops:
+The first line of the result is the verdict. If something stops on its way to the model, the next line shows where:
 
 ```text
-2 faults found in 5 checks.
+2 faults found.
 
-app ─×─ llama-server ─×─ model.gguf
+your app ─×─ llama-server ─×─ model.gguf
 ```
 
-The first mark means that the server refuses something, the second that the server accepts it and the model never gets
-it. `×` is a proven fault and `?` a likely one. A line without a mark does not mean that everything works: a context
-that is too small, for example, has no place on it. The end of the result lists what passed, what was skipped, and
-which option checks it.
+A mark before the server means that the server refuses something. A mark after it means that the server accepts it, but
+the model never gets it. `×` is a proven fault and `?` a likely one. The end of the result lists what passed, and which
+option checks the rest.
 
 There are no released packages yet, and building takes one to three minutes. If no server is running, start one with
-`llama-server -m model.gguf --port 8080`, `ollama serve` or the Ollama app.
+`llama-server -m model.gguf`, `ollama serve` or the Ollama app.
 
 If the model forgets what was said, add `--min-context` with the number of tokens your app needs. The program cannot
 know that number, and without it a context that is too small is not a fault. For a coding agent, 32768 is a reasonable start.
@@ -107,7 +105,7 @@ report on standard output. Pass the address with `--url`, which takes the same f
       "evidence": { "tools_in_prompt": 0, "tools_sent": 1 },
       "fix": {
         "kind": "template",
-        "summary": "If the original model supports tools, use its own chat template: start the server without --chat-template-file, or with the template from the model's page. Otherwise choose a model built for tools.",
+        "summary": "If the original model supports tools, use its own chat template: start the server without --chat-template-file, or give it the template from the model's page with these options. Otherwise choose a model built for tools.",
         "command": "--jinja --chat-template-file <file>",
         "needs_restart": true
       },

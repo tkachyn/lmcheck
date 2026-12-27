@@ -109,10 +109,11 @@ pub(crate) fn tool_name(tool: &Value) -> Option<&str> {
 fn normalise_url(url: &str) -> Result<String, InvalidOption> {
     let invalid = |reason: &str| InvalidOption(format!("the address {reason}"));
     let url = url.trim();
-    let port = url.strip_prefix(':').unwrap_or(url);
+    let without_host = url.strip_prefix(':').unwrap_or(url);
+    let port = without_host.split('/').next().unwrap_or_default();
     let url = if !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()) {
         // Not localhost, which can mean ::1 while the server listens on 127.0.0.1 only.
-        format!("http://127.0.0.1:{port}")
+        format!("http://127.0.0.1:{without_host}")
     } else if url.contains("://") {
         url.to_owned()
     } else {
@@ -163,6 +164,8 @@ mod tests {
             ("8080", "http://127.0.0.1:8080"),
             (":8080", "http://127.0.0.1:8080"),
             (" 11434 ", "http://127.0.0.1:11434"),
+            ("8080/v1", "http://127.0.0.1:8080"),
+            (":8080/", "http://127.0.0.1:8080"),
         ] {
             assert_eq!(normalise_url(given).as_deref(), Ok(expected), "{given}");
         }

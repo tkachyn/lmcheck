@@ -20,11 +20,19 @@ pub fn check_list_text(terminal: Terminal) -> String {
     let checks: Vec<_> = list_checks().collect();
     let width = checks.iter().map(|check| check.id.len()).max().unwrap_or(0);
     let mut page = Page::new(if terminal.is_terminal { terminal.width } else { usize::MAX });
+    // Next to the ids, only a few words would fit on a line.
+    let is_narrow = terminal.width < 65;
     for need in ["Every run", "With --min-context N", "With --deep"] {
         page.gap();
         page.line(&[(STRONG, need)]);
         for check in checks.iter().filter(|check| when(check) == need) {
-            page.labelled((PLAIN, &format!("  {}", check.id)), width + 4, &[(PLAIN, check.summary)]);
+            let id = format!("  {}", check.id);
+            if is_narrow {
+                page.line(&[(PLAIN, &id)]);
+                page.labelled((PLAIN, ""), 4, &[(PLAIN, check.summary)]);
+            } else {
+                page.labelled((PLAIN, &id), width + 4, &[(PLAIN, check.summary)]);
+            }
         }
     }
     page.finish()

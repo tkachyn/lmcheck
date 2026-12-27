@@ -14,8 +14,8 @@ const API_KEY_VARIABLE: &str = "LMCHECK_API_KEY";
 const MAX_TOOLS_FILE: u64 = 16 * 1024 * 1024;
 
 /// Shown by the help and by the error about a missing address.
-const EXAMPLES: &str = "  \u{1b}[1mlmcheck 8080\u{1b}[0m                       llama-server on this computer
-  \u{1b}[1mlmcheck 11434 --model qwen3:4b\u{1b}[0m     Ollama on this computer";
+const EXAMPLES: &str = "  \u{1b}[1mlmcheck 9931\u{1b}[0m                    llama-server
+  \u{1b}[1mlmcheck 11434 --model qwen3:4b\u{1b}[0m  Ollama";
 
 const HELP: &str = "{about}\n\n{usage-heading} {usage}\n\n{before-help}{all-args}{after-help}";
 
@@ -23,8 +23,10 @@ const AFTER_HELP: &str = "\u{1b}[1mEnvironment:\u{1b}[0m
   \u{1b}[1mLMCHECK_API_KEY\u{1b}[0m        Key for the server, sent as a bearer token
 
 \u{1b}[1mExit codes:\u{1b}[0m
-  0  no fault found      2  the server could not be checked
-  1  a fault was found   3  bad arguments";
+  0  no fault found
+  1  a fault was found
+  2  the server could not be checked
+  3  bad arguments";
 
 const STYLES: Styles =
     Styles::styled().header(STRONG).usage(STRONG).literal(STRONG).valid(STRONG).invalid(STRONG).error(FAULT);
@@ -60,7 +62,7 @@ pub struct Arguments {
 
     /// Limit for each request that does not use the model, in milliseconds
     #[arg(help_heading = "Server", long, value_name = "N", default_value_t = 5000)]
-    #[arg(value_parser = clap::value_parser!(u64).range(1..), display_order = 4)]
+    #[arg(value_parser = milliseconds, display_order = 4)]
     timeout_ms: u64,
 
     /// The address as an option, for scripts
@@ -124,14 +126,14 @@ impl Arguments {
     fn server(&self) -> Result<&str, InvalidOption> {
         match (&self.address, &self.url) {
             (Some(word), _) if !looks_like_address(word) => Err(InvalidOption::new(format!(
-                "'{}' is not an address; use for example 8080 or http://127.0.0.1:8080",
+                "'{}' is not an address; use a port, such as 11434 for Ollama, or an address like http://127.0.0.1:8080",
                 clean(word, 60)
             ))),
             (Some(address), _) | (None, Some(address)) => Ok(address),
             (None, None) => Err(InvalidOption::new(format!(
-                "no address given\n\n{EXAMPLES}\n\nThese are the usual ports. If yours differs, use the address that \
-                 the server\nprints when it starts. `ollama list` shows the names of the models.\n\
-                 More: lmcheck --help"
+                "no address given\n\n{EXAMPLES}\n\nThese are the usual ports. Older versions of\n\
+                 llama-server use 8080. Each server prints its address\n\
+                 when it starts. `ollama list` shows the models.\n\nMore: lmcheck --help"
             ))),
         }
     }
@@ -161,7 +163,11 @@ impl Arguments {
 /// Tells an address from a mistyped word, which must not be looked up as the name of a computer.
 fn looks_like_address(word: &str) -> bool {
     let is_port = word.bytes().all(|byte| byte.is_ascii_digit());
-    is_port || word.eq_ignore_ascii_case("localhost") || word.contains(['.', ':', '/'])
+    is_port || word.eq_ignore_ascii_case("localhost") || word.contains(['.', ':', '/', '@'])
+}
+
+fn milliseconds(text: &str) -> Result<u64, &'static str> {
+    text.parse().ok().filter(|time| *time > 0).ok_or("give a whole number of milliseconds, such as 5000")
 }
 
 fn token_count(text: &str) -> Result<u64, &'static str> {

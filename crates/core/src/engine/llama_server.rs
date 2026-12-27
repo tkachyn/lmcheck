@@ -223,8 +223,8 @@ impl Engine for LlamaServer<'_> {
             Remedy::UseToolTemplate => Fix {
                 kind: FixKind::Template,
                 summary: "If the original model supports tools, use its own chat template: start the server without \
-                          --chat-template-file, or with the template from the model's page. Otherwise choose a model \
-                          built for tools."
+                          --chat-template-file, or give it the template from the model's page with these options. \
+                          Otherwise choose a model built for tools."
                     .into(),
                 command: Some("--jinja --chat-template-file <file>".into()),
                 needs_restart: true,

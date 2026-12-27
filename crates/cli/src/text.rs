@@ -1,6 +1,5 @@
 //! The report as text for people: the verdict first, then what is wrong and how to fix it, then what was not checked.
 
-use anstyle::Style;
 use lmcheck_core::{ErrorCode, Evidence, Finding, Fix, FixKind, Level, Report, RunError, clean};
 
 use crate::page::{FAULT, GOOD, LIKELY, NOTE, PLAIN, Page, QUIET, STRONG, Span};
@@ -58,81 +57,113 @@ fn counted(count: usize, noun: &str) -> String {
 
 fn write_verdict(page: &mut Page, report: &Report, ran: usize) {
     if ran == 0 {
-        let is_not_loaded = report.skipped.iter().any(|skipped| skipped.reason == NOT_LOADED);
-        let reason = if is_not_loaded { ": the model is not loaded." } else { "." };
+        let reason = if model_is_not_loaded(report) { ": the model is not loaded." } else { "." };
         page.text(&[(STRONG, &format!("Nothing was checked{reason}"))]);
         return;
     }
-    let count = |level| report.findings.iter().filter(|finding| finding.level == level).count();
-    let faults = Some(count(Level::Proven)).filter(|count| *count > 0).map(|count| counted(count, "fault"));
-    let likely =
-        Some(count(Level::Likely)).filter(|count| *count > 0).map(|count| counted(count, "likely fault"));
-    let notes = Some(count(Level::Different)).filter(|count| *count > 0);
-    let notes = notes.map(|count| counted(count, "note") + ".");
-    let total = report.findings.len() + report.passed.len() + report.skipped.len();
-    let checks =
-        if report.error.is_some() { format!("{ran} of {total} checks") } else { counted(ran, "check") };
-    let checks = format!("found in {checks}.");
+    let count = |level, noun: &str| {
+        let count = report.findings.iter().filter(|finding| finding.level == level).count();
+        (count > 0).then(|| counted(count, noun))
+    };
+    let faults = count(Level::Proven, "fault");
+    let likely = count(Level::Likely, "likely fault");
+    let notes = count(Level::Different, "note").map(|notes| notes + ".");
+    let ended_early = report.error.is_some();
 
     let mut spans: Vec<Span> = Vec::new();
-    if report.error.is_some() {
+    if ended_early {
         spans.push((STRONG, "The run ended early."));
     }
     match (&faults, &likely) {
-        (None, None) => spans.push((if report.error.is_some() { STRONG } else { GOOD }, "No fault")),
+        (None, None) => spans.push((if ended_early { STRONG } else { GOOD }, "No fault")),
         (Some(faults), None) => spans.push((FAULT, faults)),
         (None, Some(likely)) => spans.push((LIKELY, likely)),
         (Some(faults), Some(likely)) => spans.extend([(FAULT, &**faults), (STRONG, "and"), (LIKELY, likely)]),
     }
-    spans.push((STRONG, &checks));
+    // Something that could have been checked was not, so this must not sound like a clean bill of health.
+    let is_partial = faults.is_none()
+        && likely.is_none()
+        && report.skipped.iter().any(|skipped| {
+            let remedy = remedy(&skipped.reason, report);
+            skipped.reason == NEEDS_MIN_CONTEXT
+                || remedy.is_some_and(|remedy| remedy != Remedy::None(NOT_REPORTED))
+        });
+    spans.push(match (ended_early, is_partial) {
+        (true, _) => (STRONG, "found before that."),
+        (false, true) => (STRONG, "found in what was checked."),
+        (false, false) => (STRONG, "found."),
+    });
     if let Some(notes) = &notes {
         spans.push((NOTE, notes));
     }
     page.text(&spans);
 }
 
-/// Shows the way from the app to the model, where it is interrupted, and what is known about the server.
+/// Shows where something stops on its way from the app to the model, and what is known about the server.
 fn write_setup(page: &mut Page, report: &Report, url: &str, terminal: Terminal) {
     let Some(engine) = &report.engine else { return };
     let name = visible(&engine.name);
     let model = report.model.as_deref().map(visible);
-    let line = if terminal.unicode { "─" } else { "-" };
-    let (first, second) =
-        (mark(report, Place::BeforeServer, terminal), mark(report, Place::BeforeModel, terminal));
-    let model_name = model.as_deref().unwrap_or("model");
-    // Two links of three characters, each with a space on both sides.
-    let length = ["app", &name, model_name].iter().map(|part| part.chars().count()).sum::<usize>() + 10;
-    if length <= terminal.width {
-        let mut spans: Vec<Span> = vec![(PLAIN, "app")];
-        for ((style, mark), next) in [(first, name.as_str()), (second, model_name)] {
-            spans.push((PLAIN, " "));
-            spans.extend([(QUIET, line), (style, mark), (QUIET, line)]);
-            spans.extend([(PLAIN, " "), (PLAIN, next)]);
-        }
-        page.line(&spans);
-    } else {
-        page.text(&[(PLAIN, &format!("{name}, model {model_name}"))]);
+    if !write_route(page, report, &name, model.as_deref().unwrap_or("model"), terminal) {
+        let model = model.map(|model| format!(", model {model}")).unwrap_or_default();
+        page.text(&[(PLAIN, &(name + &model))]);
     }
     let version = engine.version.as_deref().map(|version| format!(", version {}", visible(version)));
     page.text(&[(PLAIN, &(visible(url) + &version.unwrap_or_default()))]);
     if let Some(context) = &report.context {
         let supported = context.supported_by_model.map(|tokens| format!("; the model supports {tokens}"));
         let each = format!("Each conversation gets {} tokens", context.per_conversation);
-        page.text(&[(PLAIN, &(each + &supported.unwrap_or_default() + "."))]);
+        let context = each + &supported.unwrap_or_default() + ".";
+        page.text(&[(PLAIN, &context)]);
+        if has_context_hint(report) {
+            page.text(&[
+                (PLAIN, "If the model forgets things, add"),
+                (STRONG, "--min-context 32768"),
+                (PLAIN, "(or what your app needs)."),
+            ]);
+        }
     }
 }
 
-/// The middle of a link: a mark if a fault stops something there.
-fn mark(report: &Report, at: Place, terminal: Terminal) -> (Style, &'static str) {
+/// Forgetting is the most common complaint, and "no fault" next to a small context would send people away with it.
+fn has_context_hint(report: &Report) -> bool {
+    report.context.is_some()
+        && report.findings.iter().all(|finding| finding.level == Level::Different)
+        && report.skipped.iter().any(|skipped| skipped.reason == NEEDS_MIN_CONTEXT)
+}
+
+/// Draws the way from the app to the model, if a fault has a place on it and there is room. A way without a mark
+/// would look as if everything worked.
+fn write_route(page: &mut Page, report: &Report, engine: &str, model: &str, terminal: Terminal) -> bool {
+    const APP: &str = "your app";
+    let marks = [mark(report, Place::BeforeServer, terminal), mark(report, Place::BeforeModel, terminal)];
+    // Two links of three characters, each with a space on both sides.
+    let length = [APP, engine, model].iter().map(|part| part.chars().count()).sum::<usize>() + 10;
+    if length > terminal.width || marks.iter().all(Option::is_none) {
+        return false;
+    }
+    let line = if terminal.unicode { "─" } else { "-" };
+    let mut spans: Vec<Span> = vec![(PLAIN, APP)];
+    for (mark, next) in marks.into_iter().zip([engine, model]) {
+        spans.push((PLAIN, " "));
+        spans.extend([(QUIET, line), mark.unwrap_or((QUIET, line)), (QUIET, line)]);
+        spans.extend([(PLAIN, " "), (PLAIN, next)]);
+    }
+    page.line(&spans);
+    true
+}
+
+/// How a link is marked if a fault stops something there.
+fn mark(report: &Report, at: Place, terminal: Terminal) -> Option<Span<'static>> {
     let stops = |level| {
         report.findings.iter().any(|finding| finding.level == level && place(&finding.id) == Some(at))
     };
-    match (stops(Level::Proven), stops(Level::Likely), terminal.unicode) {
-        (true, _, true) => (FAULT, "×"),
-        (true, _, false) => (FAULT, "x"),
-        (false, true, _) => (LIKELY, "?"),
-        (false, false, true) => (QUIET, "─"),
-        (false, false, false) => (QUIET, "-"),
+    if stops(Level::Proven) {
+        Some((FAULT, if terminal.unicode { "×" } else { "x" }))
+    } else if stops(Level::Likely) {
+        Some((LIKELY, "?"))
+    } else {
+        None
     }
 }
 
@@ -169,9 +200,9 @@ fn write_finding(page: &mut Page, finding: &Finding) {
         Level::Likely => (LIKELY, "Likely"),
         Level::Different => (NOTE, "Note"),
     };
-    page.labelled(label, INDENT, &[(STRONG, &visible(&finding.title))]);
     let id = format!("[{}]", visible(&finding.id));
-    page.labelled((PLAIN, ""), INDENT, &[(PLAIN, &visible(&finding.detail)), (QUIET, &id)]);
+    page.labelled(label, INDENT, &[(STRONG, &visible(&finding.title)), (QUIET, &id)]);
+    page.labelled((PLAIN, ""), INDENT, &[(PLAIN, &visible(&finding.detail))]);
     if let Some(Evidence::Text(message)) = finding.evidence.get("server_error") {
         page.labelled((PLAIN, ""), INDENT, &[(PLAIN, "Server error:"), (PLAIN, &visible(message))]);
     }
@@ -210,12 +241,31 @@ fn write_error(page: &mut Page, error: &RunError, url: &str) {
     page.labelled((PLAIN, "Reason"), INDENT, &[(PLAIN, &visible(&error.message))]);
     let advice = match error.code {
         ErrorCode::Unauthorized => "Set the environment variable LMCHECK_API_KEY to the key of the server.",
-        ErrorCode::Unreachable if is_this_computer(url) || !has_port(url) => {
-            "llama-server usually listens on port 8080, Ollama on port 11434."
-        }
+        ErrorCode::Unreachable => match unreachable_advice(url) {
+            Some(advice) => advice,
+            None => return,
+        },
         _ => return,
     };
     page.labelled((PLAIN, "Advice"), INDENT, &[(PLAIN, advice)]);
+}
+
+fn unreachable_advice(url: &str) -> Option<&'static str> {
+    let is_encrypted = url.starts_with("https:");
+    match port(url) {
+        None => Some(
+            "The address has no port. The usual ones are 9931 for llama-server, 8080 for older versions of it, and 11434 \
+             for Ollama. A model is named with --model.",
+        ),
+        // The reason says what went wrong. The usual ports have no encryption, and on another computer they are a guess.
+        Some(_) if is_encrypted || !is_this_computer(url) => None,
+        Some("11434") => Some(
+            "This is the usual port of Ollama. Start the Ollama app or `ollama serve`, then run this again.",
+        ),
+        Some(_) => Some(
+            "The usual ports are 9931 for llama-server, 8080 for older versions of it, and 11434 for Ollama.",
+        ),
+    }
 }
 
 fn authority(url: &str) -> &str {
@@ -228,12 +278,16 @@ fn is_this_computer(url: &str) -> bool {
     ["localhost", "127.", "[::1]"].iter().any(|start| host.starts_with(start))
 }
 
-fn has_port(url: &str) -> bool {
+fn port(url: &str) -> Option<&str> {
     // An IPv6 address has colons too, but ends with a bracket.
-    authority(url).rsplit_once(':').is_some_and(|(_, port)| !port.ends_with(']'))
+    authority(url).rsplit_once(':').map(|(_, port)| port).filter(|port| !port.ends_with(']'))
 }
 
+const NEEDS_DEEP: &str = "needs --deep";
+const NEEDS_MIN_CONTEXT: &str = "needs --min-context";
 const NOT_LOADED: &str = "the model is not loaded; needs --deep to load it";
+const NOT_REPORTED: &str = "llama-server does not report where the model is";
+const ASLEEP: &str = "the server is asleep and checking would load the model";
 const ALWAYS_LOADED: &str = "this engine keeps the model loaded";
 
 /// Reasons to skip a check because of the fault that another check found.
@@ -244,6 +298,11 @@ const BLOCKED: [(&str, &str); 5] = [
     ("tool history rejected", "tool-history-rejected"),
     ("the server unloads the model after every request", "model-reload"),
 ];
+
+/// Whether the model is not in memory, and --deep would load it.
+fn model_is_not_loaded(report: &Report) -> bool {
+    report.skipped.iter().any(|skipped| skipped.reason == NOT_LOADED)
+}
 
 /// What to do about a skipped check, in the order it is shown.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -260,8 +319,13 @@ fn remedy<'a>(reason: &'a str, report: &Report) -> Option<Remedy<'a>> {
     let blocking = BLOCKED.iter().find(|(known, _)| *known == reason);
     Some(match reason {
         _ if blocking.is_some_and(|(_, id)| found_ids(report).any(|found| found == *id)) => Remedy::FixFirst,
-        "needs --deep" | NOT_LOADED => Remedy::Deep,
-        "needs --min-context" => Remedy::MinContext,
+        // It does not wake the server.
+        NEEDS_DEEP if report.skipped.iter().any(|skipped| skipped.reason == ASLEEP) => Remedy::None(ASLEEP),
+        NEEDS_DEEP | NOT_LOADED => Remedy::Deep,
+        "the model is not loaded" if model_is_not_loaded(report) => Remedy::Deep,
+        // The hint next to the context says it.
+        NEEDS_MIN_CONTEXT if has_context_hint(report) => return None,
+        NEEDS_MIN_CONTEXT => Remedy::MinContext,
         // There is nothing to check, or the report says it in another place.
         ALWAYS_LOADED | "the run ended early" => return None,
         _ if reason.starts_with("reported as ") || reason.starts_with("a consequence of ") => return None,
@@ -290,7 +354,7 @@ fn write_coverage(page: &mut Page, report: &Report, asked: Asked) {
         page.labelled((PLAIN, "Passed"), INDENT, &[(PLAIN, &visible(&passed.join(", ")))]);
     }
 
-    let loads = report.skipped.iter().any(|skipped| skipped.reason == NOT_LOADED);
+    let loads = model_is_not_loaded(report);
     let mut lines: Vec<(String, Vec<Span>)> = Vec::new();
     for (remedy, ids) in &rows {
         let advice = match remedy {
@@ -300,9 +364,9 @@ fn write_coverage(page: &mut Page, report: &Report, asked: Asked) {
             }
             Remedy::Deep => vec![(PLAIN, "add"), (STRONG, "--deep"), (PLAIN, "(uses the model)")],
             Remedy::MinContext => vec![
-                (PLAIN, "add"),
+                (PLAIN, if loads { "also add" } else { "add" }),
                 (STRONG, "--min-context N"),
-                (PLAIN, "if the model forgets; N is the number of tokens your app needs"),
+                (PLAIN, "(tokens your app needs)"),
             ],
             Remedy::None(reason) => vec![(PLAIN, *reason)],
         };
@@ -335,7 +399,7 @@ mod tests {
     use lmcheck_core::{Report, list_checks};
     use serde_json::{Value, json};
 
-    use super::{Asked, command_label, has_port, is_this_computer, report};
+    use super::{Asked, command_label, is_this_computer, port, report, unreachable_advice};
     use crate::terminal::Terminal;
 
     const WINDOW: Terminal = Terminal { width: 79, unicode: true, is_terminal: true };
@@ -385,17 +449,18 @@ mod tests {
         let hidden = finding("tools-not-rendered", "proven", &unknown);
         let likely = finding("no-generation-prompt", "likely", &unknown);
         let elsewhere = finding("context-too-small", "proven", &unknown);
-        assert_eq!(route(&[], WINDOW), "app ─── ollama ─── qwen3:4b");
-        assert_eq!(route(std::slice::from_ref(&refused), WINDOW), "app ─×─ ollama ─── qwen3:4b");
-        assert_eq!(route(&[hidden, likely.clone()], WINDOW), "app ─── ollama ─×─ qwen3:4b");
-        assert_eq!(route(std::slice::from_ref(&likely), WINDOW), "app ─── ollama ─?─ qwen3:4b");
-        assert_eq!(route(&[elsewhere], WINDOW), "app ─── ollama ─── qwen3:4b");
-        assert_eq!(route(&[refused, likely], Terminal::NONE), "app -x- ollama -?- qwen3:4b");
+        assert_eq!(route(&[], WINDOW), "ollama, model qwen3:4b");
+        assert_eq!(route(std::slice::from_ref(&refused), WINDOW), "your app ─×─ ollama ─── qwen3:4b");
+        assert_eq!(route(&[hidden, likely.clone()], WINDOW), "your app ─── ollama ─×─ qwen3:4b");
+        assert_eq!(route(std::slice::from_ref(&likely), WINDOW), "your app ─── ollama ─?─ qwen3:4b");
+        assert_eq!(route(&[elsewhere], WINDOW), "ollama, model qwen3:4b");
+        assert_eq!(route(&[refused, likely], Terminal::NONE), "your app -x- ollama -?- qwen3:4b");
     }
 
     #[test]
     fn a_model_name_that_does_not_fit_is_written_out() {
-        let mut long = build(&[], &[], &Value::Null);
+        let fault = finding("tools-not-rendered", "proven", &fix("template", "--jinja"));
+        let mut long = build(&[fault], &[], &Value::Null);
         long.model = Some("hf.co/someone/a-model-with-a-very-long-name-GGUF:Q4_K_M".to_owned());
         let text = show(&long, Terminal { width: 50, ..WINDOW });
         assert!(text.contains("\nollama, model\nhf.co/someone/"), "{text}");
@@ -449,12 +514,8 @@ mod tests {
         let skipped: Vec<(&str, &str)> = list_checks().skip(3).map(|check| (check.id, ended)).collect();
         let error = json!({"code": "timeout", "message": "no complete reply within 5000 ms"});
         let fault = finding("tools-not-rendered", "proven", &fix("template", "--jinja"));
-        let total = list_checks().count();
         let text = show(&build(&[fault], &skipped, &error), WINDOW);
-        assert!(
-            text.starts_with(&format!("The run ended early. 1 fault found in 3 of {total} checks.\n")),
-            "{text}"
-        );
+        assert!(text.starts_with("The run ended early. 1 fault found before that.\n"), "{text}");
         assert!(text.ends_with("\nReason    no complete reply within 5000 ms\n"), "{text}");
         let asked = Asked { url: "http://127.0.0.1:11434", with_own_tools: true };
         let healthy = report(&build(&[], &skipped, &error), asked, WINDOW);
@@ -480,24 +541,23 @@ mod tests {
         ];
         let text = show(&build(&[fault], &skipped, &Value::Null), Terminal { width: 40, ..WINDOW });
         assert_snapshot!(text, @r"
-        1 fault found in 9 checks.
+        1 fault found.
 
-        app ─── ollama ─×─ qwen3:4b
+        your app ─── ollama ─×─ qwen3:4b
         http://127.0.0.1:11434, version 0.40.26
         Each conversation gets 4096 tokens.
 
         Fault     Title of tools-not-rendered
-                  What was observed.
                   [tools-not-rendered]
+                  What was observed.
         Fix       What to do.
         Options   --jinja --chat-template-file <file>
 
         Passed    start of reply, graphics
                   memory, reply speed
         Skipped   context size: add
-                  --min-context N if the model
-                  forgets; N is the number of
-                  tokens your app needs
+                  --min-context N (tokens your
+                  app needs)
         ");
     }
 
@@ -516,15 +576,73 @@ mod tests {
 
     #[test]
     fn recognises_addresses_of_this_computer_and_ports() {
-        for (url, is_local, with_port) in [
-            ("http://127.0.0.1:8080", true, true),
-            ("http://localhost", true, false),
-            ("http://[::1]", true, false),
-            ("http://[::1]:8080/llm", true, true),
-            ("https://example.com/a:1", false, false),
-            ("http://192.168.1.2:80", false, true),
+        for (url, is_local, expected) in [
+            ("http://127.0.0.1:8080", true, Some("8080")),
+            ("http://localhost", true, None),
+            ("http://[::1]", true, None),
+            ("http://[::1]:8080/llm", true, Some("8080")),
+            ("https://example.com/a:1", false, None),
+            ("http://192.168.1.2:80", false, Some("80")),
         ] {
-            assert_eq!((is_this_computer(url), has_port(url)), (is_local, with_port), "{url}");
+            assert_eq!((is_this_computer(url), port(url)), (is_local, expected), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_partial_run_does_not_sound_like_a_clean_one() {
+        let first = |skipped: &[(&str, &str)]| {
+            show(&build(&[], skipped, &Value::Null), WINDOW).lines().next().unwrap().to_owned()
+        };
+        assert_eq!(first(&[]), "No fault found.");
+        assert_eq!(
+            first(&[("cpu-offload", "llama-server does not report where the model is")]),
+            "No fault found."
+        );
+        assert_eq!(first(&[("prompt-reread", "needs --deep")]), "No fault found in what was checked.");
+        assert_eq!(first(&[("context-split", "needs --min-context")]), "No fault found in what was checked.");
+    }
+
+    #[test]
+    fn a_model_that_forgets_gets_a_hint_unless_there_is_a_fault() {
+        let skipped =
+            [("context-split", "needs --min-context"), ("context-too-small", "needs --min-context")];
+        let text = show(&build(&[], &skipped, &Value::Null), WINDOW);
+        assert!(
+            text.contains(
+                "\nIf the model forgets things, add --min-context 32768 (or what your app needs).\n"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("Skipped") && !text.contains("context size"), "{text}");
+        let fault = finding("tools-not-rendered", "proven", &fix("template", "--jinja"));
+        let text = show(&build(&[fault], &skipped, &Value::Null), WINDOW);
+        assert!(text.contains("context size: add --min-context N") && !text.contains("forgets"), "{text}");
+    }
+
+    #[test]
+    fn does_not_suggest_an_option_that_would_not_help() {
+        let asleep = "the server is asleep and checking would load the model";
+        let skipped = [("tools-rejected", asleep), ("prompt-reread", "needs --deep")];
+        let text = show(&build(&[], &skipped, &Value::Null), WINDOW);
+        assert!(text.starts_with("No fault found in what was checked.\n"), "{text}");
+        assert!(
+            text.contains("tools, reply speed: the server is asleep") && !text.contains("--deep"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn advice_for_a_server_that_does_not_answer() {
+        for (url, expected) in [
+            ("http://127.0.0.1:11434", Some("ollama serve")),
+            ("http://localhost:1234", Some("9931 for llama-server")),
+            ("http://llama3.2", Some("--model")),
+            ("http://192.168.1.2:8080", None),
+            ("https://127.0.0.1:8080", None),
+        ] {
+            let advice = unreachable_advice(url);
+            assert_eq!(advice.is_some(), expected.is_some(), "{url}: {advice:?}");
+            assert!(advice.unwrap_or_default().contains(expected.unwrap_or_default()), "{url}: {advice:?}");
         }
     }
 }

@@ -110,13 +110,15 @@ fn text_output_with_faults() {
 
     Fault: The model never sees your tools [tools-not-rendered]
       The server accepted the tools, but the prompt it builds does not contain them.
-      Fix: If the original model supports tools, start the server with its own chat template. Otherwise choose a model built for tools.
+      Fix: If the original model supports tools, start the server with its own chat template. Otherwise
+           choose a model built for tools.
            --jinja --chat-template-file <file>
 
     Fault: A finished tool call breaks the conversation [tool-history-rejected]
       The server returns an error as soon as the conversation contains a tool call and its result.
       Server error: Jinja Exception: Only system, user and assistant messages are supported.
-      Fix: If the original model supports tools, start the server with its own chat template. Otherwise choose a model built for tools.
+      Fix: If the original model supports tools, start the server with its own chat template. Otherwise
+           choose a model built for tools.
            --jinja --chat-template-file <file>
 
     3 checks passed.

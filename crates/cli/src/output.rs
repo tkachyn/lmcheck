@@ -5,6 +5,8 @@ use serde::Serialize;
 
 use crate::arguments::Format;
 
+const LINE_WIDTH: usize = 100;
+
 pub fn report(report: &Report, format: Format) -> String {
     match format {
         Format::Json => json(report),
@@ -78,13 +80,33 @@ fn write_finding(out: &mut String, finding: &Finding) {
         Level::Different => "Difference",
     };
     let _ = writeln!(out, "{level}: {} [{}]", visible(&finding.title), finding.id);
-    let _ = writeln!(out, "  {}", visible(&finding.detail));
+    write_paragraph(out, "", &finding.detail);
     if let Some(lmcheck_core::Evidence::Text(message)) = finding.evidence.get("server_error") {
-        let _ = writeln!(out, "  Server error: {}", visible(message));
+        write_paragraph(out, "Server error: ", message);
     }
-    let _ = writeln!(out, "  Fix: {}", visible(&finding.fix.summary));
+    write_paragraph(out, "Fix: ", &finding.fix.summary);
     if let Some(command) = &finding.fix.command {
         let _ = writeln!(out, "       {}", visible(command));
+    }
+    out.push('\n');
+}
+
+/// Writes a text below its finding. Lines break between words, and continue below the start of the text.
+fn write_paragraph(out: &mut String, label: &str, text: &str) {
+    let indent = 2 + label.len();
+    let mut column = indent;
+    let _ = write!(out, "  {label}");
+    for (index, word) in visible(text).split_whitespace().enumerate() {
+        let length = word.chars().count();
+        if index > 0 && column + 1 + length > LINE_WIDTH {
+            let _ = write!(out, "\n{:indent$}", "");
+            column = indent;
+        } else if index > 0 {
+            out.push(' ');
+            column += 1;
+        }
+        out.push_str(word);
+        column += length;
     }
     out.push('\n');
 }

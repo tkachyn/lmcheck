@@ -1,0 +1,31 @@
+{
+  "name": "@lmcheck/opencode",
+  "version": "0.1.0",
+  "description": "Warns in OpenCode when the local model server you use is set up wrong",
+  "keywords": ["opencode-plugin", "opencode", "llama.cpp", "llama-server", "ollama", "local-llm"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/tkachyn/lmcheck.git", "directory": "packages/opencode" },
+  "type": "module",
+  "exports": { "./tui": { "types": "./dist/tui.d.ts", "default": "./dist/tui.js" } },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --conditions=browser --test test/plugin.test.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "lmcheck": "0.1.0"
+  },
+  "peerDependencies": {
+    "solid-js": "^1.9.0"
+  },
+  "peerDependenciesMeta": {
+    "solid-js": { "optional": true }
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.6.7",
+    "@types/node": "^20.0.0",
+    "solid-js": "^1.9.12",
+    "typescript": "^7.1.2"
+  }
+}

@@ -72,8 +72,11 @@ jobs:
       - if: steps.kit.outputs.cache-hit != 'true'
         run: PYTHON=python tests/kit/setup.sh
       - run: cargo build --locked && cargo build --release --locked
-      - run: npm ci && npm run types -- --check && npm run build && npm test && npm run test:installed
+      - run: npm ci --ignore-scripts
+      - run: npm run types -- --check && npm run build && npm test && npm run test:installed
         working-directory: packages/npm
+      - run: npm run build && npm test
+        working-directory: packages/opencode
 
   program:
     strategy:

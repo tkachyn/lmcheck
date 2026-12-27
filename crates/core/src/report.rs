@@ -27,6 +27,9 @@ pub struct Report {
     pub engine: Option<EngineInfo>,
     /// The model that was checked, if known.
     pub model: Option<String>,
+    /// The context of the model, or null if the server does not report it, for example because the model is not
+    /// loaded.
+    pub context: Option<ContextInfo>,
     /// How long the run took.
     pub duration_ms: u64,
     /// Faults, most important first.
@@ -44,6 +47,15 @@ pub struct Report {
 pub struct EngineInfo {
     pub name: String,
     pub version: Option<String>,
+}
+
+/// How long conversations can be, in tokens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ContextInfo {
+    /// What one conversation gets.
+    pub per_conversation: u64,
+    /// What the model supports, if known.
+    pub supported_by_model: Option<u64>,
 }
 
 /// One fault.
@@ -202,6 +214,7 @@ impl Report {
             tool_version: VERSION.to_owned(),
             engine,
             model,
+            context: None,
             duration_ms: 0,
             findings: Vec::new(),
             passed: Vec::new(),

@@ -91,6 +91,11 @@ export type Level =
  */
 export interface Report {
   /**
+   * The context of the model, or null if the server does not report it, for example because the model is not
+   * loaded.
+   */
+  context: ContextInfo | null;
+  /**
    * How long the run took.
    */
   duration_ms: number;
@@ -126,6 +131,19 @@ export interface Report {
    * Version of the tool that wrote the report.
    */
   tool_version: string;
+}
+/**
+ * How long conversations can be, in tokens.
+ */
+export interface ContextInfo {
+  /**
+   * What one conversation gets.
+   */
+  per_conversation: number;
+  /**
+   * What the model supports, if known.
+   */
+  supported_by_model: number | null;
 }
 /**
  * The program that serves the model.

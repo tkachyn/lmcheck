@@ -19,7 +19,7 @@ fn committed_schema_matches_the_types() {
 fn validator_finds_violations() {
     let good = json!({
         "schema": 1, "tool_version": "0.1.0", "engine": {"name": "x", "version": null}, "model": null,
-        "duration_ms": 1, "findings": [{
+        "context": {"per_conversation": 1, "supported_by_model": null}, "duration_ms": 1, "findings": [{
             "id": "a", "level": "proven", "title": "", "detail": "", "evidence": {"n": 1, "text": "x", "r": 0.5},
             "fix": {"kind": "option", "summary": "", "command": null, "needs_restart": true}, "related": []
         }], "passed": ["b"], "skipped": [{"id": "c", "reason": ""}],
@@ -29,6 +29,7 @@ fn validator_finds_violations() {
     for (path, bad) in [
         ("/schema", json!(2)),
         ("/duration_ms", json!(-1)),
+        ("/context", json!({"per_conversation": "1"})),
         ("/engine", json!({"version": null})),
         ("/findings/0/level", json!("certain")),
         ("/findings/0/evidence/n", json!([])),

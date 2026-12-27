@@ -105,6 +105,8 @@ fn healthy_server_passes_every_check() {
     assert_eq!(engine.name, "llama-server");
     assert!(engine.version.is_some_and(|version| version.contains("a7309679")));
     assert_eq!(report.model.as_deref(), Some("tiny.gguf"));
+    let context = report.context.unwrap();
+    assert_eq!((context.per_conversation, context.supported_by_model), (8192, Some(131_072)));
 }
 
 #[test]
@@ -238,6 +240,7 @@ fn ollama_model_without_tools() {
 fn quick_run_does_not_load_a_model() {
     let report = replay("ollama-not-loaded");
     assert_eq!(report.findings, []);
+    assert_eq!(report.context, None);
     assert_eq!(report.passed, Vec::<String>::new());
     assert!(skip_reason(&report, "tools-not-rendered").contains("--deep"));
 }

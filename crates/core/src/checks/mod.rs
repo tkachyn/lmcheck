@@ -21,7 +21,7 @@ use probes::Probes;
 use crate::engine::Engine;
 use crate::http::{Failure, Transport};
 use crate::options::Options;
-use crate::report::{Evidence, Finding, Fix, Level, Report, Skipped};
+use crate::report::{ContextInfo, Evidence, Finding, Fix, Level, Report, Skipped};
 
 /// What a check looks for. The id is permanent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -88,6 +88,10 @@ pub fn list_checks() -> impl Iterator<Item = CheckInfo> {
 /// Runs the checks one after the other. A failure ends the run, and what was found until then is kept.
 pub(crate) fn run_all(engine: &dyn Engine, transport: &dyn Transport, options: &Options) -> Report {
     let mut report = Report::new(Some(engine.info()), engine.model());
+    report.context = engine.context().ok().map(|context| ContextInfo {
+        per_conversation: context.per_slot,
+        supported_by_model: context.trained,
+    });
     let probes = Probes::new(engine, transport, options);
     for check in CHECKS {
         let outcome = if report.error.is_some() {

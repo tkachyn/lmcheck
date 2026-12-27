@@ -26,7 +26,9 @@ pub(crate) fn detect<'a>(
         EngineChoice::Auto if is_ollama(&transport.send(&Request::get("/"))?) => {
             Ok(Box::new(Ollama::connect(transport, options)?))
         }
-        EngineChoice::Auto => Err(Failure::new(ErrorCode::UnknownEngine, "unknown engine")),
+        EngineChoice::Auto => {
+            Err(Failure::new(ErrorCode::UnknownEngine, "the server is neither llama-server nor Ollama"))
+        }
     }
 }
 

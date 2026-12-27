@@ -1,5 +1,30 @@
 {
   "$defs": {
+    "ContextInfo": {
+      "description": "How long conversations can be, in tokens.",
+      "properties": {
+        "per_conversation": {
+          "description": "What one conversation gets.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "supported_by_model": {
+          "description": "What the model supports, if known.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "per_conversation",
+        "supported_by_model"
+      ],
+      "type": "object"
+    },
     "EngineInfo": {
       "description": "The program that serves the model.",
       "properties": {
@@ -252,6 +277,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The result of one run.",
   "properties": {
+    "context": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ContextInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The context of the model, or null if the server does not report it, for example because the model is not\nloaded."
+    },
     "duration_ms": {
       "description": "How long the run took.",
       "format": "uint64",
@@ -325,6 +361,7 @@
     "tool_version",
     "engine",
     "model",
+    "context",
     "duration_ms",
     "findings",
     "passed",

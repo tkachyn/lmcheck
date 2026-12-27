@@ -225,3 +225,22 @@ fn describe(error: &ureq::Error, timeout: Duration) -> Failure {
         _ => Failure::bad_reply("the server did not send a valid HTTP reply"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::{HttpTransport, Request, Transport};
+    use crate::options::Options;
+    use crate::report::ErrorCode;
+
+    #[test]
+    fn nothing_happens_after_the_time_for_the_run_is_over() {
+        let options = Options::new("http://127.0.0.1:9").unwrap();
+        let mut transport = HttpTransport::new(&options);
+        transport.deadline = Instant::now() + Duration::from_millis(100);
+        assert_eq!(transport.pause(Duration::from_secs(1)).unwrap_err().code, ErrorCode::Timeout);
+        transport.deadline = Instant::now();
+        assert_eq!(transport.send(&Request::get("/")).unwrap_err().code, ErrorCode::Timeout);
+    }
+}

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
+use schemars::generate::SchemaSettings;
 use serde::{Deserialize, Serialize};
 
 use crate::VERSION;
@@ -18,6 +19,7 @@ const MAX_TEXT: usize = 300;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Report {
     /// Version of this format. Fields can be added within a version, but never removed or changed.
+    #[schemars(extend("const" = SCHEMA_VERSION))]
     pub schema: u32,
     /// Version of the tool that wrote the report.
     pub tool_version: String,
@@ -170,6 +172,13 @@ pub enum ErrorCode {
     ModelRequired,
     /// The chosen model does not exist or is not loaded.
     ModelNotAvailable,
+}
+
+/// The JSON schema of [`Report`].
+#[must_use]
+pub fn report_schema() -> serde_json::Value {
+    let settings = SchemaSettings::draft2020_12().for_serialize();
+    settings.into_generator().into_root_schema_for::<Report>().to_value()
 }
 
 impl Report {

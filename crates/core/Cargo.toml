@@ -21,5 +21,13 @@ path = "../../tests/recorded.rs"
 name = "record"
 path = "../../tests/recorded/record.rs"
 
+[[test]]
+name = "schema"
+path = "../../tests/schema.rs"
+
+[[example]]
+name = "schema"
+path = "../../schema/generate.rs"
+
 [lints]
 workspace = true

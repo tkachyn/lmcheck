@@ -2,13 +2,18 @@
 //! Needs `tests/kit/setup.sh` to have run.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+#[path = "support/schema.rs"]
+mod schema;
 #[path = "kit/server.rs"]
 mod server;
+#[path = "support/tool.rs"]
+mod tool;
 
 use std::path::PathBuf;
 
-use lmcheck_core::{Options, Report, run};
+use serde_json::{Value, json};
 use server::{Server, kit_dir, upstream_template};
+use tool::lmcheck;
 
 struct Case {
     name: &'static str,
@@ -19,25 +24,26 @@ struct Case {
 
 const JINJA: &[&str] = &["--jinja"];
 
-fn check(case: &Case) -> Report {
+/// Runs the program with every check and expects exactly these findings, in this order.
+fn expect(case: &Case, expected: &[&str]) -> Value {
     let mut arguments = case.server.to_vec();
     if let Some(path) = &case.template {
         arguments.extend(["--chat-template-file", path.to_str().unwrap()]);
     }
     let server = Server::start(case.name, &arguments);
-    let mut options = Options::new(&server.url()).unwrap();
-    options.deep = true;
-    options.min_context = case.min_context;
-    let report = run(&options);
+    let url = server.url();
+    let min_context = case.min_context.map(|tokens| tokens.to_string());
+    let mut arguments = vec!["--url", &url, "--deep", "--format", "json"];
+    if let Some(tokens) = &min_context {
+        arguments.extend(["--min-context", tokens]);
+    }
+    let outcome = lmcheck(&arguments);
     server.stop();
-    assert_eq!(report.error, None, "{}", case.name);
-    report
-}
-
-fn expect(case: &Case, expected: &[&str]) -> Report {
-    let report = check(case);
-    let found: Vec<_> = report.findings.iter().map(|finding| finding.id.as_str()).collect();
-    assert_eq!(found, expected, "{}: {report:#?}", case.name);
+    let report = outcome.report();
+    let found: Vec<_> = report["findings"].as_array().unwrap().iter().map(|finding| &finding["id"]).collect();
+    assert_eq!(found, expected, "{}: {report:#}", case.name);
+    assert_eq!(report["error"], Value::Null, "{}", case.name);
+    assert_eq!(outcome.code, i32::from(!expected.is_empty()), "{}", case.name);
     report
 }
 
@@ -126,7 +132,7 @@ fn f09_prompt_changes_every_second() {
         altered_template("volatile", |text| format!("{{{{- strftime_now('%H:%M:%S') }}}}\n{text}"));
     let case = Case { name: "f09", server: JINJA, template: Some(template), min_context: None };
     let report = expect(&case, &["prompt-unstable"]);
-    assert_eq!(report.findings[0].related, ["prompt-reread"]);
+    assert_eq!(report["findings"][0]["related"], json!(["prompt-reread"]));
 }
 
 #[test]

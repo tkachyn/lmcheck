@@ -16,6 +16,7 @@ pub use http::{Failure, HttpTransport, Method, Reply, Request, Transport};
 pub use options::{InvalidOption, Options};
 pub use report::{
     EngineInfo, ErrorCode, Evidence, Finding, Fix, FixKind, Level, Report, RunError, SCHEMA_VERSION, Skipped,
+    report_schema,
 };
 pub use text::clean;
 

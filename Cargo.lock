@@ -314,6 +314,7 @@ dependencies = [
  "clap",
  "insta",
  "lmcheck-core",
+ "serde",
  "serde_json",
 ]
 

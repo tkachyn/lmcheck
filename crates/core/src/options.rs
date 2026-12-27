@@ -28,7 +28,14 @@ pub struct Options {
 
 /// Explains which option is not usable. The text is meant for the person who set it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InvalidOption(pub(crate) String);
+pub struct InvalidOption(String);
+
+impl InvalidOption {
+    /// `message` completes the sentence "error: ...".
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
 
 impl fmt::Display for InvalidOption {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

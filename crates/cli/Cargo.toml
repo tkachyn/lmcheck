@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 clap.workspace = true
 lmcheck-core = { path = "../core" }
+serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
@@ -22,6 +23,14 @@ path = "../../tests/kit.rs"
 [[test]]
 name = "matrix"
 path = "../../tests/matrix.rs"
+
+[[test]]
+name = "command_line"
+path = "../../tests/command_line.rs"
+
+[[test]]
+name = "failures"
+path = "../../tests/failures.rs"
 
 [lints]
 workspace = true

@@ -1,7 +1,7 @@
-//! Runs the quick checks on every chat template in the llama.cpp checkout and prints the table in `docs/sweep.md`.
+//! Runs the quick checks on every chat template in the llama.cpp checkout and writes the result to `docs/sweep.md`.
 //! Needs `tests/kit/setup.sh` to have run.
 //!
-//! Usage: `cargo run --release -p lmcheck-core --example sweep > docs/sweep.md`
+//! Usage: `cargo run --release -p lmcheck-core --example sweep`
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod server;
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use lmcheck_core::{HttpTransport, Options, Report, Request, Transport, run_with};
 use serde_json::Value;
-use server::{Server, kit_dir, upstream_template};
+use server::{Server, kit_dir, repo_root, upstream_template};
 
 struct Row {
     template: String,
@@ -89,19 +89,18 @@ fn main() {
 
     let mut table = String::new();
     for row in &rows {
-        let (findings, time) = match &row.result {
-            None => ("the server does not load this template".to_owned(), String::new()),
+        let findings = match &row.result {
+            None => "the server does not load this template".to_owned(),
             Some(result) => {
                 assert_eq!(result.report.error, None, "{}", row.template);
                 let ids: Vec<_> = result.report.findings.iter().map(|f| format!("`{}`", f.id)).collect();
-                let ids = if ids.is_empty() { "none".to_owned() } else { ids.join(", ") };
-                (ids, format!("{:.0} ms", result.duration.as_secs_f64() * 1000.0))
+                if ids.is_empty() { "none".to_owned() } else { ids.join(", ") }
             }
         };
-        writeln!(table, "| {} | {findings} | {time} |", row.template).unwrap();
+        writeln!(table, "| {} | {findings} |", row.template).unwrap();
     }
     let commit = include_str!("llama-cpp-commit.txt").trim();
-    print!(
+    let text = format!(
         "\
 # Template sweep
 
@@ -119,10 +118,10 @@ random model. A finding describes the template, not the model: many models were 
 | Model not told that it is its turn | {no_turn} |
 | Time for all quick checks | median {median:.0} ms, slowest {slowest:.0} ms |
 
-Generated with `cargo run --release -p lmcheck-core --example sweep > docs/sweep.md`.
+Generated with `cargo run --release -p lmcheck-core --example sweep`.
 
-| Template | Findings | Time |
-| --- | --- | --- |
+| Template | Findings |
+| --- | --- |
 {table}",
         total = rows.len(),
         loaded = checked.len(),
@@ -134,6 +133,8 @@ Generated with `cargo run --release -p lmcheck-core --example sweep > docs/sweep
         median = median.as_secs_f64() * 1000.0,
         slowest = slowest.as_secs_f64() * 1000.0,
     );
+
+    std::fs::write(repo_root().join("docs/sweep.md"), text).unwrap();
 
     // The server's own view of the template is a second opinion on the most important check.
     let disagreements: Vec<_> = checked

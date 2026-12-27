@@ -1,6 +1,6 @@
 # Planned checks
 
-Designs for the next checks. None of them is built yet, because each needs a real model or real hardware to show that it
+Designs for the next checks. None of them is built yet: each needs a real model or real hardware to show that it
 has no false alarms. The tiny model of the test kit writes nonsense, so it cannot show how a model behaves.
 
 ## `tool-call-as-text` (deep)

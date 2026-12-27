@@ -26,13 +26,18 @@ lmcheck --url http://127.0.0.1:8080
 lmcheck --url http://127.0.0.1:11434 --model qwen3:4b --deep
 ```
 
-There are no released packages yet. Building takes about a minute.
+There are no released packages yet, and building takes one to three minutes. If no server is running, start one with
+`llama-server -m model.gguf --port 8080`, `ollama serve` or the Ollama app.
+
+If the model forgets what was said, add `--min-context` with the number of tokens your app needs. The program cannot
+know that number, and without it a context that is too small is not a fault. For a coding agent, 32768 is a reasonable start.
 
 Useful options:
 
 | Option | Effect |
 | --- | --- |
 | `--deep` | Also runs the checks that generate text. They use the model, and Ollama loads it if necessary |
+| `--format text` | Prints text instead of JSON. This is the default on a terminal |
 | `--min-context 32768` | Checks that every conversation gets this many tokens |
 | `--tools tools.json` | Also checks the tool definitions of your app: a JSON array in the format of the chat completions API |
 
@@ -66,7 +71,7 @@ quick checks together took 6 ms in the median.
 ## Use it in an app
 
 The program is made to be started by other programs. When its output does not go to a terminal, it prints one JSON
-report:
+report on standard output:
 
 ```json
 {
@@ -74,6 +79,7 @@ report:
   "tool_version": "0.1.0",
   "engine": { "name": "llama-server", "version": "b13729-a7309679f" },
   "model": "model.gguf",
+  "context": { "per_conversation": 32768, "supported_by_model": 131072 },
   "duration_ms": 6,
   "findings": [
     {
@@ -84,7 +90,7 @@ report:
       "evidence": { "tools_in_prompt": 0, "tools_sent": 1 },
       "fix": {
         "kind": "template",
-        "summary": "If the original model supports tools, start the server with its own chat template. Otherwise choose a model built for tools.",
+        "summary": "If the original model supports tools, use its own chat template: start the server without --chat-template-file, or with the template from the model's page. Otherwise choose a model built for tools.",
         "command": "--jinja --chat-template-file <file>",
         "needs_restart": true
       },
@@ -103,6 +109,7 @@ report:
 - `level` is `proven` if the fault was observed, `likely` if it was inferred, and `different` if the setup is unusual but
   may be deliberate.
 - `related` lists checks whose fault is a consequence of this one.
+- `context` is `null` if the server does not report it. Ollama does so only for a model that is loaded.
 - Check ids are permanent. New checks, fields and values can be added, so ignore those you do not know.
 - Prompts, messages and tool definitions never appear in a report.
 
@@ -111,7 +118,16 @@ report:
 | 0 | No fault found |
 | 1 | At least one fault that is `proven` or `likely` |
 | 2 | The server could not be checked; `error` says why |
-| 3 | Bad arguments |
+| 3 | Bad arguments. There is no report then, only a message on standard error |
+
+A server that cannot be checked still gives a report. All checks are then in `skipped`, and `error` has a permanent
+`code`, listed in the schema, and a message for people:
+
+```json
+{ "code": "unreachable", "message": "could not connect to http://127.0.0.1:8080; check the address and that the server is running" }
+```
+
+A run ends after 30 seconds at the latest. `--timeout-ms` limits every request that does not use the model.
 
 For JavaScript and TypeScript there is a [wrapper](packages/npm), and for OpenCode a [plugin](packages/opencode) that
 warns when the selected local model is set up wrong. Both will be available with the first release.
@@ -122,34 +138,46 @@ warns when the selected local model is set up wrong. Both will be available with
 - lmcheck never changes anything. It only suggests fixes.
 - It talks to one server and one model at a time. For a llama-server that manages several models, name one that is
   already loaded with `--model`.
-- With four slots, llama-server does not reveal whether the context is divided between them, so `context-split` is only
-  `likely` then.
+- With more than one slot, llama-server does not reveal whether the context is divided between them, so `context-split`
+  is only `likely`.
 - `--deep` can push another conversation out of the server's cache.
-- If an app loaded an Ollama model with its own `num_gpu`, `num_batch` or `num_thread`, `--deep` can make Ollama load
-  the model again. Ollama does not reveal these values.
+- If an app loaded an Ollama model with its own `num_gpu`, `num_batch` or `num_thread`, a check can make Ollama load the
+  model again. Ollama does not reveal these values.
 - A certificate that is not signed by a public authority is refused.
 
 ## Development
 
 ```sh
-cargo test --workspace             # everything that needs no server
-tests/kit/setup.sh                 # builds llama-server and a tiny model in .kit/
-tests/kit/setup-ollama.sh          # downloads Ollama to .kit/ (Linux x64)
-cargo test --workspace -- --ignored  # live tests with both servers
+cargo test --workspace                  # everything that needs no server
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+
+tests/kit/setup.sh                      # builds llama-server and tiny models in .kit/
+cargo test --test matrix -- --ignored   # live tests with llama-server
+tests/kit/setup-ollama.sh               # downloads Ollama to .kit/, on Linux x64 only
+cargo test --test ollama -- --ignored   # live tests with Ollama
+
+npm ci && npm run build && npm test     # the packages; needs `cargo build` first
 ```
 
 The live tests start a real server for every fault and expect exactly the right findings, and none for a healthy setup.
-The kit needs Git, CMake, a C++ compiler and Python, and no graphics card.
+They need no graphics card. The kit takes about 500 MB, plus 400 MB for Ollama. It needs Git, CMake, a C++ compiler and
+Python 3, and for Ollama also curl, tar and zstd. `LMCHECK_KIT` names a kit in another folder.
 
 To add a check:
 
 1. Create a file in `crates/core/src/checks/` with a `CHECK` constant and a `run` function. Copy the closest existing
    one.
 2. Add it to `CHECKS` in `crates/core/src/checks/mod.rs`, after any check that finds its cause.
-3. If it needs something new from the server, add it to the `Engine` trait and to both engines.
+3. If it needs something new from the server, add it to the `Engine` trait and to both engines. If no existing fix fits,
+   add one to `Remedy`, and its text to `fix` of both engines.
 4. Add a live case with the fault to `tests/matrix.rs` or `tests/ollama.rs`, and a healthy case that could be mistaken
    for it.
-5. Run the sweep, `cargo run --release -p lmcheck-core --example sweep > docs/sweep.md`, and look at every new finding.
+5. Record the replies of the server for the tests that run without one: add a case to `tests/recorded/cases.rs`, run
+   `cargo run -p lmcheck-core --example record -- <case>`, and test it in `tests/recorded.rs`. A new request in an
+   existing check needs its recordings made again.
+6. Add the check to the table above, to the expected output in `tests/command_line.rs` and to the changelog.
+7. Run the sweep, `cargo run --release -p lmcheck-core --example sweep`, and look at every new finding.
 
 A check should report only what it can show. If there is another harmless explanation, it needs a lower level or does not
 belong here. [Planned checks](docs/planned-checks.md) describes the next ones.

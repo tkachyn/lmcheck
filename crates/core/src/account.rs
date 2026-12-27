@@ -192,6 +192,25 @@ pub(crate) fn repairs(chat: &Chat, remedy: impl Fn(&Chat) -> Chat, render: Rende
     all_arrive(chat, &all, remedy, render)
 }
 
+/// All parts of a request, in the order of its account.
+pub(crate) fn all_parts(chat: &Chat) -> Vec<Part> {
+    Request::new(chat).parts()
+}
+
+/// The request with `words` at the end of the chosen texts.
+pub(crate) fn longer(chat: &Chat, chosen: &[usize], words: &str) -> Chat {
+    let mut request = Request::new(chat);
+    let parts = request.parts();
+    for part in chosen.iter().filter_map(|index| parts.get(*index)) {
+        if let Place::Text(pointer) = &part.place
+            && let Some(Value::String(text)) = request.0.pointer_mut(pointer)
+        {
+            text.push_str(words);
+        }
+    }
+    request.into_chat(chat)
+}
+
 fn all_arrive(
     chat: &Chat,
     wanted: &[usize],

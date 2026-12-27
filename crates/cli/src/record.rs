@@ -4,14 +4,17 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
-use lmcheck_core::{InvalidOption, Relay, Session, Turn, clean, visible_mistake};
+use lmcheck_core::{InvalidOption, Pace, Relay, Session, Turn, clean, visible_mistake, why_read_again};
 
 use crate::arguments::RecordArguments;
-use crate::page::{FAULT, PLAIN, Page, QUIET, STRONG};
+use crate::page::{FAULT, LIKELY, PLAIN, Page, QUIET, STRONG};
 use crate::terminal::Terminal;
 
 const FILE_NAME: &str = "last-session.jsonl";
+/// Where the time went is only of interest if it was noticeable.
+const SLOW_MS: u64 = 2000;
 
 pub fn run(arguments: &RecordArguments) -> Result<(), InvalidOption> {
     let options = arguments.options()?;
@@ -19,16 +22,16 @@ pub fn run(arguments: &RecordArguments) -> Result<(), InvalidOption> {
     let path = arguments.save.clone().map_or_else(last_session, Ok)?;
     let file = create(&path, options.url())?;
     print(&introduction(&relay.url(), &path, arguments.save.is_some()));
-    // The number of the turn and the file change together.
-    let state = Mutex::new((0, file));
+    // The turns so far and the file change together.
+    let state = Mutex::new((Vec::new(), file));
     relay.run(&|turn| {
         let Ok(mut state) = state.lock() else { return };
-        state.0 += 1;
         let line = serde_json::to_string(&turn).unwrap_or_default() + "\n";
         if let Err(error) = state.1.write_all(line.as_bytes()) {
             print(&format!("cannot write to {}: {error}\n", path.display()));
         }
-        print(&describe(state.0, &turn));
+        print(&describe(&state.0, &turn));
+        state.0.push(turn);
     });
     Ok(())
 }
@@ -84,13 +87,12 @@ fn introduction(url: &str, path: &Path, is_named: bool) -> String {
     page.finish() + "\n"
 }
 
-fn describe(number: usize, turn: &Turn) -> String {
+fn describe(earlier: &[Turn], turn: &Turn) -> String {
     let count = |key: &str, noun: &str| {
         let count = turn.request.get(key).and_then(serde_json::Value::as_array).map_or(0, Vec::len);
         format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
     };
     let size = format!("{}, {}", count("messages", "message"), count("tools", "tool"));
-    let time = format!("{:.1} s", std::time::Duration::from_millis(turn.duration_ms).as_secs_f64());
     let answer = match &turn.answer {
         None => "no complete answer".to_owned(),
         Some(answer) if answer.refusal.is_some() => "refused by the server".to_owned(),
@@ -105,14 +107,50 @@ fn describe(number: usize, turn: &Turn) -> String {
     };
     let mut page = Page::new(usize::MAX);
     page.line(&[
-        (STRONG, &format!("{number:>3}")),
+        (STRONG, &format!("{:>3}", earlier.len() + 1)),
         (PLAIN, &format!("  {answer}  ")),
-        (QUIET, &format!("{size}, {time}")),
+        (QUIET, &format!("{size}, {}", seconds(turn.duration_ms))),
     ]);
+    let pace = turn.answer.as_ref().and_then(|answer| answer.pace);
+    if let Some(pace) = pace.filter(|_| turn.duration_ms >= SLOW_MS) {
+        page.line(&[(PLAIN, "     "), (QUIET, &describe_pace(&pace))]);
+    }
     if let Some(mistake) = visible_mistake(turn) {
         page.line(&[(PLAIN, "     "), (FAULT, "wrong:"), (PLAIN, &format!(" the model {mistake}"))]);
     }
+    if let Some(reason) = why_read_again(earlier, turn) {
+        page.line(&[(PLAIN, "     "), (LIKELY, "slow:"), (PLAIN, &format!(" read again, because {reason}"))]);
+    }
     page.finish()
+}
+
+fn describe_pace(pace: &Pace) -> String {
+    let mut parts = Vec::new();
+    if let Some(time) = pace.loading_ms.filter(|time| *time >= 1000) {
+        parts.push(format!("loaded the model in {}", seconds(time)));
+    }
+    let known = pace.known_tokens.filter(|known| *known > 0);
+    let known = known.map(|known| format!(" (knew {})", group(known))).unwrap_or_default();
+    parts.push(format!("read {} tokens in {}{known}", group(pace.read_tokens), seconds(pace.read_ms)));
+    parts.push(format!("wrote {} in {}", group(pace.written_tokens), seconds(pace.written_ms)));
+    parts.join(", ")
+}
+
+/// 12,345 is easier to read than 12345.
+fn group(number: u64) -> String {
+    let digits = number.to_string();
+    let mut text = String::new();
+    for (index, digit) in digits.char_indices() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
+fn seconds(milliseconds: u64) -> String {
+    format!("{:.1} s", Duration::from_millis(milliseconds).as_secs_f64())
 }
 
 /// Standard output stays empty, because nothing here is a result.

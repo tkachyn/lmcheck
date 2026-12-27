@@ -154,7 +154,7 @@ fn write_verdict(page: &mut Page, explanation: &Explanation) {
     if !is_complete {
         return;
     }
-    if !explanation.ruled_out.is_empty() || explanation.turn.is_none() {
+    if !explanation.ruled_out.is_empty() {
         page.text(&[(PLAIN, "Everything that your app sent reached the model.")]);
     }
     page.gap();

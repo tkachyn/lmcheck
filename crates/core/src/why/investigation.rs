@@ -1,7 +1,7 @@
 //! The experiments, from the quickest and most certain to those that take many answers.
 
 use super::lab::Lab;
-use super::losses::{Losses, into_last_message};
+use super::losses::{Losses, Sight, into_last_message};
 use super::mistake::Mistake;
 use super::parts::{self, Unit};
 use super::refusal::explain_refusal;
@@ -18,11 +18,13 @@ use crate::session::{ModelAnswer, Turn, role};
 /// Attempts for one search. Enough to find one message among a hundred.
 const MAX_SEARCH: usize = 40;
 
-const NOTHING_LOST: &str = "losses: everything that your app sent reached the model";
+pub(super) const NOTHING_LOST: &str = "losses: everything that your app sent reached the model";
 
 pub(crate) struct Investigation<'a> {
     engine: &'a dyn Engine,
     lab: Lab<'a>,
+    /// Nothing if it cannot be found out what the model receives.
+    sight: Option<Sight<'a>>,
     chat: Chat,
     recorded: Option<ModelAnswer>,
     question: &'a Question,
@@ -46,7 +48,8 @@ impl<'a> Investigation<'a> {
             Failure::new(ErrorCode::BadSession, "only requests to a chat completions API can be explained")
         })?;
         let lab = Lab::new(transport, turn, dialect, question.runs.max(1), progress);
-        Ok(Self { engine, lab, chat: turn.chat(), recorded: turn.answer.clone(), question, result })
+        let sight = Sight::of(engine, transport, turn, progress)?;
+        Ok(Self { engine, lab, sight, chat: turn.chat(), recorded: turn.answer.clone(), question, result })
     }
 
     /// Explains the answer that was asked about.
@@ -56,8 +59,9 @@ impl<'a> Investigation<'a> {
             return explain_refusal(self.engine, &self.chat, &recorded, self.result);
         }
         (self.lab.progress)("comparing the request with what the model receives");
-        let can_compare = self.engine.cannot_render(&self.chat).is_none();
-        let losses = if can_compare { Losses::find(self.engine, &self.chat)? } else { None };
+        let sight = self.sight.take();
+        let can_compare = sight.is_some();
+        let losses = sight.map(|sight| Losses::find(sight, &self.chat)).transpose()?.flatten();
         if self.is_fine() {
             if can_compare && losses.is_none() {
                 self.rule_out(NOTHING_LOST);

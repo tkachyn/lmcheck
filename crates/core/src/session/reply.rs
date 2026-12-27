@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::Pace;
+
 /// What the app got back.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ModelAnswer {
@@ -22,6 +24,9 @@ pub struct ModelAnswer {
     /// Tokens of the prompt, if the server reports them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_tokens: Option<u64>,
+    /// Where the time went, if the server reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pace: Option<Pace>,
 }
 
 /// A call of a tool, with its arguments as the model wrote them.
@@ -60,6 +65,7 @@ impl ModelAnswer {
         }
         let count = piece.pointer("/usage/prompt_tokens").or_else(|| piece.get("prompt_eval_count"));
         self.prompt_tokens = count.and_then(Value::as_u64).or(self.prompt_tokens);
+        self.pace = Pace::of(piece).or(self.pace);
         let choice = piece.pointer("/choices/0");
         let ended =
             choice.and_then(|choice| choice.get("finish_reason")).or_else(|| piece.get("done_reason"));
@@ -134,6 +140,7 @@ mod tests {
             is_cut_off: true,
             refusal: None,
             prompt_tokens: Some(31),
+            pace: None,
         };
         assert_eq!(reply_of(200, body.as_bytes()), Some(expected));
     }

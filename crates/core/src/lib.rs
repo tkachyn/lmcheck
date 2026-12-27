@@ -5,6 +5,7 @@
 
 mod account;
 mod checks;
+mod count;
 mod engine;
 mod http;
 mod options;
@@ -21,7 +22,7 @@ pub use report::{
     ContextInfo, EngineInfo, ErrorCode, Evidence, Finding, Fix, FixKind, Level, Report, RunError,
     SCHEMA_VERSION, Skipped, report_schema,
 };
-pub use session::{Call, InvalidSession, ModelAnswer, Relay, Session, Turn};
+pub use session::{Call, InvalidSession, ModelAnswer, Pace, Relay, Session, Turn, why_read_again};
 pub use text::clean;
 pub use why::{
     Cause, CauseKind, EXPLANATION_VERSION, Explanation, MistakeInfo, Question, Trial, explain, explain_with,

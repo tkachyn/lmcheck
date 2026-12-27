@@ -1,10 +1,12 @@
 use super::api::unauthorized;
+use super::compatible::Compatible;
 use super::llama_server::LlamaServer;
 use super::ollama::Ollama;
 use super::{Engine, EngineChoice};
 use crate::http::{Failure, Reply, Request, Transport};
 use crate::options::Options;
 use crate::report::ErrorCode;
+use crate::text::clean;
 
 /// Recognises the engine and reads the facts that all checks share.
 pub(crate) fn detect<'a>(
@@ -29,6 +31,20 @@ pub(crate) fn detect<'a>(
         EngineChoice::Auto => {
             Err(Failure::new(ErrorCode::UnknownEngine, "the server is neither llama-server nor Ollama"))
         }
+    }
+}
+
+/// Like [`detect`], but takes any server as it is. Without its prompts, only its answers can be compared.
+pub(crate) fn detect_any<'a>(
+    transport: &'a dyn Transport,
+    options: &'a Options,
+) -> Result<Box<dyn Engine + 'a>, Failure> {
+    let is_other = |code| matches!(code, ErrorCode::UnknownEngine | ErrorCode::UnsupportedEngine);
+    match detect(transport, options) {
+        Err(failure) if options.engine == EngineChoice::Auto && is_other(failure.code) => {
+            Ok(Box::new(Compatible { model: options.model.as_deref().map(|model| clean(model, 200)) }))
+        }
+        found => found,
     }
 }
 

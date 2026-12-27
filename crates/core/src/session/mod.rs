@@ -1,11 +1,13 @@
 //! What an app asked a model and what it got back.
 
+mod pace;
 mod relay;
 mod reply;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+pub use pace::{Pace, why_read_again};
 pub use relay::Relay;
 pub(crate) use reply::reply_of;
 pub use reply::{Call, ModelAnswer};

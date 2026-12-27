@@ -1,0 +1,188 @@
+//! Accounts for the parts of a request on a server that does not show its prompt but says how long it was.
+//!
+//! A part has arrived if the prompt becomes longer when the part does. This works with every server that reports the
+//! tokens it was sent, but sees only whether a text arrived, not whether all of it did.
+
+use crate::account::{Account, Fate, Role, all_parts, longer};
+use crate::engine::Chat;
+use crate::http::Failure;
+
+/// Everyday words, which are one token each for almost every model.
+const FILLER: &str =
+    " one two three four five six seven eight nine ten one two three four five six seven eight nine ten";
+/// More parts would make the request much longer than it was.
+const MAX_PARTS: usize = 60;
+/// Enough to find a few lost parts among many.
+const MAX_COUNTS: usize = 24;
+
+/// Tells how many tokens the prompt for a request had. Nothing if the server refused the request or does not say.
+pub(crate) type Count<'a> = Box<dyn Fn(&Chat) -> Result<Option<u64>, Failure> + 'a>;
+
+pub(crate) struct Counter<'a> {
+    count: Count<'a>,
+    /// Tokens of the filler.
+    unit: u64,
+}
+
+impl<'a> Counter<'a> {
+    /// Nothing if the count does not follow the last thing that the user said, so that it means nothing.
+    pub fn new(chat: &Chat, count: Count<'a>) -> Result<Option<Self>, Failure> {
+        let parts = all_parts(chat);
+        let Some(last) = parts.iter().rposition(|part| part.role == Role::User) else { return Ok(None) };
+        let more = longer(chat, &[last], FILLER);
+        let (Some(before), Some(after)) = (count(chat)?, count(&more)?) else { return Ok(None) };
+        let unit = after.saturating_sub(before);
+        let words = FILLER.split_whitespace().count() as u64;
+        Ok((unit >= words / 2).then_some(Self { count, unit }))
+    }
+
+    /// Nothing if the server does not count this request.
+    pub fn account(&self, chat: &Chat) -> Result<Option<Account>, Failure> {
+        let parts = all_parts(chat);
+        let judged = parts.iter().enumerate().filter(|(_, part)| is_text(part.role));
+        // The last ones matter most: the last messages and the tools.
+        let mut judged: Vec<usize> = judged.map(|(index, _)| index).rev().take(MAX_PARTS).collect();
+        judged.extend(parts.iter().position(|part| part.role == Role::System));
+        judged.sort_unstable();
+        judged.dedup();
+        let mut fates = vec![Fate::Unclear; parts.len()];
+        let mut groups = vec![judged];
+        let mut counts = 0;
+        while let Some(group) = groups.pop() {
+            if group.is_empty() || counts >= MAX_COUNTS {
+                continue;
+            }
+            counts += 1;
+            let Some(added) = self.added(chat, &group, &|chat| chat.clone())? else { return Ok(None) };
+            let fate = if self.is_all(added, group.len()) {
+                Fate::Arrived
+            } else if added == 0 {
+                Fate::Lost
+            } else if group.len() > 1 {
+                let (left, right) = group.split_at(group.len() / 2);
+                groups.extend([right.to_vec(), left.to_vec()]);
+                continue;
+            } else {
+                Fate::Unclear
+            };
+            for (index, slot) in fates.iter_mut().enumerate() {
+                if group.contains(&index) {
+                    *slot = fate;
+                }
+            }
+        }
+        let mut account: Account = parts.into_iter().zip(fates).collect();
+        self.add_whole_tools(chat, &mut account)?;
+        Ok(Some(account))
+    }
+
+    /// A tool whose description is lost is lost as a whole if the prompt is not longer with it.
+    fn add_whole_tools(&self, chat: &Chat, account: &mut Account) -> Result<(), Failure> {
+        let lost = account.iter().filter(|(_, fate)| *fate == Fate::Lost);
+        let tools: Vec<usize> = lost.filter_map(|(part, _)| part.tool).collect();
+        if tools.is_empty() {
+            return Ok(());
+        }
+        let mut without = chat.clone();
+        let mut position = 0..;
+        without.tools.retain(|_| position.next().is_some_and(|tool| !tools.contains(&tool)));
+        if (self.count)(&without)? == (self.count)(chat)? {
+            for (part, fate) in account.iter_mut() {
+                if part.tool.is_some_and(|tool| tools.contains(&tool)) {
+                    *fate = Fate::Lost;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the chosen parts and everything that arrived before are in the prompt after `remedy`.
+    pub fn helps(
+        &self,
+        chat: &Chat,
+        account: &Account,
+        chosen: &[usize],
+        remedy: &dyn Fn(&Chat) -> Chat,
+    ) -> Result<bool, Failure> {
+        let arrived = account.iter().enumerate().filter(|(_, (_, fate))| *fate == Fate::Arrived);
+        let mut wanted: Vec<_> = arrived.map(|(index, _)| index).chain(chosen.iter().copied()).collect();
+        wanted.retain(|index| account.get(*index).is_some_and(|(part, _)| is_text(part.role)));
+        wanted.sort_unstable();
+        Ok(self.added(chat, &wanted, remedy)?.is_some_and(|added| self.is_all(added, wanted.len())))
+    }
+
+    /// By how many tokens the prompt grows with the chosen parts.
+    fn added(
+        &self,
+        chat: &Chat,
+        chosen: &[usize],
+        remedy: &dyn Fn(&Chat) -> Chat,
+    ) -> Result<Option<u64>, Failure> {
+        let before = (self.count)(&remedy(chat))?;
+        let after = (self.count)(&remedy(&longer(chat, chosen, FILLER)))?;
+        Ok(before.zip(after).map(|(before, after)| after.saturating_sub(before)))
+    }
+
+    /// The same words can take a few tokens more or less next to other text.
+    fn is_all(&self, added: u64, parts: usize) -> bool {
+        added * 10 >= self.unit * parts as u64 * 9
+    }
+}
+
+fn is_text(role: Role) -> bool {
+    matches!(role, Role::System | Role::User | Role::Assistant | Role::ToolResult | Role::ToolDescription)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::Counter;
+    use crate::account::{Fate, Role};
+    use crate::engine::Chat;
+
+    fn chat() -> Chat {
+        let tool = |name| json!({"type": "function", "function": {"name": name, "description": "Reads."}});
+        let messages = vec![
+            json!({"role": "system", "content": "Be kind."}),
+            json!({"role": "user", "content": "Hi"}),
+            json!({"role": "assistant", "content": "Hello"}),
+            json!({"role": "user", "content": "Go on"}),
+        ];
+        Chat { messages, tools: vec![tool("a"), tool("b")], ..Chat::default() }
+    }
+
+    fn words(chat: &Chat) -> u64 {
+        format!("{:?}{:?}", chat.messages, chat.tools).split_whitespace().count() as u64
+    }
+
+    #[test]
+    fn finds_the_one_lost_part() {
+        let count = |chat: &Chat| {
+            let mut chat = chat.clone();
+            chat.messages.remove(0);
+            Ok(Some(words(&chat)))
+        };
+        let chat = chat();
+        let counter = Counter::new(&chat, Box::new(count)).unwrap().unwrap();
+        for (part, fate) in counter.account(&chat).unwrap().unwrap() {
+            assert_eq!(fate, if part.role == Role::System { Fate::Lost } else { Fate::Arrived });
+        }
+    }
+
+    #[test]
+    fn everything_arrives_on_a_healthy_server() {
+        let chat = chat();
+        let count = |chat: &Chat| Ok(Some(words(chat)));
+        let counter = Counter::new(&chat, Box::new(count)).unwrap().unwrap();
+        let account = counter.account(&chat).unwrap().unwrap();
+        assert!(account.iter().all(|(_, fate)| *fate == Fate::Arrived));
+    }
+
+    #[test]
+    fn does_not_judge_by_a_count_that_never_changes() {
+        for tokens in [None, Some(0), Some(4096)] {
+            assert!(Counter::new(&chat(), Box::new(move |_| Ok(tokens))).unwrap().is_none());
+        }
+    }
+}

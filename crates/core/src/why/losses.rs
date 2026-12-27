@@ -1,17 +1,54 @@
 //! Parts of a request that never reached the model, and other ways to deliver them.
 
 use super::CauseKind;
+use super::lab::Lab;
 use super::parts::joined;
 use crate::account::{
     Account, Fate, Part, Role, account, helps, lost, missing_details, repeat_in_tool_descriptions,
 };
 use crate::checks::into_first_user_message;
+use crate::count::Counter;
 use crate::engine::{Chat, Engine, Overflow, Remedy};
-use crate::http::Failure;
+use crate::http::{Failure, Transport};
 use crate::report::{Fix, FixKind};
-use crate::session::{role, text_of};
+use crate::session::{Turn, role, text_of};
 
-pub(crate) struct Losses {
+/// How to find out what the model receives.
+pub(crate) enum Sight<'a> {
+    /// The server shows the prompt.
+    Prompt(&'a dyn Engine),
+    /// The server only says how long the prompt was.
+    Length(Counter<'a>),
+}
+
+impl<'a> Sight<'a> {
+    /// Nothing if the server tells neither.
+    pub fn of(
+        engine: &'a dyn Engine,
+        transport: &'a dyn Transport,
+        turn: &Turn,
+        progress: &'a dyn Fn(&str),
+    ) -> Result<Option<Self>, Failure> {
+        let chat = turn.chat();
+        if engine.cannot_render(&chat).is_none() {
+            return Ok(Some(Self::Prompt(engine)));
+        }
+        let Some(dialect) = turn.dialect() else { return Ok(None) };
+        let lab = Lab::new(transport, turn, dialect, 1, progress);
+        let counter = Counter::new(&chat, Box::new(move |chat| lab.prompt_tokens(chat)))?;
+        Ok(counter.map(Self::Length))
+    }
+
+    fn account(&self, chat: &Chat) -> Result<Option<Account>, Failure> {
+        match self {
+            Self::Prompt(engine) => Ok(account(chat, &|chat| engine.render(chat))?.ok()),
+            Self::Length(counter) => counter.account(chat),
+        }
+    }
+}
+
+pub(crate) struct Losses<'a> {
+    sight: Sight<'a>,
     account: Account,
     /// Positions in the account.
     lost: Vec<usize>,
@@ -40,10 +77,10 @@ const MOVE_SYSTEM_PROMPT: &str = "\
 {%- endif %}
 ";
 
-impl Losses {
-    /// Nothing if every part arrived, or if the server cannot show the prompt for this request.
-    pub fn find(engine: &dyn Engine, chat: &Chat) -> Result<Option<Self>, Failure> {
-        let Ok(account) = account(chat, &|chat| engine.render(chat))? else { return Ok(None) };
+impl<'a> Losses<'a> {
+    /// Nothing if every part arrived, or if the server refuses this request.
+    pub fn find(sight: Sight<'a>, chat: &Chat) -> Result<Option<Self>, Failure> {
+        let Some(account) = sight.account(chat)? else { return Ok(None) };
         let details = missing_details(chat, &account);
         // Models are often trained without what an earlier answer said next to a tool call.
         let lost: Vec<_> = lost(&account, |part| part.tool.is_none() && part.role != Role::Remark)
@@ -53,7 +90,14 @@ impl Losses {
         if lost.is_empty() {
             return Ok(None);
         }
-        Ok(Some(Self { account, lost, details, messages: chat.messages.len(), tools: chat.tools.len() }))
+        Ok(Some(Self {
+            sight,
+            account,
+            lost,
+            details,
+            messages: chat.messages.len(),
+            tools: chat.tools.len(),
+        }))
     }
 
     fn lost_parts(&self) -> impl Iterator<Item = &Part> {
@@ -123,8 +167,12 @@ impl Losses {
 
     /// Looks for a change that brings back everything that is missing.
     pub fn delivery(&self, engine: &dyn Engine, chat: &Chat) -> Result<Option<Delivery>, Failure> {
-        let render = |chat: &Chat| engine.render(chat);
-        let works = |remedy: &dyn Fn(&Chat) -> Chat| helps(chat, &self.account, &self.lost, remedy, &render);
+        let works = |remedy: &dyn Fn(&Chat) -> Chat| match &self.sight {
+            Sight::Prompt(engine) => {
+                helps(chat, &self.account, &self.lost, remedy, &|chat| engine.render(chat))
+            }
+            Sight::Length(counter) => counter.helps(chat, &self.account, &self.lost, remedy),
+        };
         let request = |summary: &str, otherwise: &str| Fix {
             kind: FixKind::Request,
             summary: format!("{summary} {otherwise}").trim_end().to_owned(),

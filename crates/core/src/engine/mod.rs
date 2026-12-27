@@ -1,6 +1,7 @@
 //! What the checks need from an engine, independent of its API.
 
 mod api;
+mod compatible;
 mod detect;
 mod llama_server;
 mod ollama;
@@ -9,7 +10,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 
-pub(crate) use detect::detect;
+pub(crate) use detect::{detect, detect_any};
 pub(crate) use ollama::native_message;
 
 use crate::http::Failure;

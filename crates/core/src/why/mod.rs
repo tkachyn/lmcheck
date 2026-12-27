@@ -20,13 +20,13 @@ use schemars::generate::SchemaSettings;
 use serde::{Deserialize, Serialize};
 
 use crate::VERSION;
-use crate::engine::detect;
+use crate::engine::detect_any;
 use crate::http::{Failure, HttpTransport, Transport};
 use crate::options::Options;
 use crate::report::{EngineInfo, ErrorCode, Fix, RunError};
 use crate::session::{Session, Turn};
 use investigation::Investigation;
-use losses::Losses;
+use losses::{Losses, Sight};
 use mistake::Mistake;
 
 /// Version of the format of [`Explanation`].
@@ -228,20 +228,26 @@ fn investigate(
     let any =
         turn(chosen.unwrap_or(last)).ok_or_else(|| bad_session("the session does not have this answer"))?;
     options.model = options.model.or_else(|| any.model().map(str::to_owned));
-    let engine = detect(transport, &options)?;
+    let engine = detect_any(transport, &options)?;
     result.engine = Some(engine.info());
     result.model = engine.model();
     let Some(number) = chosen else {
         progress("comparing the requests with what the model receives");
+        let mut can_compare = false;
         let numbers =
             (1..=last).rev().filter(|number| turn(*number).is_some_and(|turn| turn.dialect().is_some()));
         for number in numbers.take(LOOKED_AT) {
             let Some(turn) = turn(number) else { continue };
-            if let Some(losses) = Losses::find(engine.as_ref(), &turn.chat())? {
+            let Some(sight) = Sight::of(engine.as_ref(), transport, turn, progress)? else { continue };
+            can_compare = true;
+            if let Some(losses) = Losses::find(sight, &turn.chat())? {
                 result.turn = Some(number);
                 return Investigation::new(engine.as_ref(), transport, turn, question, progress, result)?
                     .explain_loss(&losses);
             }
+        }
+        if can_compare {
+            result.ruled_out.push(investigation::NOTHING_LOST.to_owned());
         }
         return Ok(());
     };

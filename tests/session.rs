@@ -85,6 +85,35 @@ fn records_an_app_and_explains_its_wrong_answer() {
     assert_eq!(explanation["fix"]["tried"], true);
 }
 
+#[test]
+fn says_why_the_server_read_the_conversation_again() {
+    // Knows nothing of an earlier request, because the clock in the system prompt has moved on.
+    let server = serve(|_, stream| {
+        std::thread::sleep(std::time::Duration::from_millis(2100));
+        let timings = json!({"cache_n": 0, "prompt_n": 12345, "prompt_ms": 2000.4, "predicted_n": 9,
+                             "predicted_ms": 90.0});
+        let message = json!({"content": "Fine."});
+        let choices = json!([{"message": message, "finish_reason": "stop"}]);
+        llama(stream, 200, &json!({"choices": choices, "timings": timings}).to_string());
+    });
+    let mut recorder = Recorder::start(&server, "slow");
+    let ask = |port: u16, time: &str, spoken: &[&str]| {
+        let mut messages = vec![json!({"role": "system", "content": format!("Be kind.\nTime: {time}")})];
+        messages.extend(spoken.iter().map(|text| json!({"role": "user", "content": text})));
+        send(port, &json!({"messages": messages}));
+    };
+    ask(recorder.port(), "12:01", &["Hi"]);
+    ask(recorder.port(), "12:02", &["Hi", "How are you?"]);
+    recorder.wait_for("  2  ");
+    let line = recorder.wait_for("read 12,345");
+    assert_eq!(line.trim(), "read 12,345 tokens in 2.0 s, wrote 9 in 0.1 s");
+    let line = recorder.wait_for("slow:");
+    assert_eq!(
+        line.trim(),
+        "slow: read again, because your app changed the system prompt, first at \"Time: 12:02\""
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn only_the_owner_can_read_a_session() {

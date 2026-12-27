@@ -5,6 +5,7 @@
 
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -19,6 +20,8 @@ const MAX_BODY: u64 = 256 * 1024 * 1024;
 /// Longer answers still reach the app, but are not recorded.
 const MAX_COPY: usize = 64 * 1024 * 1024;
 const CONNECT_TIME: Duration = Duration::from_secs(10);
+/// How often a waiting thread looks whether the answer is complete.
+const WATCH_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Headers that concern only one of the two connections. The answer is asked for without compression, so that it can be
 /// read.
@@ -284,11 +287,21 @@ fn read_chunks(reader: &mut impl BufRead) -> Option<Vec<u8>> {
 
 /// Sends every byte on as soon as it arrives. Returns a copy, unless it became too long.
 fn pass_on(mut server: &TcpStream, mut app: &TcpStream) -> Option<Vec<u8>> {
+    let is_done = AtomicBool::new(false);
+    let is_done = &is_done;
     std::thread::scope(|scope| {
         // An app that gives up closes its connection. The server must learn of it, or it goes on writing the answer.
+        let _ = app.set_read_timeout(Some(WATCH_INTERVAL));
         scope.spawn(move || {
             let mut rest = [0; 1024];
-            while app.read(&mut rest).is_ok_and(|count| count > 0) {}
+            // On Windows, closing the connection from this side does not end a read that is waiting.
+            while !is_done.load(Ordering::Relaxed) {
+                match app.read(&mut rest) {
+                    Err(error) if is_pause(error.kind()) => {}
+                    Ok(count) if count > 0 => {}
+                    _ => break,
+                }
+            }
             let _ = server.shutdown(Shutdown::Both);
         });
         let mut copy = Some(Vec::new());
@@ -309,10 +322,15 @@ fn pass_on(mut server: &TcpStream, mut app: &TcpStream) -> Option<Vec<u8>> {
                 copy.extend_from_slice(piece);
             }
         }
-        // Ends the thread above.
+        // Both end the thread above.
+        is_done.store(true, Ordering::Relaxed);
         let _ = app.shutdown(Shutdown::Both);
         copy
     })
+}
+
+fn is_pause(kind: ErrorKind) -> bool {
+    matches!(kind, ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted)
 }
 
 fn read_answer(reply: &[u8]) -> Option<super::ModelAnswer> {

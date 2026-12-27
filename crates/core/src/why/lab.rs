@@ -66,6 +66,18 @@ impl<'a> Lab<'a> {
         }
     }
 
+    /// How long the prompt for a request is, if the server says so.
+    pub fn prompt_tokens(&self, chat: &Chat) -> Result<Option<u64>, Failure> {
+        let mut chat = chat.clone();
+        chat.extra.remove("max_completion_tokens");
+        if self.dialect == Dialect::Ollama {
+            chat.extra.insert("options".into(), json!({"num_predict": 1}));
+        } else {
+            chat.extra.insert("max_tokens".into(), json!(1));
+        }
+        Ok(self.answer(&chat, 1)?.prompt_tokens)
+    }
+
     fn request(&self, chat: &Chat, seed: u32) -> Request {
         // Only Ollama's own API accepts another context.
         let is_native = self.dialect == Dialect::Ollama || chat.context.is_some();

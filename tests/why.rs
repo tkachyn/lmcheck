@@ -17,6 +17,7 @@ struct FakeServer {
     /// What the server makes of the model's message.
     reader: fn(Value) -> Value,
     is_ollama: bool,
+    is_other: bool,
     /// Whether the model knows simple things.
     works: bool,
     answers: Cell<u32>,
@@ -33,16 +34,23 @@ impl FakeServer {
             model,
             reader: |message| message,
             is_ollama: false,
+            is_other: false,
             works: true,
             answers: Cell::new(0),
             max_answers: u32::MAX,
         }
     }
 
+    /// Any other server with a chat completions API. It says only how long its prompts are.
+    fn other(template: fn(&Value) -> Result<String, &'static str>, model: fn(&str, u64) -> Value) -> Self {
+        Self { is_other: true, ..Self::llama_server(template, model) }
+    }
+
     fn reply(&self, request: &Request) -> (u16, Value) {
         let body = request.body.clone().unwrap_or_default();
         let refused = |message: &str| (400, json!({"error": {"message": message}}));
         match request.path.as_str() {
+            path if self.is_other && path != "/v1/chat/completions" => (404, json!({"detail": "Not Found"})),
             "/props" => (
                 200,
                 json!({"default_generation_settings": {"n_ctx": 4096}, "total_slots": 1, "model_alias": "fake",
@@ -59,7 +67,9 @@ impl FakeServer {
             "/v1/chat/completions" => match (self.template)(&body) {
                 Ok(prompt) => {
                     let message = (self.reader)((self.model)(&prompt, body["seed"].as_u64().unwrap()));
-                    (200, json!({"choices": [{"message": message, "finish_reason": "stop"}]}))
+                    let choices = json!([{"message": message, "finish_reason": "stop"}]);
+                    let length = prompt.split_whitespace().count();
+                    (200, json!({"choices": choices, "usage": {"prompt_tokens": length}}))
                 }
                 Err(message) => refused(message),
             },
@@ -119,7 +129,7 @@ impl Transport for FakeServer {
             return Ok(Reply { status: 200, server: None, body: b"Ollama is running".to_vec() });
         }
         let (status, body) = self.reply(request);
-        let server = (!self.is_ollama).then(|| "llama.cpp".to_owned());
+        let server = (!self.is_ollama && !self.is_other).then(|| "llama.cpp".to_owned());
         Ok(Reply { status, server, body: body.to_string().into_bytes() })
     }
 
@@ -198,26 +208,29 @@ fn cause(explanation: &Explanation) -> (CauseKind, &str) {
     (cause.kind, &cause.summary)
 }
 
+/// Forgets the tools together with the system prompt.
+fn forgetful(body: &Value) -> Result<String, &'static str> {
+    let mut body = body.clone();
+    if body["messages"][0]["role"] == "system" {
+        body["tools"] = Value::Null;
+        body["messages"].as_array_mut().unwrap().remove(0);
+    }
+    healthy(&body)
+}
+
+fn reads_if_it_can(prompt: &str, _: u64) -> Value {
+    if prompt.contains("Does read.") { call("read", "{\"path\": \"a\"}") } else { text("It is probably 7.") }
+}
+
+fn careful_request() -> Value {
+    json!({"messages": [{"role": "system", "content": "Be careful."}, {"role": "user", "content": "Hi"}],
+        "tools": [tool("read"), tool("write")]})
+}
+
 #[test]
 fn tools_that_never_arrive_are_the_cause() {
-    let template = |body: &Value| {
-        let mut body = body.clone();
-        if body["messages"][0]["role"] == "system" {
-            body["tools"] = Value::Null;
-            body["messages"].as_array_mut().unwrap().remove(0);
-        }
-        healthy(&body)
-    };
-    let server = FakeServer::llama_server(template, |prompt, _| {
-        if prompt.contains("Does read.") {
-            call("read", "{\"path\": \"a\"}")
-        } else {
-            text("It is probably 7.")
-        }
-    });
-    let request = json!({"messages": [{"role": "system", "content": "Be careful."}, {"role": "user", "content": "Hi"}],
-        "tools": [tool("read"), tool("write")]});
-    let explanation = ask(&server, request, &default_question());
+    let server = FakeServer::llama_server(forgetful, reads_if_it_can);
+    let explanation = ask(&server, careful_request(), &default_question());
     assert_eq!(explanation.error, None);
     assert_eq!(explanation.mistake.as_ref().unwrap().id, "no-tool-used");
     let (kind, summary) = cause(&explanation);
@@ -226,6 +239,23 @@ fn tools_that_never_arrive_are_the_cause() {
     assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
     assert!(explanation.fix.unwrap().tried);
     assert!(explanation.corrected_template.unwrap().ends_with("ORIGINAL"));
+}
+
+#[test]
+fn a_server_that_only_counts_its_tokens_is_enough_to_see_a_loss() {
+    let server = FakeServer::other(forgetful, reads_if_it_can);
+    let explanation = ask(&server, careful_request(), &default_question());
+    assert_eq!((explanation.error, explanation.engine.unwrap().name), (None, "other".to_owned()));
+    let cause = explanation.cause.unwrap();
+    assert_eq!(cause.kind, CauseKind::NeverArrived);
+    assert!(cause.summary.starts_with("Your system prompt and all 2 tools never"), "{}", cause.summary);
+    assert!(explanation.fix.unwrap().tried);
+    assert_eq!(explanation.corrected_template, None);
+
+    let server = FakeServer::other(healthy, |_, _| text("I cannot do that."));
+    let explanation = ask(&server, careful_request(), &default_question());
+    assert_eq!(explanation.cause.unwrap().kind, CauseKind::Model);
+    assert!(explanation.ruled_out[0].starts_with("losses: "), "{:?}", explanation.ruled_out);
 }
 
 #[test]

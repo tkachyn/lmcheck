@@ -1,0 +1,134 @@
+//! The checks and the order they run in.
+
+mod context_split;
+mod context_too_small;
+mod no_generation_prompt;
+mod probes;
+mod prompt_reread;
+mod prompt_unstable;
+mod tool_history_rejected;
+mod tool_results_not_rendered;
+mod tools_disabled;
+mod tools_not_rendered;
+mod tools_rejected;
+
+use serde::Serialize;
+
+use probes::Probes;
+
+use crate::engine::Engine;
+use crate::http::{Failure, Transport};
+use crate::options::Options;
+use crate::report::{Evidence, Finding, Fix, Level, Report, Skipped};
+
+/// What a check looks for. The id is permanent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct CheckInfo {
+    pub id: &'static str,
+    pub kind: CheckKind,
+    /// The fault in one line.
+    pub summary: &'static str,
+}
+
+/// How much a check asks of the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CheckKind {
+    /// Never generates text.
+    Quick,
+    /// Uses the model, or takes noticeable time. Runs only on request.
+    Deep,
+}
+
+struct Check {
+    info: CheckInfo,
+    /// A check whose fault also causes this one. When both are found, only the cause is reported.
+    cause: Option<&'static str>,
+    run: fn(&Probes) -> Result<Outcome, Failure>,
+}
+
+enum Outcome {
+    Passed,
+    Skipped(&'static str),
+    Found(Fault),
+}
+
+/// A finding before it is given the id of its check.
+struct Fault {
+    level: Level,
+    title: &'static str,
+    detail: String,
+    evidence: Vec<(&'static str, Evidence)>,
+    fix: Fix,
+}
+
+/// Every check, most important fault first. A cause comes before its consequences.
+const CHECKS: [&Check; 10] = [
+    &tools_disabled::CHECK,
+    &tools_rejected::CHECK,
+    &tools_not_rendered::CHECK,
+    &tool_history_rejected::CHECK,
+    &tool_results_not_rendered::CHECK,
+    &no_generation_prompt::CHECK,
+    &context_split::CHECK,
+    &context_too_small::CHECK,
+    &prompt_unstable::CHECK,
+    &prompt_reread::CHECK,
+];
+
+/// Every known check, in the order they run.
+pub fn list_checks() -> impl Iterator<Item = CheckInfo> {
+    CHECKS.iter().map(|check| check.info)
+}
+
+/// Runs the checks one after the other. A failure ends the run, and what was found until then is kept.
+pub(crate) fn run_all(engine: &dyn Engine, transport: &dyn Transport, options: &Options) -> Report {
+    let mut report = Report::new(Some(engine.info()), engine.model());
+    let probes = Probes::new(engine, transport, options);
+    for check in CHECKS {
+        let outcome = if report.error.is_some() {
+            Outcome::Skipped("the run ended early")
+        } else if check.info.kind == CheckKind::Deep && !options.deep {
+            Outcome::Skipped("needs --deep")
+        } else {
+            (check.run)(&probes).unwrap_or_else(|failure| {
+                report.error = Some((&failure).into());
+                Outcome::Skipped("the run ended early")
+            })
+        };
+        record(&mut report, check, outcome);
+    }
+    report
+}
+
+fn record(report: &mut Report, check: &Check, outcome: Outcome) {
+    let id = check.info.id.to_owned();
+    match outcome {
+        Outcome::Passed => report.passed.push(id),
+        Outcome::Skipped(reason) => report.skipped.push(Skipped { id, reason: reason.to_owned() }),
+        Outcome::Found(fault) => {
+            let cause = report.findings.iter_mut().find(|finding| Some(finding.id.as_str()) == check.cause);
+            if let Some(cause) = cause {
+                cause.related.push(id.clone());
+                let reason = format!("a consequence of {}", cause.id);
+                report.skipped.push(Skipped { id, reason });
+            } else {
+                report.findings.push(fault.into_finding(id));
+            }
+        }
+    }
+}
+
+impl Fault {
+    fn into_finding(self, id: String) -> Finding {
+        Finding {
+            id,
+            level: self.level,
+            title: self.title.to_owned(),
+            detail: self.detail,
+            evidence: self.evidence.into_iter().map(|(name, value)| (name.to_owned(), value)).collect(),
+            fix: self.fix,
+            related: Vec::new(),
+        }
+    }
+}

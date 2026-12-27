@@ -22,7 +22,8 @@ It needs OpenCode 2. The older plugin system of OpenCode 1 is not supported.
   check runs in the background and takes a few milliseconds. It never generates text or loads a model.
 - If something is wrong, you see one warning with the most important fault and its fix. The same warning is not
   repeated until the model, the fault or the version of the server changes.
-- If you set `limit.context` for the model in OpenCode, it also warns when the server offers less than that.
+- It also warns when the server offers less context than `limit.context` of the model in OpenCode, or less than 8192
+  tokens if that is not set. OpenCode sends about 6000 tokens with the first message alone.
 - It shows nothing if all is well, if the server cannot be reached or is of another kind, or if OpenCode itself runs on
   another computer.
 

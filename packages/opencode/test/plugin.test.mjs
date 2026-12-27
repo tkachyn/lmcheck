@@ -194,6 +194,17 @@ test("warns when the server has less context than OpenCode is configured for", a
   assert.match(app.toasts[0].message, /the app needs 65536/);
 });
 
+test("warns when the server has too little context for OpenCode", async (context) => {
+  const seen = [];
+  const url = await serve(context, recording("two-slots", seen));
+  const app = host({ models: [model(url)] });
+  await start(context, app);
+  app.select("tiny");
+  await settled(seen);
+  assert.equal(app.toasts.length, 1);
+  assert.match(app.toasts[0].message, /the app needs 8192/);
+});
+
 test("stops when OpenCode ends it", async (context) => {
   const seen = [];
   const url = await serve(context, (request) => void seen.push(request.url));

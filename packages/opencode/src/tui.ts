@@ -7,6 +7,8 @@ import { isLocal } from "./address.js";
 const WARNING_MS = 20_000;
 /** What OpenCode assumes for a model without a configured context. */
 const ASSUMED_CONTEXT = 200_000;
+/** OpenCode 2.6.7 sends about 6000 tokens with the first message, which leaves too little room in a smaller context. */
+const SMALLEST_CONTEXT = 8192;
 
 interface Target {
   /** The name that OpenCode shows for the model. */
@@ -96,12 +98,13 @@ function selectedTarget(context: Context): Target | undefined {
     ?.find(({ id, providerID }) => id === selected?.modelID && providerID === selected.providerID);
   const url: unknown = model?.settings?.["baseURL"];
   if (!model || typeof url !== "string" || !isLocal(url)) return undefined;
-  const options: Target["options"] = { url, model: model.modelID };
+  // OpenCode shortens a conversation only when it nears the configured context, so the server has to offer as much.
+  const { context: configured } = model.limit;
+  const isConfigured = Number.isSafeInteger(configured) && configured > 0 && configured !== ASSUMED_CONTEXT;
+  const minContext = isConfigured ? configured : SMALLEST_CONTEXT;
+  const options: Target["options"] = { url, model: model.modelID, minContext };
   const apiKey: unknown = model.settings?.["apiKey"];
   if (typeof apiKey === "string") options.apiKey = apiKey;
-  // OpenCode shortens a conversation only when this limit is near, so the server has to offer as much.
-  const { context: minContext } = model.limit;
-  if (Number.isSafeInteger(minContext) && minContext > 0 && minContext !== ASSUMED_CONTEXT) options.minContext = minContext;
   return { name: model.name, options };
 }
 

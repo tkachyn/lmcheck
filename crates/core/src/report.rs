@@ -129,6 +129,10 @@ pub struct Fix {
     pub command: Option<String>,
     /// Whether the server has to be started again.
     pub needs_restart: bool,
+    /// Whether the fix was tried on this server, without generating text, and the prompt then contained what had been
+    /// missing.
+    #[serde(default)]
+    pub tried: bool,
 }
 
 impl Fix {
@@ -141,6 +145,19 @@ impl Fix {
             ),
             command: None,
             needs_restart: true,
+            tried: false,
+        }
+    }
+
+    /// Something that the calling app can change in its requests, and whether that was tried and helped.
+    pub(crate) fn in_request(advice: &str, tried: bool) -> Self {
+        let result = if tried { " Tried on this server: it then reaches the model." } else { "" };
+        Self {
+            kind: FixKind::Request,
+            summary: format!("{advice}{result}"),
+            command: None,
+            needs_restart: false,
+            tried,
         }
     }
 }

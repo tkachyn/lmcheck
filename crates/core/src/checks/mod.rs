@@ -3,11 +3,15 @@
 mod context_split;
 mod context_too_small;
 mod cpu_offload;
+mod messages_not_rendered;
 mod model_reload;
 mod no_generation_prompt;
 mod probes;
 mod prompt_reread;
 mod prompt_unstable;
+mod second_system_message;
+mod system_prompt_not_rendered;
+mod tool_details_not_rendered;
 mod tool_history_rejected;
 mod tool_results_not_rendered;
 mod tools_disabled;
@@ -65,12 +69,16 @@ struct Fault {
 }
 
 /// Every check, most important fault first. A cause comes before its consequences.
-const CHECKS: [&Check; 12] = [
+const CHECKS: [&Check; 16] = [
     &tools_disabled::CHECK,
     &tools_rejected::CHECK,
     &tools_not_rendered::CHECK,
     &tool_history_rejected::CHECK,
     &tool_results_not_rendered::CHECK,
+    &system_prompt_not_rendered::CHECK,
+    &messages_not_rendered::CHECK,
+    &tool_details_not_rendered::CHECK,
+    &second_system_message::CHECK,
     &no_generation_prompt::CHECK,
     &context_split::CHECK,
     &context_too_small::CHECK,

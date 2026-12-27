@@ -124,9 +124,10 @@ fn text_output_with_faults() {
            built for tools.
            --jinja --chat-template-file <file>
 
-    3 checks passed.
+    6 checks passed.
     Skipped:
       tool history rejected: tool-results-not-rendered
+      the prompt contains no tools: tool-details-not-rendered
       needs --min-context: context-split, context-too-small
       llama-server does not report where the model is: cpu-offload
       needs --deep: model-reload, prompt-unstable, prompt-reread
@@ -142,7 +143,7 @@ fn text_output_without_faults() {
     llama-server b13729-a7309679f, model tiny.gguf
     Each conversation gets 8192 tokens; the model supports 131072.
 
-    No fault found. 6 checks passed.
+    No fault found. 10 checks passed.
     Skipped:
       needs --min-context: context-split, context-too-small
       llama-server does not report where the model is: cpu-offload
@@ -191,18 +192,22 @@ fn check_list() {
     let outcome = lmcheck(&["--list-checks", "--format", "text"]);
     assert_eq!(outcome.code, 0);
     assert_snapshot!(outcome.stdout, @r"
-    tools-disabled             quick  The server rejects tools because chat templates are switched off
-    tools-rejected             quick  The server returns an error when tools are sent
-    tools-not-rendered         quick  The server accepts tools but leaves them out of the prompt
-    tool-history-rejected      quick  A finished tool call in the conversation causes an error
-    tool-results-not-rendered  quick  The result of a tool call is missing from the prompt
-    no-generation-prompt       quick  The prompt never tells the model that it is its turn
-    context-split              quick  The context would be large enough if it were not divided between slots
-    context-too-small          quick  The context is smaller than the app needs
-    cpu-offload                quick  Part of the model runs on the CPU because it does not fit in graphics memory
-    model-reload               deep   The server loads the model again for every request
-    prompt-unstable            deep   The same conversation gives a different prompt a second later
-    prompt-reread              deep   A follow-up message makes the server read the whole conversation again
+    tools-disabled              quick  The server rejects tools because chat templates are switched off
+    tools-rejected              quick  The server returns an error when tools are sent
+    tools-not-rendered          quick  The server accepts tools but leaves them out of the prompt
+    tool-history-rejected       quick  A finished tool call in the conversation causes an error
+    tool-results-not-rendered   quick  The result of a tool call is missing from the prompt
+    system-prompt-not-rendered  quick  The system prompt is missing from the prompt, always or at one point of a conversation
+    messages-not-rendered       quick  Messages of the conversation are missing from the prompt
+    tool-details-not-rendered   quick  The prompt contains the tools, but not all of their descriptions, fields and allowed values
+    second-system-message       quick  The server refuses or loses a second system message
+    no-generation-prompt        quick  The prompt never tells the model that it is its turn
+    context-split               quick  The context would be large enough if it were not divided between slots
+    context-too-small           quick  The context is smaller than the app needs
+    cpu-offload                 quick  Part of the model runs on the CPU because it does not fit in graphics memory
+    model-reload                deep   The server loads the model again for every request
+    prompt-unstable             deep   The same conversation gives a different prompt a second later
+    prompt-reread               deep   A follow-up message makes the server read the whole conversation again
     ");
     let list: Value = serde_json::from_str(&lmcheck(&["--list-checks"]).stdout).unwrap();
     assert_eq!(list.as_array().unwrap().len(), outcome.stdout.lines().count());

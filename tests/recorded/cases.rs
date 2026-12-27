@@ -47,6 +47,8 @@ pub const CASES: &[Case] = &[
     Case { name: "ignores-tools", template: Some("ignores-tools"), ..QUICK },
     Case { name: "first-tool-only", template: Some("first-tool-only"), tools: app_tools, ..QUICK },
     Case { name: "refuses-history", template: Some("refuses-history"), ..QUICK },
+    Case { name: "loses-details", template: Some("loses-details"), ..QUICK },
+    Case { name: "one-system-message", template: Some("one-system-message"), ..QUICK },
     Case { name: "no-turn", template: Some("no-turn"), ..QUICK },
     Case { name: "context-too-small", min_context: Some(65536), ..QUICK },
     Case { name: "four-slots", server: &["-np", "4"], min_context: Some(8192), ..QUICK },

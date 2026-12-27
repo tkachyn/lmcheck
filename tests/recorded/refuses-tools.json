@@ -1,75 +1,70 @@
 [
   {
+    "request": {
+      "method": "GET",
+      "path": "/api/extra/version",
+      "body": null
+    },
     "reply": {
+      "status": 404,
+      "server": "llama.cpp",
       "body": {
         "error": {
-          "code": 404,
           "message": "File Not Found",
-          "type": "not_found_error"
+          "type": "not_found_error",
+          "code": 404
         }
-      },
-      "server": "llama.cpp",
-      "status": 404
-    },
-    "request": {
-      "body": null,
-      "method": "GET",
-      "path": "/api/extra/version"
+      }
     }
   },
   {
+    "request": {
+      "method": "GET",
+      "path": "/props",
+      "body": null
+    },
     "reply": {
+      "status": 200,
+      "server": "llama.cpp",
       "body": {
-        "bos_token": ",",
-        "build_info": "b13729-a7309679f",
-        "chat_template": "{%- if tools %}\n    {{- raise_exception('Tools are not supported.') }}\n{%- endif %}\n{%- for message in messages %}\n    {{- '<|im_start|>' + message.role + '\\n' }}\n    {%- if message.content %}\n        {{- message.content }}\n    {%- endif %}\n    {%- for call in message.tool_calls or [] %}\n        {{- '<call>{\"name\": \"' + call.function.name + '\", \"arguments\": ' }}\n        {{- call.function.arguments | tojson }}\n        {{- '}</call>' }}\n    {%- endfor %}\n    {{- '<|im_end|>\\n' }}\n{%- endfor %}\n{%- if add_generation_prompt %}\n    {{- '<|im_start|>assistant\\n' }}\n{%- endif %}",
-        "chat_template_caps": {
-          "reasoning_effort_levels": [],
-          "reasoning_effort_rejected": [],
-          "supports_object_arguments": false,
-          "supports_parallel_tool_calls": false,
-          "supports_preserve_reasoning": false,
-          "supports_reasoning_effort": false,
-          "supports_string_content": true,
-          "supports_system_role": true,
-          "supports_tool_calls": false,
-          "supports_tools": false,
-          "supports_typed_content": false
-        },
-        "cors_proxy_enabled": false,
         "default_generation_settings": {
-          "n_ctx": 8192,
           "params": {
-            "adaptive_decay": 0.8999999761581421,
-            "adaptive_target": -1.0,
-            "backend_sampling": false,
-            "chat_format": "Content-only",
-            "dry_allowed_length": 2,
-            "dry_base": 1.75,
-            "dry_multiplier": 0.0,
-            "dry_penalty_last_n": 64,
-            "dynatemp_exponent": 1.0,
+            "seed": 4294967295,
+            "temperature": 0.800000011920929,
             "dynatemp_range": 0.0,
-            "frequency_penalty": 0.0,
-            "generation_prompt": "",
-            "ignore_eos": false,
-            "lora": [],
-            "max_tokens": -1,
-            "min_keep": 0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
             "min_p": 0.05000000074505806,
-            "mirostat": 0,
-            "mirostat_eta": 0.10000000149011612,
-            "mirostat_tau": 5.0,
-            "n_discard": 0,
-            "n_keep": 0,
-            "n_predict": -1,
-            "n_probs": 0,
-            "post_sampling_probs": false,
-            "presence_penalty": 0.0,
-            "reasoning_format": "none",
-            "reasoning_in_content": false,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
             "repeat_last_n": 64,
             "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": -1,
+            "n_predict": -1,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "Content-only",
+            "reasoning_format": "none",
+            "reasoning_in_content": false,
+            "generation_prompt": "",
             "samplers": [
               "penalties",
               "dry",
@@ -81,54 +76,98 @@
               "xtc",
               "temperature"
             ],
-            "seed": 4294967295,
             "speculative.types": "none",
-            "stream": false,
-            "temperature": 0.800000011920929,
             "timings_per_token": false,
-            "top_k": 40,
-            "top_n_sigma": -1.0,
-            "top_p": 0.949999988079071,
-            "typical_p": 1.0,
-            "xtc_probability": 0.0,
-            "xtc_threshold": 0.10000000149011612
-          }
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "n_ctx": 8192
         },
-        "endpoint_metrics": false,
-        "endpoint_props": false,
-        "endpoint_slots": true,
-        "eos_token": "<|im_end|>",
-        "is_sleeping": false,
-        "media_marker": "<__media_AYU7n198cJwq7O52SKzYCYYsecPNLsDz__>",
-        "modalities": {
-          "audio": false,
-          "video": false,
-          "vision": false
-        },
+        "total_slots": 4,
         "model_alias": "/models/tiny.gguf",
         "model_ftype": "(guessed) all F32",
         "model_path": "/models/tiny.gguf",
-        "total_slots": 4,
+        "modalities": {
+          "vision": false,
+          "video": false,
+          "audio": false
+        },
+        "media_marker": "<__media_eGDacqoWRMTjDQv8ChI4xM5GNFW2MD2a__>",
+        "endpoint_slots": true,
+        "endpoint_props": false,
+        "endpoint_metrics": false,
         "ui": true,
-        "ui_settings": {}
-      },
-      "server": "llama.cpp",
-      "status": 200
-    },
-    "request": {
-      "body": null,
-      "method": "GET",
-      "path": "/props"
+        "ui_settings": {},
+        "chat_template": "{%- if tools %}\n    {{- raise_exception('Tools are not supported.') }}\n{%- endif %}\n{%- for message in messages %}\n    {{- '<|im_start|>' + message.role + '\\n' }}\n    {%- if message.content %}\n        {{- message.content }}\n    {%- endif %}\n    {%- for call in message.tool_calls or [] %}\n        {{- '<call>{\"name\": \"' + call.function.name + '\", \"arguments\": ' }}\n        {{- call.function.arguments | tojson }}\n        {{- '}</call>' }}\n    {%- endfor %}\n    {{- '<|im_end|>\\n' }}\n{%- endfor %}\n{%- if add_generation_prompt %}\n    {{- '<|im_start|>assistant\\n' }}\n{%- endif %}",
+        "chat_template_caps": {
+          "supports_object_arguments": false,
+          "supports_parallel_tool_calls": false,
+          "supports_preserve_reasoning": false,
+          "supports_reasoning_effort": false,
+          "supports_string_content": true,
+          "supports_system_role": true,
+          "supports_tool_calls": false,
+          "supports_tools": false,
+          "supports_typed_content": false,
+          "reasoning_effort_levels": [],
+          "reasoning_effort_rejected": []
+        },
+        "bos_token": ",",
+        "eos_token": "<|im_end|>",
+        "build_info": "b13729-a7309679f",
+        "is_sleeping": false,
+        "cors_proxy_enabled": false
+      }
     }
   },
   {
+    "request": {
+      "method": "GET",
+      "path": "/v1/models",
+      "body": null
+    },
     "reply": {
+      "status": 200,
+      "server": "llama.cpp",
       "body": {
+        "models": [
+          {
+            "name": "/models/tiny.gguf",
+            "model": "/models/tiny.gguf",
+            "modified_at": "",
+            "size": "",
+            "digest": "",
+            "type": "model",
+            "description": "",
+            "tags": [
+              ""
+            ],
+            "capabilities": [
+              "completion"
+            ],
+            "parameters": "",
+            "details": {
+              "parent_model": "",
+              "format": "gguf",
+              "family": "",
+              "families": [
+                ""
+              ],
+              "parameter_size": "",
+              "quantization_level": ""
+            }
+          }
+        ],
+        "object": "list",
         "data": [
           {
+            "id": "/models/tiny.gguf",
             "aliases": [
               "/models/tiny.gguf"
             ],
+            "tags": [],
+            "object": "model",
             "architecture": {
               "input_modalities": [
                 "text"
@@ -137,171 +176,306 @@
                 "text"
               ]
             },
-            "created": 1798367156,
-            "id": "/models/tiny.gguf",
+            "created": 1798372715,
+            "owned_by": "llamacpp",
             "meta": {
-              "ftype": "(guessed) all F32",
+              "vocab_type": 2,
+              "n_vocab": 151936,
               "n_ctx": 8192,
               "n_ctx_train": 131072,
               "n_embd": 32,
               "n_params": 9734240,
-              "n_vocab": 151936,
               "size": 38936960,
-              "vocab_type": 2
-            },
-            "object": "model",
-            "owned_by": "llamacpp",
-            "tags": []
+              "ftype": "(guessed) all F32"
+            }
           }
-        ],
-        "models": [
-          {
-            "capabilities": [
-              "completion"
-            ],
-            "description": "",
-            "details": {
-              "families": [
-                ""
-              ],
-              "family": "",
-              "format": "gguf",
-              "parameter_size": "",
-              "parent_model": "",
-              "quantization_level": ""
-            },
-            "digest": "",
-            "model": "/models/tiny.gguf",
-            "modified_at": "",
-            "name": "/models/tiny.gguf",
-            "parameters": "",
-            "size": "",
-            "tags": [
-              ""
-            ],
-            "type": "model"
-          }
-        ],
-        "object": "list"
-      },
-      "server": "llama.cpp",
-      "status": 200
-    },
-    "request": {
-      "body": null,
-      "method": "GET",
-      "path": "/v1/models"
+        ]
+      }
     }
   },
   {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "zq7_tool",
+              "description": "Looks up a value.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "The key to look up."
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
     "reply": {
+      "status": 400,
+      "server": "llama.cpp",
       "body": {
         "error": {
           "code": 400,
           "message": "Unable to generate parser for this template. Automatic parser generation failed: \n------------\nWhile executing CallExpression at line 2, column 24 in source:\n...{%- if tools %}↵    {{- raise_exception('Tools are not supported.') }}↵{%- endi...\n                                          ^\nError: Jinja Exception: Tools are not supported.",
           "type": "invalid_request_error"
         }
-      },
-      "server": "llama.cpp",
-      "status": 400
-    },
-    "request": {
-      "body": {
-        "messages": [
-          {
-            "content": "What is the weather today?",
-            "role": "user"
-          }
-        ],
-        "tools": [
-          {
-            "function": {
-              "description": "Looks up a value.",
-              "name": "zq7_tool",
-              "parameters": {
-                "properties": {
-                  "key": {
-                    "description": "The key to look up.",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "key"
-                ],
-                "type": "object"
-              }
-            },
-            "type": "function"
-          }
-        ]
-      },
-      "method": "POST",
-      "path": "/apply-template"
+      }
     }
   },
   {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ]
+      }
+    },
     "reply": {
+      "status": 200,
+      "server": "llama.cpp",
       "body": {
         "prompt": "<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
-      },
-      "server": "llama.cpp",
-      "status": 200
-    },
-    "request": {
-      "body": {
-        "messages": [
-          {
-            "content": "What is the weather today?",
-            "role": "user"
-          }
-        ]
-      },
-      "method": "POST",
-      "path": "/apply-template"
+      }
     }
   },
   {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          }
+        ]
+      }
+    },
     "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful zqvbaaaa for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the zqvaaaaa in the parser and tell me when it is ready."
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nYou are a careful zqvbaaaa for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the zqvaaaaa in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "The function has its new name."
+          },
+          {
+            "role": "user",
+            "content": "Thank you, now update the documentation as well."
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nThe function has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as well.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful zqvdaaaa for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the zqvcaaaa in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "The zqvbaaaa has its new name."
+          },
+          {
+            "role": "user",
+            "content": "Thank you, now update the zqvaaaaa as well."
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nYou are a careful zqvdaaaa for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the zqvcaaaa in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nThe zqvbaaaa has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the zqvaaaaa as well.<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "system",
+            "content": "Keep to the rules of the project folder."
+          },
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>system\nKeep to the rules of the project folder.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful zqvcaaaa for a small software project."
+          },
+          {
+            "role": "system",
+            "content": "Keep to the rules of the zqvbaaaa folder."
+          },
+          {
+            "role": "user",
+            "content": "What is the zqvaaaaa today?"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nYou are a careful zqvcaaaa for a small software project.<|im_end|>\n<|im_start|>system\nKeep to the rules of the zqvbaaaa folder.<|im_end|>\n<|im_start|>user\nWhat is the zqvaaaaa today?<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "zq7_question"
+          }
+        ],
+        "add_generation_prompt": true
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
       "body": {
         "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n<|im_start|>assistant\n"
-      },
-      "server": "llama.cpp",
-      "status": 200
-    },
-    "request": {
-      "body": {
-        "add_generation_prompt": true,
-        "messages": [
-          {
-            "content": "zq7_question",
-            "role": "user"
-          }
-        ]
-      },
-      "method": "POST",
-      "path": "/apply-template"
+      }
     }
   },
   {
-    "reply": {
-      "body": {
-        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n"
-      },
-      "server": "llama.cpp",
-      "status": 200
-    },
     "request": {
+      "method": "POST",
+      "path": "/apply-template",
       "body": {
-        "add_generation_prompt": false,
         "messages": [
           {
-            "content": "zq7_question",
-            "role": "user"
+            "role": "user",
+            "content": "zq7_question"
           }
-        ]
-      },
-      "method": "POST",
-      "path": "/apply-template"
+        ],
+        "add_generation_prompt": false
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n"
+      }
     }
   }
 ]

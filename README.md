@@ -53,6 +53,10 @@ If the server needs a key, set `LMCHECK_API_KEY`. The key is sent only to that s
 | `tools-not-rendered` | quick | The server accepts tools but leaves them out of the prompt |
 | `tool-history-rejected` | quick | A finished tool call in the conversation causes an error |
 | `tool-results-not-rendered` | quick | The result of a tool call is missing from the prompt |
+| `system-prompt-not-rendered` | quick | The system prompt is missing from the prompt, always or at one point of a conversation |
+| `messages-not-rendered` | quick | Messages of the conversation are missing from the prompt |
+| `tool-details-not-rendered` | quick | The prompt contains the tools, but not all of their descriptions, fields and allowed values |
+| `second-system-message` | quick | The server refuses or loses a second system message |
 | `no-generation-prompt` | quick | The prompt never tells the model that it is its turn |
 | `context-split` | quick | The context would be large enough if it were not divided between slots |
 | `context-too-small` | quick | The context is smaller than the app needs |
@@ -60,6 +64,11 @@ If the server needs a key, set `LMCHECK_API_KEY`. The key is sent only to that s
 | `model-reload` | deep | The server loads the model again for every request |
 | `prompt-unstable` | deep | The same conversation gives a different prompt a second later |
 | `prompt-reread` | deep | A follow-up message makes the server read the whole conversation again |
+
+The four checks in the middle send a sample conversation of a coding agent and account for every part of it. They do not
+search the prompt for the text that was sent, because templates escape and trim it. They change one part of the request
+and look at the prompt again: a part is lost only if the prompt stays exactly the same whatever that part contains. If
+the app can work around the loss, the advice is tried on the server first, and `fix.tried` is `true` if it helped.
 
 Quick checks never generate text. `cpu-offload` and `model-reload` apply to Ollama; llama-server does not report where
 the model is and always keeps it loaded.
@@ -92,7 +101,8 @@ report on standard output:
         "kind": "template",
         "summary": "If the original model supports tools, use its own chat template: start the server without --chat-template-file, or with the template from the model's page. Otherwise choose a model built for tools.",
         "command": "--jinja --chat-template-file <file>",
-        "needs_restart": true
+        "needs_restart": true,
+        "tried": false
       },
       "related": []
     }

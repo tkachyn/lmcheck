@@ -215,6 +215,7 @@ impl Engine for LlamaServer<'_> {
             summary,
             command: Some(command),
             needs_restart: true,
+            tried: false,
         };
         match *remedy {
             Remedy::EnableTemplates => {
@@ -228,6 +229,7 @@ impl Engine for LlamaServer<'_> {
                     .into(),
                 command: Some("--jinja --chat-template-file <file>".into()),
                 needs_restart: true,
+                tried: false,
             },
             Remedy::CorrectTemplate => Fix {
                 kind: FixKind::Template,
@@ -236,12 +238,14 @@ impl Engine for LlamaServer<'_> {
                     .into(),
                 command: Some("--jinja --chat-template-file <file>".into()),
                 needs_restart: true,
+                tried: false,
             },
             Remedy::ReadServerError => Fix {
                 kind: FixKind::Unknown,
                 summary: "The server's error message says what it could not accept.".into(),
                 command: None,
                 needs_restart: false,
+                tried: false,
             },
             Remedy::CorrectToolDefinitions => Fix {
                 kind: FixKind::Request,
@@ -250,6 +254,7 @@ impl Engine for LlamaServer<'_> {
                     .into(),
                 command: None,
                 needs_restart: false,
+                tried: false,
             },
             Remedy::RaiseContext { needed, context } => raise_context(needed, &context),
             Remedy::RemoveSplit { needed } => option(
@@ -265,18 +270,21 @@ impl Engine for LlamaServer<'_> {
                     .into(),
                 command: None,
                 needs_restart: true,
+                tried: false,
             },
             Remedy::FitOnGpu | Remedy::EnableGpu => Fix {
                 kind: FixKind::Unknown,
                 summary: "Check how many layers the server places on the GPU with -ngl.".into(),
                 command: None,
                 needs_restart: true,
+                tried: false,
             },
             Remedy::KeepLoaded => Fix {
                 kind: FixKind::Unknown,
                 summary: "Remove --sleep-idle-seconds if the server was started with it.".into(),
                 command: None,
                 needs_restart: true,
+                tried: false,
             },
         }
     }
@@ -295,6 +303,7 @@ fn raise_context(needed: u64, context: &Context) -> Fix {
         summary,
         command: Some(format!("-c {}", round_up(needed))),
         needs_restart: true,
+        tried: false,
     }
 }
 

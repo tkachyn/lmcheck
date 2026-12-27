@@ -3,6 +3,7 @@
 //! [`run`] contacts one server, runs every check that applies and returns a [`Report`]. It never prints, never exits
 //! the process and never changes anything on the server.
 
+mod account;
 mod checks;
 mod engine;
 mod http;

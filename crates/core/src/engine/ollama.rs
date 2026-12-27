@@ -279,6 +279,7 @@ impl Engine for Ollama<'_> {
             summary: summary.to_owned(),
             command,
             needs_restart: false,
+            tried: false,
         };
         match *remedy {
             Remedy::EnableTemplates | Remedy::UseToolTemplate => fix(
@@ -329,6 +330,7 @@ impl Engine for Ollama<'_> {
                         .into(),
                     command: Some(format!("OLLAMA_CONTEXT_LENGTH={needed}")),
                     needs_restart: true,
+                    tried: false,
                 }
             }
             Remedy::RemoveSplit { needed } => Fix {
@@ -336,6 +338,7 @@ impl Engine for Ollama<'_> {
                 summary: "Start the server with a larger context.".into(),
                 command: Some(format!("OLLAMA_CONTEXT_LENGTH={needed}")),
                 needs_restart: true,
+                tried: false,
             },
             Remedy::EnablePromptCache => fix(
                 FixKind::Unknown,
@@ -363,6 +366,7 @@ impl Engine for Ollama<'_> {
                         .into(),
                 command: Some("OLLAMA_KEEP_ALIVE=5m".into()),
                 needs_restart: true,
+                tried: false,
             },
         }
     }

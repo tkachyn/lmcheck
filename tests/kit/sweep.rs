@@ -115,6 +115,10 @@ random model. A finding describes the template, not the model: many models were 
 | Tools refused | {rejected} |
 | Finished tool call refused | {history} |
 | Tool result left out of the prompt | {no_results} |
+| System prompt left out | {no_system} |
+| Messages left out | {no_messages} |
+| Details of tools left out | {no_details} |
+| Second system message refused or left out | {second_system} |
 | Model not told that it is its turn | {no_turn} |
 | Time for all quick checks | median {median:.0} ms, slowest {slowest:.0} ms |
 
@@ -129,6 +133,10 @@ Generated with `cargo run --release -p lmcheck-core --example sweep`.
         rejected = with("tools-rejected"),
         history = with("tool-history-rejected"),
         no_results = with("tool-results-not-rendered"),
+        no_system = with("system-prompt-not-rendered"),
+        no_messages = with("messages-not-rendered"),
+        no_details = with("tool-details-not-rendered"),
+        second_system = with("second-system-message"),
         no_turn = with("no-generation-prompt"),
         median = median.as_secs_f64() * 1000.0,
         slowest = slowest.as_secs_f64() * 1000.0,

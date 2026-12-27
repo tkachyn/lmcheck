@@ -1,5 +1,49 @@
 // Generated from schema/report.v1.json by scripts/report-types.mjs.
 
+/**
+ * How certain a finding is.
+ */
+export type Level =
+  /**
+   * Observed directly in what the running engine produced.
+   */
+  | "proven"
+  /**
+   * Inferred from what the engine produced.
+   */
+  | "likely"
+  /**
+   * Does not match a reference, which can be deliberate.
+   */
+  | "different";
+/**
+ * A measured value.
+ */
+export type Evidence = number | string;
+/**
+ * What has to change.
+ */
+export type FixKind =
+  /**
+   * The chat template.
+   */
+  | "template"
+  /**
+   * An option of the server.
+   */
+  | "option"
+  /**
+   * The choice of model.
+   */
+  | "model"
+  /**
+   * The request the calling app sends.
+   */
+  | "request"
+  /**
+   * The cause is not known.
+   */
+  | "unknown";
 export type ErrorCode =
   /**
    * Nothing accepted the connection.
@@ -41,55 +85,27 @@ export type ErrorCode =
    * The chosen model does not exist or is not loaded.
    */
   | "model-not-available";
-/**
- * A measured value.
- */
-export type Evidence = number | string;
-/**
- * What has to change.
- */
-export type FixKind =
-  /**
-   * The chat template.
-   */
-  | "template"
-  /**
-   * An option of the server.
-   */
-  | "option"
-  /**
-   * The choice of model.
-   */
-  | "model"
-  /**
-   * The request the calling app sends.
-   */
-  | "request"
-  /**
-   * The cause is not known.
-   */
-  | "unknown";
-/**
- * How certain a finding is.
- */
-export type Level =
-  /**
-   * Observed directly in what the running engine produced.
-   */
-  | "proven"
-  /**
-   * Inferred from what the engine produced.
-   */
-  | "likely"
-  /**
-   * Does not match a reference, which can be deliberate.
-   */
-  | "different";
 
 /**
  * The result of one run.
  */
 export interface Report {
+  /**
+   * Version of this format. Fields can be added within a version, but never removed or changed.
+   */
+  schema: 1;
+  /**
+   * Version of the tool that wrote the report.
+   */
+  tool_version: string;
+  /**
+   * The engine that answered, or null if none was recognised.
+   */
+  engine: EngineInfo | null;
+  /**
+   * The model that was checked, if known.
+   */
+  model: string | null;
   /**
    * The context of the model, or null if the server does not report it, for example because the model is not
    * loaded.
@@ -100,37 +116,28 @@ export interface Report {
    */
   duration_ms: number;
   /**
-   * The engine that answered, or null if none was recognised.
-   */
-  engine: EngineInfo | null;
-  /**
-   * Why the run could not be completed, or null.
-   */
-  error: RunError | null;
-  /**
    * Faults, most important first.
    */
   findings: Finding[];
-  /**
-   * The model that was checked, if known.
-   */
-  model: string | null;
   /**
    * Ids of checks that found no fault.
    */
   passed: string[];
   /**
-   * Version of this format. Fields can be added within a version, but never removed or changed.
-   */
-  schema: 1;
-  /**
    * Checks that did not run.
    */
   skipped: Skipped[];
   /**
-   * Version of the tool that wrote the report.
+   * Why the run could not be completed, or null.
    */
-  tool_version: string;
+  error: RunError | null;
+}
+/**
+ * The program that serves the model.
+ */
+export interface EngineInfo {
+  name: string;
+  version: string | null;
 }
 /**
  * How long conversations can be, in tokens.
@@ -146,23 +153,18 @@ export interface ContextInfo {
   supported_by_model: number | null;
 }
 /**
- * The program that serves the model.
- */
-export interface EngineInfo {
-  name: string;
-  version: string | null;
-}
-/**
- * Why a run could not be completed.
- */
-export interface RunError {
-  code: ErrorCode;
-  message: string;
-}
-/**
  * One fault.
  */
 export interface Finding {
+  /**
+   * Permanent id of the check.
+   */
+  id: string;
+  level: Level;
+  /**
+   * One line for a notification.
+   */
+  title: string;
   /**
    * What was observed and what it means.
    */
@@ -175,33 +177,29 @@ export interface Finding {
   };
   fix: Fix;
   /**
-   * Permanent id of the check.
-   */
-  id: string;
-  level: Level;
-  /**
    * Ids of checks whose fault is a consequence of this one.
    */
   related: string[];
-  /**
-   * One line for a notification.
-   */
-  title: string;
 }
 /**
  * How to correct a fault. The tool never applies it.
  */
 export interface Fix {
+  kind: FixKind;
+  summary: string;
   /**
    * Options or a setting to use, with placeholders in angle brackets. Null if there is no single one.
    */
   command: string | null;
-  kind: FixKind;
   /**
    * Whether the server has to be started again.
    */
   needs_restart: boolean;
-  summary: string;
+  /**
+   * Whether the fix was tried on this server, without generating text, and the prompt then contained what had been
+   * missing.
+   */
+  tried: boolean;
 }
 /**
  * A check that did not run.
@@ -209,4 +207,11 @@ export interface Fix {
 export interface Skipped {
   id: string;
   reason: string;
+}
+/**
+ * Why a run could not be completed.
+ */
+export interface RunError {
+  code: ErrorCode;
+  message: string;
 }

@@ -21,7 +21,8 @@ fn validator_finds_violations() {
         "schema": 1, "tool_version": "0.1.0", "engine": {"name": "x", "version": null}, "model": null,
         "context": {"per_conversation": 1, "supported_by_model": null}, "duration_ms": 1, "findings": [{
             "id": "a", "level": "proven", "title": "", "detail": "", "evidence": {"n": 1, "text": "x", "r": 0.5},
-            "fix": {"kind": "option", "summary": "", "command": null, "needs_restart": true}, "related": []
+            "fix": {"kind": "option", "summary": "", "command": null, "needs_restart": true, "tried": false},
+            "related": []
         }], "passed": ["b"], "skipped": [{"id": "c", "reason": ""}],
         "error": {"code": "timeout", "message": ""}
     });

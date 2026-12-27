@@ -172,18 +172,26 @@ fn h04_qwen_coder() {
     expect(&with_template("h04", "Qwen3-Coder", Some(8192)), &[]);
 }
 
+/// A list of objects becomes `any[]` in the prompt, so the model never learns the fields of the objects.
 #[test]
 #[ignore = "needs the test kit"]
-fn h05_gpt_oss() {
-    expect(&with_template("h05", "openai-gpt-oss-120b", Some(8192)), &[]);
+fn f15_nested_tool_fields_gpt_oss() {
+    let report =
+        expect(&with_template("f15", "openai-gpt-oss-120b", Some(8192)), &["tool-details-not-rendered"]);
+    let findings = report["findings"].as_array().unwrap();
+    let finding = findings.iter().find(|finding| finding["id"] == "tool-details-not-rendered").unwrap();
+    assert_eq!(finding["fix"]["tried"], true);
 }
 
 // The templates below ignore `add_generation_prompt`, but the model still knows that it is its turn.
 
+/// The system prompt is there only while the last message comes from the user.
 #[test]
 #[ignore = "needs the test kit"]
-fn h06_mistral_nemo() {
-    expect(&with_template("h06", "mistralai-Mistral-Nemo-Instruct-2407", Some(8192)), &[]);
+fn f16_system_prompt_lost_after_a_tool_call() {
+    let template = with_template("f16", "mistralai-Mistral-Nemo-Instruct-2407", Some(8192));
+    let report = expect(&template, &["system-prompt-not-rendered"]);
+    assert_eq!(report["findings"][0]["fix"]["tried"], true);
 }
 
 #[test]

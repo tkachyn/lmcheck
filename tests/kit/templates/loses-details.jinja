@@ -1,0 +1,28 @@
+{%- set system = messages | selectattr('role', 'equalto', 'system') | first %}
+{%- if tools %}
+    {{- '<|im_start|>functions\n' }}
+    {%- for tool in tools %}
+        {{- tool.function.name + ': ' + tool.function.description + '\n' }}
+        {%- for name, field in tool.function.parameters.properties.items() %}
+            {{- '- ' + name + ' (' + field.type + '): ' + field.description + '\n' }}
+        {%- endfor %}
+    {%- endfor %}
+    {{- '<|im_end|>\n' }}
+{%- endif %}
+{%- if system and messages[-1].role == 'user' %}
+    {{- '<|im_start|>system\n' + system.content + '<|im_end|>\n' }}
+{%- endif %}
+{%- for message in messages if message.role != 'system' %}
+    {{- '<|im_start|>' + message.role + '\n' }}
+    {%- if message.tool_calls %}
+        {%- for call in message.tool_calls %}
+            {{- '<call>' + call.function.name + '</call>' }}
+        {%- endfor %}
+    {%- else %}
+        {{- message.content }}
+    {%- endif %}
+    {{- '<|im_end|>\n' }}
+{%- endfor %}
+{%- if add_generation_prompt %}
+    {{- '<|im_start|>assistant\n' }}
+{%- endif %}

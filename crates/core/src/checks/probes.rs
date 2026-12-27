@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::account::{Account, account};
 use crate::engine::{Answer, Chat, Engine, Generated, RefusalReason};
 use crate::http::{Failure, Transport};
 use crate::options::Options;
@@ -37,7 +38,17 @@ pub(super) struct Probes<'a> {
     app_tools: OnceCell<Answer<String>>,
     tool_history: OnceCell<Answer<String>>,
     two_turns: OnceCell<TwoTurns>,
+    samples: OnceCell<Samples>,
 }
+
+/// One request like those of a real app, and what happened to each of its parts.
+pub(super) struct Sample {
+    pub chat: Chat,
+    pub account: Account,
+}
+
+/// The sample requests that the server accepts, or why none can be judged.
+pub(super) type Samples = Result<Vec<Sample>, &'static str>;
 
 impl<'a> Probes<'a> {
     pub fn new(engine: &'a dyn Engine, transport: &'a dyn Transport, options: &'a Options) -> Self {
@@ -49,6 +60,7 @@ impl<'a> Probes<'a> {
             app_tools: OnceCell::new(),
             tool_history: OnceCell::new(),
             two_turns: OnceCell::new(),
+            samples: OnceCell::new(),
         }
     }
 
@@ -100,6 +112,41 @@ impl<'a> Probes<'a> {
             Err(refusal) if refusal.reason == RefusalReason::TemplatesDisabled => Some("tools disabled"),
             Err(_) => Some("tools rejected"),
         })
+    }
+
+    /// What happens to every part of one conversation, seen at each point where the model has to answer. Some templates
+    /// lose a part only at one of these points.
+    pub fn samples(&self) -> Result<&Samples, Failure> {
+        if let Some(samples) = self.samples.get() {
+            return Ok(samples);
+        }
+        let samples = self.take_samples()?;
+        Ok(self.samples.get_or_init(|| samples))
+    }
+
+    fn take_samples(&self) -> Result<Samples, Failure> {
+        let plain = Chat { messages: vec![system(), request()], ..Chat::default() };
+        if let Some(reason) = self.engine.cannot_render(&plain) {
+            return Ok(Err(reason));
+        }
+        let chats = if self.shows_tools()? { conversations() } else { conversations_without_tools() };
+        let mut samples = Vec::new();
+        for chat in chats {
+            if let Ok(account) = self.account(&chat)? {
+                samples.push(Sample { chat, account });
+            }
+        }
+        Ok(if samples.is_empty() { Err("the server refused the sample request") } else { Ok(samples) })
+    }
+
+    /// Whether the server accepts tools and puts them into the prompt.
+    pub fn shows_tools(&self) -> Result<bool, Failure> {
+        Ok(self.tools_unusable()?.is_none()
+            && self.marker_tool()?.as_ref().is_ok_and(|prompt| prompt.contains(TOOL_MARKER)))
+    }
+
+    pub fn account(&self, chat: &Chat) -> Result<Answer<Account>, Failure> {
+        account(chat, &|chat| self.engine.render(chat))
     }
 
     /// Sends a long message and then a follow-up. This uses the model.
@@ -156,6 +203,85 @@ pub(super) fn user(text: &str) -> Value {
 
 pub(super) fn question() -> Value {
     user("What is the weather today?")
+}
+
+pub(super) fn system() -> Value {
+    json!({"role": "system", "content": "You are a careful assistant for a small software project."})
+}
+
+fn request() -> Value {
+    user("Please rename the function in the parser and tell me when it is ready.")
+}
+
+/// A conversation with a coding agent that uses a tool, at the first question, after the tool has answered, and at the
+/// next question.
+fn conversations() -> Vec<Chat> {
+    let messages = [
+        system(),
+        request(),
+        json!({
+            "role": "assistant",
+            "content": "Changing the parser now.",
+            "tool_calls": [{
+                "id": CALL_ID,
+                "type": "function",
+                "function": {"name": "edit_file", "arguments": "{\"path\":\"parser\",\"edits\":[],\"mode\":\"write\"}"}
+            }]
+        }),
+        json!({"role": "tool", "tool_call_id": CALL_ID, "name": "edit_file", "content": "Two places were updated."}),
+        json!({"role": "assistant", "content": "The function has its new name."}),
+        user("Thank you, now update the documentation as well."),
+    ];
+    [2, 4, 6]
+        .into_iter()
+        .map(|count| Chat {
+            messages: messages.iter().take(count).cloned().collect(),
+            tools: vec![detailed_tool()],
+            ..Chat::default()
+        })
+        .collect()
+}
+
+/// A conversation at the first and at the second question.
+fn conversations_without_tools() -> Vec<Chat> {
+    let answer = json!({"role": "assistant", "content": "The function has its new name."});
+    let messages = [system(), request(), answer, user("Thank you, now update the documentation as well.")];
+    [2, 4]
+        .into_iter()
+        .map(|count| Chat { messages: messages.iter().take(count).cloned().collect(), ..Chat::default() })
+        .collect()
+}
+
+/// A tool with everything that tools of coding agents have: nested fields, descriptions at every level and allowed
+/// values.
+fn detailed_tool() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "edit_file",
+            "description": "Changes the text of one file.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Location relative to the project folder."},
+                    "edits": {
+                        "type": "array",
+                        "description": "Replacements in the order they are applied.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "search": {"type": "string", "description": "Exact text including indentation."},
+                                "replace": {"type": "string", "description": "New text without line numbers."}
+                            },
+                            "required": ["search", "replace"]
+                        }
+                    },
+                    "mode": {"type": "string", "description": "Whether anything is saved.", "enum": ["preview", "write"]}
+                },
+                "required": ["path", "edits"]
+            }
+        }
+    })
 }
 
 /// A long message and follow-ups, with an answer to all but the last.

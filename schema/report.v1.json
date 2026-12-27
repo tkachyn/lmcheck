@@ -1,32 +1,103 @@
 {
-  "$defs": {
-    "ContextInfo": {
-      "description": "How long conversations can be, in tokens.",
-      "properties": {
-        "per_conversation": {
-          "description": "What one conversation gets.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "supported_by_model": {
-          "description": "What the model supports, if known.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "per_conversation",
-        "supported_by_model"
-      ],
-      "type": "object"
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "description": "Version of this format. Fields can be added within a version, but never removed or changed.",
+      "const": 1
     },
+    "tool_version": {
+      "type": "string",
+      "description": "Version of the tool that wrote the report."
+    },
+    "engine": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EngineInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The engine that answered, or null if none was recognised."
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The model that was checked, if known."
+    },
+    "context": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ContextInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The context of the model, or null if the server does not report it, for example because the model is not\nloaded."
+    },
+    "duration_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0,
+      "description": "How long the run took."
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Finding"
+      },
+      "description": "Faults, most important first."
+    },
+    "passed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Ids of checks that found no fault."
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Skipped"
+      },
+      "description": "Checks that did not run."
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunError"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Why the run could not be completed, or null."
+    }
+  },
+  "required": [
+    "schema",
+    "tool_version",
+    "engine",
+    "model",
+    "context",
+    "duration_ms",
+    "findings",
+    "passed",
+    "skipped",
+    "error"
+  ],
+  "description": "The result of one run.",
+  "title": "Report",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
     "EngineInfo": {
-      "description": "The program that serves the model.",
+      "type": "object",
       "properties": {
         "name": {
           "type": "string"
@@ -42,113 +113,67 @@
         "name",
         "version"
       ],
-      "type": "object"
+      "description": "The program that serves the model."
     },
-    "ErrorCode": {
-      "oneOf": [
-        {
-          "const": "unreachable",
-          "description": "Nothing accepted the connection.",
-          "type": "string"
-        },
-        {
-          "const": "connection-lost",
-          "description": "The connection broke before the reply was complete.",
-          "type": "string"
-        },
-        {
-          "const": "timeout",
-          "description": "A request or the whole run took too long.",
-          "type": "string"
-        },
-        {
-          "const": "unauthorized",
-          "description": "The server refused the API key, or needs one.",
-          "type": "string"
-        },
-        {
-          "const": "bad-reply",
-          "description": "The reply was not in the expected format, or was too large.",
-          "type": "string"
-        },
-        {
-          "const": "unknown-engine",
-          "description": "The server is not an engine this tool knows.",
-          "type": "string"
-        },
-        {
-          "const": "unsupported-engine",
-          "description": "The server is a known engine that this tool cannot check.",
-          "type": "string"
-        },
-        {
-          "const": "not-ready",
-          "description": "The server is still starting or loading a model.",
-          "type": "string"
-        },
-        {
-          "const": "model-required",
-          "description": "The server holds several models and none was chosen.",
-          "type": "string"
-        },
-        {
-          "const": "model-not-available",
-          "description": "The chosen model does not exist or is not loaded.",
-          "type": "string"
-        }
-      ]
-    },
-    "Evidence": {
-      "anyOf": [
-        {
+    "ContextInfo": {
+      "type": "object",
+      "properties": {
+        "per_conversation": {
+          "type": "integer",
           "format": "uint64",
           "minimum": 0,
-          "type": "integer"
+          "description": "What one conversation gets."
         },
-        {
-          "format": "double",
-          "type": "number"
-        },
-        {
-          "type": "string"
+        "supported_by_model": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "What the model supports, if known."
         }
+      },
+      "required": [
+        "per_conversation",
+        "supported_by_model"
       ],
-      "description": "A measured value."
+      "description": "How long conversations can be, in tokens."
     },
     "Finding": {
-      "description": "One fault.",
+      "type": "object",
       "properties": {
-        "detail": {
-          "description": "What was observed and what it means.",
-          "type": "string"
-        },
-        "evidence": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Evidence"
-          },
-          "description": "Measured values behind the finding. Never contains prompts, messages or tool contents.",
-          "type": "object"
-        },
-        "fix": {
-          "$ref": "#/$defs/Fix"
-        },
         "id": {
-          "description": "Permanent id of the check.",
-          "type": "string"
+          "type": "string",
+          "description": "Permanent id of the check."
         },
         "level": {
           "$ref": "#/$defs/Level"
         },
+        "title": {
+          "type": "string",
+          "description": "One line for a notification."
+        },
+        "detail": {
+          "type": "string",
+          "description": "What was observed and what it means."
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "description": "Measured values behind the finding. Never contains prompts, messages or tool contents."
+        },
+        "fix": {
+          "$ref": "#/$defs/Fix"
+        },
         "related": {
-          "description": "Ids of checks whose fault is a consequence of this one.",
+          "type": "array",
           "items": {
             "type": "string"
           },
-          "type": "array"
-        },
-        "title": {
-          "description": "One line for a notification.",
-          "type": "string"
+          "description": "Ids of checks whose fault is a consequence of this one."
         }
       },
       "required": [
@@ -160,105 +185,112 @@
         "fix",
         "related"
       ],
-      "type": "object"
+      "description": "One fault."
+    },
+    "Level": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "proven",
+          "description": "Observed directly in what the running engine produced."
+        },
+        {
+          "type": "string",
+          "const": "likely",
+          "description": "Inferred from what the engine produced."
+        },
+        {
+          "type": "string",
+          "const": "different",
+          "description": "Does not match a reference, which can be deliberate."
+        }
+      ],
+      "description": "How certain a finding is."
+    },
+    "Evidence": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A measured value."
     },
     "Fix": {
-      "description": "How to correct a fault. The tool never applies it.",
+      "type": "object",
       "properties": {
-        "command": {
-          "description": "Options or a setting to use, with placeholders in angle brackets. Null if there is no single one.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "kind": {
           "$ref": "#/$defs/FixKind"
         },
-        "needs_restart": {
-          "description": "Whether the server has to be started again.",
-          "type": "boolean"
-        },
         "summary": {
           "type": "string"
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Options or a setting to use, with placeholders in angle brackets. Null if there is no single one."
+        },
+        "needs_restart": {
+          "type": "boolean",
+          "description": "Whether the server has to be started again."
+        },
+        "tried": {
+          "type": "boolean",
+          "description": "Whether the fix was tried on this server, without generating text, and the prompt then contained what had been\nmissing.",
+          "default": false
         }
       },
       "required": [
         "kind",
         "summary",
         "command",
-        "needs_restart"
+        "needs_restart",
+        "tried"
       ],
-      "type": "object"
+      "description": "How to correct a fault. The tool never applies it."
     },
     "FixKind": {
-      "description": "What has to change.",
       "oneOf": [
         {
+          "type": "string",
           "const": "template",
-          "description": "The chat template.",
-          "type": "string"
+          "description": "The chat template."
         },
         {
+          "type": "string",
           "const": "option",
-          "description": "An option of the server.",
-          "type": "string"
+          "description": "An option of the server."
         },
         {
+          "type": "string",
           "const": "model",
-          "description": "The choice of model.",
-          "type": "string"
+          "description": "The choice of model."
         },
         {
+          "type": "string",
           "const": "request",
-          "description": "The request the calling app sends.",
-          "type": "string"
+          "description": "The request the calling app sends."
         },
         {
+          "type": "string",
           "const": "unknown",
-          "description": "The cause is not known.",
-          "type": "string"
+          "description": "The cause is not known."
         }
-      ]
-    },
-    "Level": {
-      "description": "How certain a finding is.",
-      "oneOf": [
-        {
-          "const": "proven",
-          "description": "Observed directly in what the running engine produced.",
-          "type": "string"
-        },
-        {
-          "const": "likely",
-          "description": "Inferred from what the engine produced.",
-          "type": "string"
-        },
-        {
-          "const": "different",
-          "description": "Does not match a reference, which can be deliberate.",
-          "type": "string"
-        }
-      ]
-    },
-    "RunError": {
-      "description": "Why a run could not be completed.",
-      "properties": {
-        "code": {
-          "$ref": "#/$defs/ErrorCode"
-        },
-        "message": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "code",
-        "message"
       ],
-      "type": "object"
+      "description": "What has to change."
     },
     "Skipped": {
-      "description": "A check that did not run.",
+      "type": "object",
       "properties": {
         "id": {
           "type": "string"
@@ -271,103 +303,77 @@
         "id",
         "reason"
       ],
-      "type": "object"
-    }
-  },
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The result of one run.",
-  "properties": {
-    "context": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/ContextInfo"
+      "description": "A check that did not run."
+    },
+    "RunError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
         },
-        {
-          "type": "null"
+        "message": {
+          "type": "string"
         }
-      ],
-      "description": "The context of the model, or null if the server does not report it, for example because the model is not\nloaded."
-    },
-    "duration_ms": {
-      "description": "How long the run took.",
-      "format": "uint64",
-      "minimum": 0,
-      "type": "integer"
-    },
-    "engine": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/EngineInfo"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "The engine that answered, or null if none was recognised."
-    },
-    "error": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/RunError"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Why the run could not be completed, or null."
-    },
-    "findings": {
-      "description": "Faults, most important first.",
-      "items": {
-        "$ref": "#/$defs/Finding"
       },
-      "type": "array"
+      "required": [
+        "code",
+        "message"
+      ],
+      "description": "Why a run could not be completed."
     },
-    "model": {
-      "description": "The model that was checked, if known.",
-      "type": [
-        "string",
-        "null"
+    "ErrorCode": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "unreachable",
+          "description": "Nothing accepted the connection."
+        },
+        {
+          "type": "string",
+          "const": "connection-lost",
+          "description": "The connection broke before the reply was complete."
+        },
+        {
+          "type": "string",
+          "const": "timeout",
+          "description": "A request or the whole run took too long."
+        },
+        {
+          "type": "string",
+          "const": "unauthorized",
+          "description": "The server refused the API key, or needs one."
+        },
+        {
+          "type": "string",
+          "const": "bad-reply",
+          "description": "The reply was not in the expected format, or was too large."
+        },
+        {
+          "type": "string",
+          "const": "unknown-engine",
+          "description": "The server is not an engine this tool knows."
+        },
+        {
+          "type": "string",
+          "const": "unsupported-engine",
+          "description": "The server is a known engine that this tool cannot check."
+        },
+        {
+          "type": "string",
+          "const": "not-ready",
+          "description": "The server is still starting or loading a model."
+        },
+        {
+          "type": "string",
+          "const": "model-required",
+          "description": "The server holds several models and none was chosen."
+        },
+        {
+          "type": "string",
+          "const": "model-not-available",
+          "description": "The chosen model does not exist or is not loaded."
+        }
       ]
-    },
-    "passed": {
-      "description": "Ids of checks that found no fault.",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
-    },
-    "schema": {
-      "const": 1,
-      "description": "Version of this format. Fields can be added within a version, but never removed or changed.",
-      "format": "uint32",
-      "minimum": 0,
-      "type": "integer"
-    },
-    "skipped": {
-      "description": "Checks that did not run.",
-      "items": {
-        "$ref": "#/$defs/Skipped"
-      },
-      "type": "array"
-    },
-    "tool_version": {
-      "description": "Version of the tool that wrote the report.",
-      "type": "string"
     }
-  },
-  "required": [
-    "schema",
-    "tool_version",
-    "engine",
-    "model",
-    "context",
-    "duration_ms",
-    "findings",
-    "passed",
-    "skipped",
-    "error"
-  ],
-  "title": "Report",
-  "type": "object"
+  }
 }

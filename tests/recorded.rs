@@ -160,6 +160,43 @@ fn tool_history_refused() {
 }
 
 #[test]
+fn parts_of_requests_are_lost() {
+    let report = replay("loses-details");
+    let faults = ["system-prompt-not-rendered", "messages-not-rendered", "tool-details-not-rendered"];
+    assert_eq!(ids(&report), faults);
+    assert!(report.findings.iter().all(|finding| finding.level == Level::Proven));
+    assert_eq!(skip_reason(&report, "second-system-message"), "a consequence of system-prompt-not-rendered");
+
+    let [system, messages, details] = &report.findings[..] else { panic!("three findings") };
+    assert!(system.title.ends_with("after a tool call"), "{}", system.title);
+    assert_eq!((count(system, "requests_sent"), count(system, "requests_without_system_prompt")), (3, 1));
+    let missing = |finding: &Finding| match &finding.evidence["missing"] {
+        Evidence::Text(text) => text.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        missing(messages),
+        "the arguments of an earlier tool call, what the assistant wrote next to a tool call"
+    );
+    assert_eq!((count(details, "details_sent"), count(details, "details_missing")), (13, 6));
+    assert_eq!(
+        missing(details),
+        "names of fields inside other fields, descriptions of fields inside other fields, allowed values"
+    );
+    // Whether the advice helps was tried on the server; a template cannot be exchanged for a test.
+    assert!(system.fix.tried && details.fix.tried);
+    assert!(!messages.fix.tried);
+}
+
+#[test]
+fn second_system_message_refused() {
+    let finding = only_finding("one-system-message", "second-system-message");
+    assert_eq!(finding.level, Level::Different);
+    assert!(finding.title.contains("refuses"), "{}", finding.title);
+    assert!(finding.fix.tried);
+}
+
+#[test]
 fn turn_marker_missing() {
     let finding = only_finding("no-turn", "no-generation-prompt");
     assert_eq!(finding.level, Level::Likely);

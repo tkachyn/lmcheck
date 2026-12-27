@@ -1,0 +1,25 @@
+name: Wrong result
+description: lmcheck named the wrong cause, missed a fault, or reported one that is not there
+body:
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: Everything that lmcheck printed. Remove quotes from your conversation that should not be public. Please do not attach a recorded session, because it contains your files.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: truth
+    attributes:
+      label: What is really going on
+      description: What you found out yourself, or why you think that the result is wrong.
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Setup
+      placeholder: lmcheck 0.1.0, Ollama 0.40.26, qwen3:4b, OpenCode 1.19.6, Windows 11
+    validations:
+      required: true

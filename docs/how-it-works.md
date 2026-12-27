@@ -1,0 +1,50 @@
+# How `lmcheck why` finds a cause
+
+A model picks its words partly by chance. One wrong answer proves little, and so does one good answer after a change. So
+lmcheck counts: it lets the model answer several times before and after each change.
+
+1. **Repeat.** It sends the request of the wrong answer again, unchanged, usually 5 times. If the mistake does not come
+   back often enough to tell a difference, it says so and stops.
+2. **Compare.** It finds out which parts of the request reached the model. llama-server and Ollama show the prompt that
+   they build. For any other server, lmcheck makes parts of the request longer and looks whether the reported length of
+   the prompt grows. This step needs no luck: a part is lost if the prompt stays the same whatever that part contains.
+3. **Deliver.** If something was lost, it looks for a way to get it to the model, checks that everything then arrives,
+   and counts again.
+4. **Leave out.** If everything arrived, or the loss was not the reason, it leaves out settings, messages, tools and
+   descriptions of tools, first in large groups and then in smaller ones, until a small part is left without which the
+   mistake goes away. This is [delta debugging](https://www.debuggingbook.org/html/DeltaDebugger.html), with a test that
+   can only be trusted after several answers. If the part is a long text, the search goes on with its lines.
+5. **Read the answer.** It looks at what the model wrote before the server made an answer of it, because a server can
+   lose a tool call that was correct.
+6. **Confirm.** What the search has found is counted once more, and only that count is shown.
+
+A change counts only if a difference that large would come up by luck in less than 5 of 100 cases (Fisher's exact test,
+one-sided). 5 wrong answers of 5 against 1 of 5 is enough, 5 of 5 against 2 of 5 is not. A change that only replaces one
+mistake by another does not count.
+
+## What to keep in mind
+
+- It finds a change that is enough. There can be others, and the smallest one is not guaranteed.
+- Many changes are tried, and the 5 of 100 holds for each one. A cause that comes from the comparison in step 2 is
+  certain; one that comes from leaving parts out is likely. `--runs 20` makes it more certain and takes longer.
+- If the app asks for the likeliest answer (a temperature below 0.4), every answer would be the same. lmcheck then
+  repeats it once as it was, and makes the comparison at temperature 0.4. The result says so.
+- Only a mistake that can be recognised can be counted. A call of a tool that does not exist, an empty answer or a call
+  that arrives as text is recognised without help. For everything else, say which word should be in the answer or should
+  not. Whether a program that the model wrote is correct cannot be judged.
+- "The model itself" is a possible result, and so is that no cause was found.
+
+## Time
+
+The model has to answer many times. The number of answers is between about 10, if something was lost, and 100. With a
+model that answers in 2 seconds that is between half a minute and a few minutes. The search stops after 15 minutes, or
+after `--minutes`, and shows what it knows by then.
+
+## What is stored
+
+`lmcheck record` keeps the last session in one file on this computer, `~/.local/state/lmcheck/last-session.jsonl` on
+Linux, `~/Library/Application Support/lmcheck/` on macOS and `%LOCALAPPDATA%\lmcheck\` on Windows. It contains the whole
+conversation, so also the files that your agent has read. On Linux and macOS only your account can read it. Keys and other
+headers are not kept. The next recording replaces it; delete it at any time.
+
+lmcheck talks only to the server that you name. The recorder listens on this computer only.

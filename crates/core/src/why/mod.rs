@@ -38,6 +38,20 @@ pub const EXPLANATION_VERSION: u32 = 1;
 /// How many of the last requests are looked at if no answer is visibly wrong. Later ones contain the earlier ones.
 const LOOKED_AT: usize = 5;
 
+/// What a search is doing, for someone who watches it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress<'a> {
+    /// Something that does not show whether the mistake comes back.
+    Step(&'a str),
+    /// What became certain before the model had to answer again.
+    Found(&'a str),
+    /// The request is now sent like this. An [`Answer`](Self::Answer) follows for each attempt.
+    Trying(&'a str),
+    Answer {
+        is_wrong: bool,
+    },
+}
+
 /// Which answer to explain, and what is wrong with it.
 #[derive(Debug, Clone, Default)]
 pub struct Question {
@@ -161,13 +175,13 @@ pub fn explanation_schema() -> serde_json::Value {
     settings.into_generator().into_root_schema_for::<Explanation>().to_value()
 }
 
-/// Explains one answer of a session. `progress` is told what is being tried.
+/// Explains one answer of a session. `progress` is told what happens.
 #[must_use]
 pub fn explain(
     options: &Options,
     session: &Session,
     question: &Question,
-    progress: &dyn Fn(&str),
+    progress: &dyn Fn(Progress),
 ) -> Explanation {
     explain_with(&HttpTransport::new(options), options, session, question, progress)
 }
@@ -179,7 +193,7 @@ pub fn explain_with(
     options: &Options,
     session: &Session,
     question: &Question,
-    progress: &dyn Fn(&str),
+    progress: &dyn Fn(Progress),
 ) -> Explanation {
     let started = Instant::now();
     let mut explanation = Explanation {
@@ -231,7 +245,8 @@ fn asked_about(session: &Session, question: &Question) -> Option<usize> {
 
 /// The answer to explain if nobody says which one: where the last question of the user went wrong first. What an agent
 /// does after that is often only a consequence.
-fn visibly_wrong(session: &Session) -> Option<usize> {
+#[must_use]
+pub fn visibly_wrong(session: &Session) -> Option<usize> {
     let is_wrong = |turn: &&Turn| visible_mistake(turn).is_some();
     let last = session.turns.iter().rfind(is_wrong)?;
     let asked = |turn: &Turn| {
@@ -247,7 +262,7 @@ fn investigate(
     mut options: Options,
     session: &Session,
     question: &Question,
-    progress: &dyn Fn(&str),
+    progress: &dyn Fn(Progress),
     result: &mut Explanation,
 ) -> Result<(), Failure> {
     let bad_session = |text: &str| Failure::new(ErrorCode::BadSession, text);
@@ -273,7 +288,7 @@ fn investigate(
     result.engine = Some(engine.info());
     result.model = engine.model();
     let Some(number) = chosen else {
-        progress("comparing the requests with what the model receives");
+        progress(Progress::Step("comparing the requests with what the model receives"));
         let mut can_compare = false;
         let numbers =
             (1..=last).rev().filter(|number| turn(*number).is_some_and(|turn| turn.dialect().is_some()));

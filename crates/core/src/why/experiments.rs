@@ -61,8 +61,7 @@ impl Investigation<'_> {
 
     /// Whether the mistake is gone with another request.
     fn try_change(&mut self, chat: &Chat, change: String) -> Result<bool, Failure> {
-        (self.lab.progress)(&change);
-        if !self.lab.may_help(chat)? {
+        if !self.lab.may_help(chat, &change)? {
             return Ok(false);
         }
         let counts = self.lab.count(chat, &change)?;
@@ -103,7 +102,7 @@ impl Investigation<'_> {
         };
         let settings = self.engine.own_settings().into_iter().filter(|setting| !is_sent(&setting.name));
         let units: Vec<_> = settings.map(Unit::OwnSetting).collect();
-        let Some(found) = self.search_all(units, "settings of the server")? else { return Ok(false) };
+        let Some(found) = self.search_all(units, "the server's own settings")? else { return Ok(false) };
         let values = found.iter().filter_map(|unit| match unit {
             Unit::OwnSetting(setting) => Some(format!("\"{}\": {}", setting.name, setting.neutral)),
             _ => None,
@@ -132,7 +131,8 @@ impl Investigation<'_> {
         if matches!(self.lab.mistake, Mistake::BadArguments { .. }) {
             return Ok(false);
         }
-        let Some(found) = self.search_all(parts::rules(&self.chat), "limits for the arguments of tools")?
+        let Some(found) =
+            self.search_all(parts::rules(&self.chat), "the limits for the arguments of tools")?
         else {
             return Ok(false);
         };
@@ -149,10 +149,10 @@ impl Investigation<'_> {
         if units.is_empty() {
             return Ok(None);
         }
-        if self.may_help(&units, what)? {
-            return minimise(units, MAX_SEARCH, |some| self.seems_gone(some, what)).map(Some);
+        if self.may_help(&units)? {
+            return minimise(units, MAX_SEARCH, |some| self.seems_gone(some)).map(Some);
         }
-        self.rule_out(&format!("the {what}"));
+        self.rule_out(what);
         Ok(None)
     }
 
@@ -218,8 +218,12 @@ impl Investigation<'_> {
             Ok(!written.is_ok_and(|text| is_fine(without_thoughts(&prompt, &text))))
         };
         let is_gone = |lines: &[usize]| {
-            (self.lab.progress)("leaving out what the chat template adds");
-            self.lab.may_help_with(&|seed| fails(lines, seed))
+            let change = if lines.is_empty() {
+                "The prompt without a chat API"
+            } else {
+                "Without what the template adds"
+            };
+            self.lab.may_help_with(change, &|seed| fails(lines, seed))
         };
         // The answers to the bare prompt can be better for another reason.
         if is_gone(&[])? || !is_gone(&added)? {

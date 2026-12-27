@@ -101,6 +101,10 @@ impl App {
             variables: Vec::new(),
             replaced: String::new(),
         };
+        if !is_installed(program) {
+            let name = clean(&program.to_string_lossy(), 60);
+            return Err(InvalidOption::new(format!("there is no program '{name}' to start")));
+        }
         let mut replaced = Vec::new();
         for argument in &mut app.arguments {
             if let Some(text) = argument.to_str().and_then(|text| detour.replace(text)) {
@@ -221,6 +225,24 @@ impl App {
     fn cannot_start(&self, error: &std::io::Error) -> InvalidOption {
         InvalidOption::new(format!("cannot start {}: {error}", self.name))
     }
+}
+
+/// Looks where the system looks, so that a mistyped name is noticed at once.
+fn is_installed(program: &OsStr) -> bool {
+    let endings: &[&str] = if cfg!(windows) { &["", ".exe", ".cmd"] } else { &[""] };
+    let is_file = |path: &Path| {
+        endings.iter().any(|ending| {
+            let mut path = path.as_os_str().to_owned();
+            path.push(ending);
+            Path::new(&path).is_file()
+        })
+    };
+    let path = Path::new(program);
+    if path.components().count() > 1 {
+        return is_file(path);
+    }
+    std::env::var_os("PATH")
+        .is_some_and(|folders| std::env::split_paths(&folders).any(|folder| is_file(&folder.join(program))))
 }
 
 /// On Windows, the programs of npm are scripts, which are found only by their whole name.

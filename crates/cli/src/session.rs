@@ -4,7 +4,9 @@ use std::io::{BufRead, IsTerminal, Write, stderr, stdin, stdout};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use lmcheck_core::{InvalidOption, Pace, Turn, clean, group, visible_mistake, why_read_again};
+use lmcheck_core::{
+    InvalidOption, Pace, Session, Turn, clean, group, visible_mistake, visibly_wrong, why_read_again,
+};
 use serde_json::Value;
 
 use crate::page::{FAULT, LIKELY, PLAIN, Page, QUIET, STRONG};
@@ -49,15 +51,18 @@ pub fn can_ask() -> bool {
 }
 
 /// What the person said about the answers.
+#[derive(Default)]
 pub struct Reply {
     /// Counted from 1. Nothing if the person is not sure.
     pub answer: Option<usize>,
+    pub wrong: Option<String>,
     pub expected: Option<String>,
 }
 
 /// Asks which answer was wrong. Nothing if the person leaves.
-pub fn ask(turns: &[Turn]) -> Option<Reply> {
-    let usual = if turns.len() == 1 { Some(1) } else { last_wrong(turns) };
+pub fn ask(session: &Session) -> Option<Reply> {
+    let turns = &session.turns;
+    let usual = if turns.len() == 1 { Some(1) } else { visibly_wrong(session) };
     let text = match usual {
         Some(_) if turns.len() == 1 => "Press Enter to find out why, or Ctrl-C to leave: ".to_owned(),
         Some(number) => {
@@ -70,7 +75,7 @@ pub fn ask(turns: &[Turn]) -> Option<Reply> {
         if word.is_empty() {
             match usual {
                 Some(number) => break number,
-                None => return Some(Reply { answer: None, expected: None }),
+                None => return Some(Reply::default()),
             }
         }
         match word.parse::<usize>() {
@@ -78,18 +83,26 @@ pub fn ask(turns: &[Turn]) -> Option<Reply> {
             _ => say(&format!("Give a number from 1 to {}.\n", turns.len())),
         }
     };
-    let is_visible = turns.get(answer - 1).is_some_and(|turn| visible_mistake(turn).is_some());
-    let expected = if is_visible {
-        String::new()
-    } else {
-        question("What should be in it, such as the name of a tool? Enter if you do not know: ")?
+    let turn = turns.get(answer - 1)?;
+    let mut reply = Reply { answer: Some(answer), ..Reply::default() };
+    if visible_mistake(turn).is_some() {
+        return Some(reply);
+    }
+    let called = turn.answer.as_ref().and_then(|answer| answer.calls.first()).map(|call| call.name.clone());
+    let text = match &called {
+        Some(tool) => format!(
+            "What should it have done? A word such as the name of a tool, or Enter for \"not {}\": ",
+            clean(tool, 40)
+        ),
+        None => "What should be in it, such as the name of a tool? Enter if you do not know: ".to_owned(),
     };
-    Some(Reply { answer: Some(answer), expected: Some(expected).filter(|words| !words.is_empty()) })
-}
-
-/// The last answer that is wrong whatever the app wanted, counted from 1.
-pub fn last_wrong(turns: &[Turn]) -> Option<usize> {
-    turns.iter().rposition(|turn| visible_mistake(turn).is_some()).map(|index| index + 1)
+    let words = question(&text)?;
+    if words.is_empty() {
+        reply.wrong = called;
+    } else {
+        reply.expected = Some(words);
+    }
+    Some(reply)
 }
 
 fn question(text: &str) -> Option<String> {
@@ -121,27 +134,32 @@ pub fn list(turns: &[Turn], terminal: Terminal) -> String {
         page.gap();
     }
     for number in hidden + 1..=turns.len() {
-        write_turn(&mut page, turns, number);
+        let (earlier, rest) = turns.split_at(number - 1);
+        if let Some(turn) = rest.first() {
+            write_turn(&mut page, earlier, turn, number);
+        }
     }
     page.finish()
 }
 
-/// One answer of a session, counted from 1, as it is shown while it is recorded.
-pub fn describe(turns: &[Turn], number: usize, terminal: Terminal) -> String {
+/// One answer as it is shown while it is recorded. `earlier` are the ones just before it.
+pub fn describe(earlier: &[Turn], turn: &Turn, number: usize, terminal: Terminal) -> String {
     let mut page = Page::new(if terminal.is_terminal { terminal.width } else { usize::MAX });
-    write_turn(&mut page, turns, number);
+    write_turn(&mut page, earlier, turn, number);
     page.finish()
 }
 
-fn write_turn(page: &mut Page, turns: &[Turn], number: usize) {
-    const INDENT: usize = 5;
-    let (earlier, rest) = turns.split_at((number - 1).min(turns.len()));
-    let Some(turn) = rest.first() else { return };
+/// How much an app sends with a request.
+pub fn size(request: &Value) -> String {
     let count = |key: &str, noun: &str| {
-        let count = turn.request.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+        let count = request.get(key).and_then(Value::as_array).map_or(0, Vec::len);
         format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
     };
-    let size = format!("{}, {}", count("messages", "message"), count("tools", "tool"));
+    format!("{}, {}", count("messages", "message"), count("tools", "tool"))
+}
+
+fn write_turn(page: &mut Page, earlier: &[Turn], turn: &Turn, number: usize) {
+    const INDENT: usize = 5;
     let answer = match &turn.answer {
         None => "no complete answer".to_owned(),
         Some(answer) if answer.refusal.is_some() => "refused by the server".to_owned(),
@@ -154,7 +172,7 @@ fn write_turn(page: &mut Page, turns: &[Turn], number: usize) {
             format!("calls {}", names.join(", "))
         }
     };
-    let size = format!("({size}, {})", seconds(turn.duration_ms));
+    let size = format!("({}, {})", size(&turn.request), seconds(turn.duration_ms));
     page.labelled((STRONG, &format!("{number:>3}")), INDENT, &[(PLAIN, &answer), (QUIET, &size)]);
     let pace = turn.answer.as_ref().and_then(|answer| answer.pace);
     if let Some(pace) = pace.filter(|_| turn.duration_ms >= SLOW_MS) {
@@ -181,6 +199,6 @@ fn describe_pace(pace: &Pace) -> String {
     parts.join(", ")
 }
 
-fn seconds(milliseconds: u64) -> String {
+pub fn seconds(milliseconds: u64) -> String {
     format!("{:.1} s", Duration::from_millis(milliseconds).as_secs_f64())
 }

@@ -1,9 +1,9 @@
 //! Parts of a request that never reached the model, and other ways to deliver them.
 
-use super::CauseKind;
 use super::lab::Lab;
 use super::parts::{self, joined, with_other_words};
 use super::shortened::Shortened;
+use super::{CauseKind, Progress};
 use crate::account::{
     Account, Fate, Part, Role, account, helps, lost, missing_details, repeat_in_tool_descriptions,
 };
@@ -29,7 +29,7 @@ impl<'a> Sight<'a> {
         engine: &'a dyn Engine,
         transport: &'a dyn Transport,
         turn: &Turn,
-        progress: &'a dyn Fn(&str),
+        progress: &'a dyn Fn(Progress),
     ) -> Result<Option<Self>, Failure> {
         let chat = turn.chat();
         let Some(dialect) = turn.dialect() else { return Ok(None) };

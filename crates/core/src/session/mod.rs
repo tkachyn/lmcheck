@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 pub use pace::{Pace, why_read_again};
-pub use relay::Relay;
+pub use relay::{Relay, RelayEvent};
 pub(crate) use reply::reply_of;
 pub use reply::{Call, ModelAnswer};
 

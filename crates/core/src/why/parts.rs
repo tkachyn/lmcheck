@@ -476,6 +476,85 @@ pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
     joined(&names)
 }
 
+/// Names parts in a few words, for someone who watches the search.
+pub(crate) fn brief_names(chat: &Chat, units: &[Unit]) -> String {
+    /// More names than this are only counted.
+    const NAMED: usize = 3;
+    let mut messages = Vec::new();
+    let mut calls = Vec::new();
+    for unit in units {
+        match unit {
+            Unit::Message(index) => messages.push(index + 1),
+            Unit::Calls(index) => calls.push(index + 1),
+            _ => {}
+        }
+    }
+    let is_listed = |unit: &Unit| matches!(unit, Unit::Message(_) | Unit::Calls(_) | Unit::Lines(..));
+    if units.len() == 1 || (units.len() <= NAMED && !units.iter().any(is_listed)) {
+        return names(chat, units);
+    }
+    let mut names = Vec::new();
+    if !messages.is_empty() {
+        names.push(format!("the texts of {}", numbered("message", &messages)));
+    }
+    if !calls.is_empty() {
+        names.push(format!("the tool calls in {}", numbered("message", &calls)));
+    }
+    let count = |is_kind: fn(&Unit) -> bool| units.iter().filter(|unit| is_kind(unit)).count();
+    let settings = count(|unit| matches!(unit, Unit::Setting(_)));
+    if settings > 0 {
+        names.push(format!("{settings} settings"));
+    }
+    let tools = count(|unit| matches!(unit, Unit::Tool(_)));
+    if tools > 0 {
+        names.push(format!("{tools} of {} tools", chat.tools.len()));
+    }
+    let own = count(|unit| matches!(unit, Unit::OwnSetting(_)));
+    if own > 0 {
+        names.push(format!("{own} of the server's own settings"));
+    }
+    let rules = count(|unit| matches!(unit, Unit::Rules(..)));
+    if rules > 0 {
+        names.push(format!("the limits for {rules} arguments of tools"));
+    }
+    let descriptions = count(|unit| matches!(unit, Unit::Descriptions(_)));
+    if descriptions > 0 {
+        names.push(format!("the descriptions of {descriptions} tools"));
+    }
+    let lines: Vec<_> = units
+        .iter()
+        .filter_map(|unit| match unit {
+            Unit::Lines(index, start, end) => Some((*index, start + 1..end + 1)),
+            _ => None,
+        })
+        .collect();
+    if let Some((index, _)) = lines.first() {
+        let numbers: Vec<_> = lines.iter().flat_map(|(_, range)| range.clone()).collect();
+        names.push(format!("{} of {}", numbered("line", &numbers), name_of_message(chat, *index)));
+    }
+    joined(&names)
+}
+
+/// Writes 1, 2, 3, 5 as "messages 1 to 3 and 5". `numbers` are in order.
+fn numbered(noun: &str, numbers: &[usize]) -> String {
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    for number in numbers {
+        match ranges.last_mut() {
+            Some((_, last)) if *number <= *last + 1 => *last = *number,
+            _ => ranges.push((*number, *number)),
+        }
+    }
+    let mut texts: Vec<_> = ranges
+        .iter()
+        .map(|(first, last)| if first == last { first.to_string() } else { format!("{first} to {last}") })
+        .collect();
+    if texts.len() > 4 {
+        texts.truncate(3);
+        texts.push("others".to_owned());
+    }
+    format!("{noun}{} {}", if numbers.len() == 1 { "" } else { "s" }, joined(&texts))
+}
+
 pub(crate) fn joined(names: &[String]) -> String {
     match names {
         [] => String::new(),
@@ -509,7 +588,7 @@ pub(crate) fn quote(chat: &Chat, units: &[Unit]) -> Option<String> {
 mod tests {
     use serde_json::json;
 
-    use super::{Unit, descriptions, lines, names, quote, spare_tools, texts, without};
+    use super::{Unit, brief_names, descriptions, lines, names, quote, spare_tools, texts, without};
     use crate::engine::Chat;
     use crate::session::Call;
     use crate::why::mistake::Mistake;
@@ -566,6 +645,22 @@ mod tests {
         assert_eq!(without(&chat, &all[1..3]).messages[0]["content"], "a\nd");
         assert_eq!(without(&chat, &all).messages[0]["content"], "(left out)");
         assert!(lines(&chat, 1).is_empty());
+    }
+
+    #[test]
+    fn many_parts_are_named_in_a_few_words() {
+        let chat = chat();
+        let brief = |units: &[Unit]| brief_names(&chat, units);
+        assert_eq!(brief(&[Unit::Tool(1)]), "the tool write");
+        assert_eq!(
+            brief(&texts(&chat)),
+            "the texts of messages 1 and 3 to 4 and the tool calls in message 3"
+        );
+        assert_eq!(brief(&lines(&chat, 0)), "lines 1 to 4 of the system prompt");
+        let some = [Unit::Lines(0, 0, 1), Unit::Lines(0, 2, 4)];
+        assert_eq!(brief(&some), "lines 1 and 3 to 4 of the system prompt");
+        let settings = ["a", "b", "c", "d"].map(|name| Unit::Setting(name.to_owned()));
+        assert_eq!(brief(&settings), "4 settings");
     }
 
     #[test]

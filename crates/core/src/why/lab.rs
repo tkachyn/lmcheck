@@ -4,6 +4,7 @@ use std::cell::RefCell;
 
 use serde_json::{Map, Value, json};
 
+use super::Progress;
 use super::mistake::Mistake;
 use super::search::is_fewer;
 use crate::engine::{Chat, Writing, native_message};
@@ -34,7 +35,7 @@ pub(crate) struct Lab<'a> {
     pub seeds: Vec<u32>,
     /// The names that the server gave to its answers.
     pub ids: RefCell<Vec<Option<String>>>,
-    pub progress: &'a dyn Fn(&str),
+    pub progress: &'a dyn Fn(Progress),
 }
 
 impl<'a> Lab<'a> {
@@ -43,7 +44,7 @@ impl<'a> Lab<'a> {
         turn: &Turn,
         dialect: Dialect,
         runs: u32,
-        progress: &'a dyn Fn(&str),
+        progress: &'a dyn Fn(Progress),
     ) -> Self {
         Self {
             transport,
@@ -194,11 +195,12 @@ impl<'a> Lab<'a> {
     ) -> Result<(u32, u32), Failure> {
         let most = self.runs * 2;
         let mut mistakes = 0;
+        (self.progress)(Progress::Trying(what));
         for run in 1..=most {
-            let planned = if run > self.runs { most } else { self.runs };
-            (self.progress)(&format!("{what}: answer {run} of {planned}"));
             // The seeds that a search has used say nothing new.
-            mistakes += u32::from(fails(FRESH_SEEDS + run)?);
+            let is_wrong = fails(FRESH_SEEDS + run)?;
+            (self.progress)(Progress::Answer { is_wrong });
+            mistakes += u32::from(is_wrong);
             let is_better = is_fewer(self.before, (mistakes, run));
             if (run >= self.runs && is_better)
                 || mistakes * 2 > self.runs
@@ -218,32 +220,40 @@ impl<'a> Lab<'a> {
     }
 
     /// Whether the mistake seems to be gone, from as few answers as possible. For the many small steps of a search.
-    pub fn seems_gone(&self, chat: &Chat) -> Result<bool, Failure> {
-        self.is_mostly_good(0, &|seed| self.fails(chat, seed))
+    pub fn seems_gone(&self, chat: &Chat, what: &str) -> Result<bool, Failure> {
+        self.is_mostly_good(0, what, &|seed| self.fails(chat, seed))
     }
 
     /// The same for a change that is tried only once. Even with the right change, an answer can go wrong for another
     /// reason, so one of them may.
-    pub fn may_help(&self, chat: &Chat) -> Result<bool, Failure> {
-        self.may_help_with(&|seed| self.fails(chat, seed))
+    pub fn may_help(&self, chat: &Chat, what: &str) -> Result<bool, Failure> {
+        self.may_help_with(what, &|seed| self.fails(chat, seed))
     }
 
     /// The same for another way to get an answer.
-    pub fn may_help_with(&self, fails: &dyn Fn(u32) -> Result<bool, Failure>) -> Result<bool, Failure> {
-        self.is_mostly_good(1, fails)
+    pub fn may_help_with(
+        &self,
+        what: &str,
+        fails: &dyn Fn(u32) -> Result<bool, Failure>,
+    ) -> Result<bool, Failure> {
+        self.is_mostly_good(1, what, fails)
     }
 
     fn is_mostly_good(
         &self,
         mut chances: usize,
+        what: &str,
         fails: &dyn Fn(u32) -> Result<bool, Failure>,
     ) -> Result<bool, Failure> {
+        (self.progress)(Progress::Trying(what));
         let mut good = 0;
         for seed in &self.seeds {
             if good >= self.doubts() {
                 break;
             }
-            match (fails(*seed)?, chances) {
+            let is_wrong = fails(*seed)?;
+            (self.progress)(Progress::Answer { is_wrong });
+            match (is_wrong, chances) {
                 (false, _) => good += 1,
                 (true, 0) => return Ok(false),
                 (true, _) => chances -= 1,

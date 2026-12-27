@@ -23,11 +23,13 @@ pub use report::{
     ContextInfo, EngineInfo, ErrorCode, Evidence, Finding, Fix, FixKind, Level, Report, RunError,
     SCHEMA_VERSION, Skipped, report_schema,
 };
-pub use session::{Call, InvalidSession, ModelAnswer, Pace, Relay, Session, Turn, why_read_again};
+pub use session::{
+    Call, InvalidSession, ModelAnswer, Pace, Relay, RelayEvent, Session, Turn, why_read_again,
+};
 pub use text::{clean, group};
 pub use why::{
-    Cause, CauseKind, EXPLANATION_VERSION, Explanation, MistakeInfo, Question, Trial, explain, explain_with,
-    explanation_schema, visible_mistake,
+    Cause, CauseKind, EXPLANATION_VERSION, Explanation, MistakeInfo, Progress, Question, Trial, explain,
+    explain_with, explanation_schema, visible_mistake, visibly_wrong,
 };
 
 /// Version of this tool, as written in every report.

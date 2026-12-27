@@ -181,7 +181,7 @@ pub struct RecordArguments {
 
 #[derive(Debug, Args)]
 pub struct WhyArguments {
-    /// Number of the answer, as lmcheck record shows it [default: the last one that is visibly wrong]
+    /// Number of the answer, as lmcheck record shows it [default: the first that is visibly wrong after your last question]
     answer: Option<PathBuf>,
 
     /// A recorded session, or one chat request as JSON [default: the last session]
@@ -341,6 +341,10 @@ impl WhyArguments {
         Ok(options)
     }
 
+    pub fn minutes(&self) -> u64 {
+        self.minutes
+    }
+
     /// What was asked about the answer with this number.
     pub fn question(&self, turn: Option<usize>) -> Question {
         Question { turn, wrong: self.wrong.clone(), expected: self.expected.clone(), runs: self.runs }
@@ -358,14 +362,16 @@ fn set_api_key(options: &mut Options) -> Result<(), InvalidOption> {
 }
 
 fn as_address(word: &str) -> Result<&str, InvalidOption> {
-    if looks_like_address(word) {
-        Ok(word)
-    } else {
-        Err(InvalidOption::new(format!(
-            "'{}' is neither a command nor an address\n\n{OVERVIEW}",
-            clean(word, 60)
-        )))
-    }
+    if looks_like_address(word) { Ok(word) } else { Err(unknown_word(word)) }
+}
+
+pub fn unknown_word(word: &str) -> InvalidOption {
+    InvalidOption::new(format!("'{}' is neither a command nor an address\n\n{OVERVIEW}", clean(word, 60)))
+}
+
+/// Whether the first word can be the start of a command line.
+pub fn is_known(word: &str) -> bool {
+    word.starts_with('-') || ["record", "why"].contains(&word) || looks_like_address(word)
 }
 
 /// Tells an address from a mistyped word, which must not be looked up as the name of a computer.

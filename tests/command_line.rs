@@ -337,11 +337,11 @@ fn a_note_is_not_a_fault() {
     assert!(outcome.stdout.contains("\nNote      "), "{}", outcome.stdout);
 }
 
-/// The table in the readme lists the same checks as the program.
+/// The table in the documentation lists the same checks as the program.
 #[test]
-fn readme_lists_every_check() {
-    let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md")).unwrap();
-    let rows = readme.lines().filter(|line| line.contains("| quick |") || line.contains("| deep |"));
+fn documentation_lists_every_check() {
+    let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/checks.md")).unwrap();
+    let rows = page.lines().filter(|line| line.contains("| quick |") || line.contains("| deep |"));
     let rows: Vec<_> = rows.map(|row| row.replace('`', "")).collect();
     let list: Value = serde_json::from_str(&lmcheck(&["--list-checks"]).stdout).unwrap();
     let text = |check: &Value, key: &str| check[key].as_str().unwrap().to_owned();

@@ -37,6 +37,20 @@ const OWN_HEADERS: [&str; 9] = [
     "transfer-encoding",
 ];
 
+/// What happens between the app and the server.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RelayEvent<'a> {
+    /// A chat request went to the server. A [`Finished`](Self::Finished) follows in any case.
+    Asked(&'a Value),
+    Finished(Box<Turn>),
+    /// A request for an answer in a form that cannot be explained, with its path.
+    NotRecorded(&'a str),
+}
+
+/// Requests that let a model write, besides those that can be explained.
+const OTHER_FORMS: [&str; 6] =
+    ["/v1/responses", "/v1/messages", "/v1/completions", "/completion", "/infill", "/api/generate"];
+
 /// Listens on this computer only.
 pub struct Relay {
     listener: TcpListener,
@@ -93,21 +107,19 @@ impl Relay {
         format!("http://{}", self.address)
     }
 
-    /// Passes requests on until the program ends. Each chat request is handed to `keep` once its answer is complete.
-    pub fn run(&self, keep: &(dyn Fn(Turn) + Sync)) {
+    /// Passes requests on until the program ends, and tells `watch` about those that a model answers.
+    pub fn run(&self, watch: &(dyn Fn(RelayEvent) + Sync)) {
         std::thread::scope(|scope| {
             for app in self.listener.incoming().flatten() {
                 scope.spawn(move || {
-                    if let Some(turn) = self.serve(&app) {
-                        keep(turn);
-                    }
+                    self.serve(&app, watch);
                     let _ = app.shutdown(Shutdown::Both);
                 });
             }
         });
     }
 
-    fn serve(&self, app: &TcpStream) -> Option<Turn> {
+    fn serve(&self, app: &TcpStream, watch: &dyn Fn(RelayEvent)) {
         // Pieces of an answer are small and must not wait for each other.
         let _ = app.set_nodelay(true);
         let mut reader = BufReader::new(app);
@@ -121,16 +133,24 @@ impl Relay {
             Ok(passed) => passed,
             Err(rejection) => {
                 rejection.write(app);
-                return None;
+                return;
             }
         };
+        let request = Dialect::of(&head.path).and_then(|_| serde_json::from_slice::<Value>(&body).ok());
+        let path = head.path.split('?').next().unwrap_or_default();
+        if let Some(request) = &request {
+            watch(RelayEvent::Asked(request));
+        } else if head.method == "POST" && OTHER_FORMS.iter().any(|form| path.ends_with(form)) {
+            watch(RelayEvent::NotRecorded(path));
+        }
         let started = Instant::now();
         let copy = pass_on(&server, app);
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        Dialect::of(&head.path)?;
-        let request: Value = serde_json::from_slice(&body).ok()?;
-        let answer = copy.as_deref().and_then(read_answer);
-        Some(Turn { path: head.path, request, answer, duration_ms })
+        if let Some(request) = request {
+            let answer = copy.as_deref().and_then(read_answer);
+            let turn = Turn { path: head.path, request, answer, duration_ms };
+            watch(RelayEvent::Finished(Box::new(turn)));
+        }
     }
 }
 
@@ -404,7 +424,7 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use super::Relay;
+    use super::{Relay, RelayEvent};
     use crate::options::Options;
     use crate::session::Turn;
 
@@ -416,7 +436,13 @@ mod tests {
         let relay = Relay::open(&Options::new(&url).unwrap(), 0).unwrap();
         let address = relay.url().replace("http://", "");
         let (sender, turns) = mpsc::channel();
-        std::thread::spawn(move || relay.run(&move |turn| sender.send(turn).unwrap()));
+        std::thread::spawn(move || {
+            relay.run(&move |event| {
+                if let RelayEvent::Finished(turn) = event {
+                    sender.send(*turn).unwrap();
+                }
+            });
+        });
         (address, turns)
     }
 

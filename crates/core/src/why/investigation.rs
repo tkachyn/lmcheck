@@ -7,7 +7,7 @@ use super::parts::{self, Unit};
 use super::refusal::explain_refusal;
 use super::sanity::{knows_simple_things, remembers_long_text};
 use super::search::{is_fewer, minimise};
-use super::{Cause, CauseKind, Explanation, MistakeInfo, Question, Trial};
+use super::{Cause, CauseKind, Explanation, MistakeInfo, Progress, Question, Trial};
 use crate::checks::into_first_user_message;
 use crate::engine::{Chat, Engine, Remedy};
 use crate::http::{Failure, Transport};
@@ -18,6 +18,7 @@ use crate::text::without_thoughts;
 /// Attempts for one search. Enough to find one message among a hundred.
 pub(super) const MAX_SEARCH: usize = 40;
 
+const EVERYTHING_ARRIVED: &str = "Everything that your app sent reached the model.";
 pub(super) const NOTHING_LOST: &str = "losses: everything that your app sent reached the model";
 
 pub(crate) struct Investigation<'a> {
@@ -44,7 +45,7 @@ impl<'a> Investigation<'a> {
         transport: &'a dyn Transport,
         (turn, earlier): (&'a Turn, &'a [Turn]),
         question: &'a Question,
-        progress: &'a dyn Fn(&str),
+        progress: &'a dyn Fn(Progress),
         result: &'a mut Explanation,
     ) -> Result<Self, Failure> {
         let dialect = turn.dialect().ok_or_else(|| {
@@ -62,7 +63,7 @@ impl<'a> Investigation<'a> {
         if self.lab.mistake == Mistake::Refused {
             return explain_refusal(self.engine, &self.chat, &recorded, self.result);
         }
-        (self.lab.progress)("comparing the request with what the model receives");
+        self.say(Progress::Step("comparing the request with what the model receives"));
         let sight = self.sight.take();
         let can_compare = sight.is_some();
         let is_replaced = match (&sight, &self.lab.mistake) {
@@ -70,6 +71,10 @@ impl<'a> Investigation<'a> {
             _ => false,
         };
         let losses = sight.map(|sight| Losses::find(sight, &self.chat)).transpose()?.flatten();
+        let found = losses.as_ref().map(|losses| losses.describe(&self.chat));
+        if found.is_some() || can_compare {
+            self.say(Progress::Found(found.as_deref().unwrap_or(EVERYTHING_ARRIVED)));
+        }
         if self.is_fine() {
             if can_compare && losses.is_none() {
                 self.rule_out(NOTHING_LOST);
@@ -192,7 +197,7 @@ impl<'a> Investigation<'a> {
         let recorded = match self.recorded.take() {
             Some(answer) => answer,
             None => {
-                (self.lab.progress)("sending the request");
+                self.say(Progress::Step("sending the request"));
                 self.lab.answer(&self.chat, 0)?
             }
         };
@@ -259,12 +264,14 @@ impl<'a> Investigation<'a> {
         self.lab.seeds.clear();
         let mut mistakes = 0;
         let mut done = 0;
+        self.say(Progress::Trying(change));
         while done < most && (done == 0 || (mistakes > 0 && !is_fewer((mistakes, done), (0, done)))) {
             for seed in done + 1..=done + runs {
-                (self.lab.progress)(&format!("{change}: answer {seed} of {}", done + runs));
                 let answer = self.lab.answer(&self.chat, seed)?;
                 self.lab.check_accepted(&answer)?;
-                if !self.lab.mistake.is_corrected_by(&answer, &self.chat) {
+                let is_wrong = !self.lab.mistake.is_corrected_by(&answer, &self.chat);
+                self.say(Progress::Answer { is_wrong });
+                if is_wrong {
                     mistakes += 1;
                     self.lab.seeds.push(seed);
                 }
@@ -348,7 +355,7 @@ impl<'a> Investigation<'a> {
 
     /// Gives the model what it never got. Returns whether that was the cause.
     fn deliver(&mut self, losses: &Losses) -> Result<bool, Failure> {
-        (self.lab.progress)("looking for a way to deliver what is missing");
+        self.say(Progress::Step("looking for a way to deliver what is missing"));
         let Some(delivery) = losses.delivery(self.engine, &self.chat)? else {
             if self.deliver_tools(losses)? {
                 return Ok(true);
@@ -411,15 +418,19 @@ impl<'a> Investigation<'a> {
         Ok(true)
     }
 
-    pub(super) fn seems_gone(&self, units: &[Unit], what: &str) -> Result<bool, Failure> {
-        (self.lab.progress)(&format!("leaving out {what}: {} at once", units.len()));
-        self.lab.seems_gone(&parts::without(&self.chat, units))
+    pub(super) fn seems_gone(&self, units: &[Unit]) -> Result<bool, Failure> {
+        let change = format!("Without {}", parts::brief_names(&self.chat, units));
+        self.lab.seems_gone(&parts::without(&self.chat, units), &change)
+    }
+
+    pub(super) fn say(&self, progress: Progress) {
+        (self.lab.progress)(progress);
     }
 
     /// The same for the first step of a search, which decides whether there is a search at all.
-    pub(super) fn may_help(&self, units: &[Unit], what: &str) -> Result<bool, Failure> {
-        (self.lab.progress)(&format!("leaving out {what}: {} at once", units.len()));
-        self.lab.may_help(&parts::without(&self.chat, units))
+    pub(super) fn may_help(&self, units: &[Unit]) -> Result<bool, Failure> {
+        let change = format!("Without {}", parts::brief_names(&self.chat, units));
+        self.lab.may_help(&parts::without(&self.chat, units), &change)
     }
 
     /// Tries once more what a search has found. Returns whether it makes the difference.
@@ -450,10 +461,9 @@ impl<'a> Investigation<'a> {
         if settings.is_empty() {
             return Ok(false);
         }
-        let what = "settings";
         let all = parts::names(&self.chat, &settings);
-        if self.may_help(&settings, what)? {
-            let found = minimise(settings, MAX_SEARCH, |some| self.seems_gone(some, what))?;
+        if self.may_help(&settings)? {
+            let found = minimise(settings, MAX_SEARCH, |some| self.seems_gone(some))?;
             let advice = "Remove this from the request, or change its value, in the settings of the app.";
             if self.confirm(&found, CauseKind::Settings, advice)? {
                 return Ok(true);
@@ -468,13 +478,12 @@ impl<'a> Investigation<'a> {
         if texts.is_empty() {
             return Ok(false);
         }
-        let what = "texts of the conversation";
-        if self.may_help(&texts, what)? {
-            let mut found = minimise(texts.clone(), MAX_SEARCH, |some| self.seems_gone(some, what))?;
+        if self.may_help(&texts)? {
+            let mut found = minimise(texts.clone(), MAX_SEARCH, |some| self.seems_gone(some))?;
             if let [Unit::Message(index)] = found.as_slice() {
                 let lines = parts::lines(&self.chat, *index);
-                if !lines.is_empty() && self.seems_gone(&lines, "lines")? {
-                    found = minimise(lines, MAX_SEARCH, |some| self.seems_gone(some, "lines"))?;
+                if !lines.is_empty() && self.seems_gone(&lines)? {
+                    found = minimise(lines, MAX_SEARCH, |some| self.seems_gone(some))?;
                 }
             }
             let advice = "Change this text, or start a new conversation without it.";
@@ -484,7 +493,7 @@ impl<'a> Investigation<'a> {
         }
         // Without all of its instructions, a model can make the same mistake for another reason.
         let lines = parts::system_lines(&self.chat);
-        if let Some(found) = self.search_some(&lines, "lines of the system prompt")? {
+        if let Some(found) = self.search_some(&lines)? {
             let advice = "Correct or remove this part of the system prompt.";
             if self.confirm(&found, CauseKind::Conversation, advice)? {
                 return Ok(true);
@@ -499,9 +508,8 @@ impl<'a> Investigation<'a> {
         if tools.is_empty() {
             return Ok(false);
         }
-        let what = "tools";
         // Without all of them the model may have none that it needs, so only some are left out at once.
-        if let Some(found) = self.search_some(&tools, what)? {
+        if let Some(found) = self.search_some(&tools)? {
             let advice = "Switch this off in the app if you do not need it.";
             return self.confirm(&found, CauseKind::Tools, advice);
         }
@@ -514,11 +522,10 @@ impl<'a> Investigation<'a> {
         if units.is_empty() {
             return Ok(false);
         }
-        let what = "descriptions of tools";
-        let found = if self.may_help(&units, what)? {
-            Some(minimise(units, MAX_SEARCH, |some| self.seems_gone(some, what))?)
+        let found = if self.may_help(&units)? {
+            Some(minimise(units, MAX_SEARCH, |some| self.seems_gone(some))?)
         } else {
-            self.search_some(&units, what)?
+            self.search_some(&units)?
         };
         if let Some(found) = found {
             let advice = "Correct what the app says about these tools, and look whether the texts of two tools were \
@@ -536,7 +543,7 @@ impl<'a> Investigation<'a> {
         if lines.is_empty() {
             return Ok(false);
         }
-        if let Some(found) = self.search_some(&lines, "lines of the last message")? {
+        if let Some(found) = self.search_some(&lines)? {
             return self.confirm(&found, CauseKind::Conversation, "Change this text, or leave it out.");
         }
         self.rule_out("single parts of the last message");
@@ -545,7 +552,7 @@ impl<'a> Investigation<'a> {
 
     /// Looks for a part of `units` without which the answer is good, when leaving out all of them would take away too
     /// much.
-    fn search_some(&self, units: &[Unit], what: &str) -> Result<Option<Vec<Unit>>, Failure> {
+    fn search_some(&self, units: &[Unit]) -> Result<Option<Vec<Unit>>, Failure> {
         for parts in [2, 4, 8] {
             if units.is_empty() || (parts > 2 && parts > units.len()) {
                 break;
@@ -558,8 +565,8 @@ impl<'a> Investigation<'a> {
                 // A model without any tool cannot use one.
                 let is_everything =
                     self.chat.tools.len() == some.len() && matches!(some, [Unit::Tool(_), ..]);
-                if !is_rest && !is_everything && self.seems_gone(some, what)? {
-                    return minimise(some.to_vec(), MAX_SEARCH, |some| self.seems_gone(some, what)).map(Some);
+                if !is_rest && !is_everything && self.seems_gone(some)? {
+                    return minimise(some.to_vec(), MAX_SEARCH, |some| self.seems_gone(some)).map(Some);
                 }
             }
         }
@@ -580,11 +587,10 @@ impl<'a> Investigation<'a> {
         ];
         for (chat, place) in changes {
             let Some(chat) = chat else { continue };
-            (self.lab.progress)(&format!("the system prompt {place}"));
-            if !self.lab.may_help(&chat)? {
+            let change = format!("With the system prompt {place}");
+            if !self.lab.may_help(&chat, &change)? {
                 continue;
             }
-            let change = format!("With the system prompt {place}");
             let counts = self.lab.count(&chat, &change)?;
             if self.judge(change, counts) {
                 let summary =

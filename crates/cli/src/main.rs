@@ -5,6 +5,7 @@ mod arguments;
 mod output;
 mod page;
 mod record;
+mod search_log;
 mod session;
 mod terminal;
 mod text;
@@ -38,6 +39,11 @@ fn main() -> ExitCode {
         );
         print(anstream::stderr(), &text);
         // An app that forgot the address must notice.
+        return ExitCode::from(BAD_ARGUMENTS);
+    }
+    // With more words behind it, the error about a mistyped command would be about those.
+    if let Some(word) = std::env::args().nth(1).filter(|word| !arguments::is_known(word)) {
+        let _ = writeln!(anstream::stderr(), "{FAULT}error:{FAULT:#} {}", arguments::unknown_word(&word));
         return ExitCode::from(BAD_ARGUMENTS);
     }
     match Arguments::try_parse() {

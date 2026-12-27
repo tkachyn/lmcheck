@@ -2,6 +2,7 @@
 
 use serde_json::json;
 
+use super::Progress;
 use super::lab::Lab;
 use crate::engine::{Chat, Engine};
 use crate::http::Failure;
@@ -10,7 +11,7 @@ use crate::recall::{self, ANSWER_TOKENS, LONG, Tasks, cannot_judge, go_on, remem
 /// Only a model that gets every simple question wrong is called broken. Nothing if the server refuses the questions.
 pub(crate) fn knows_simple_things(lab: &Lab) -> Result<Option<bool>, Failure> {
     recall::knows_simple_things(&|chat| {
-        (lab.progress)("asking simple questions");
+        (lab.progress)(Progress::Step("asking simple questions"));
         // The settings of the app are left out, because they were looked at before.
         let answer = lab.answer(&for_model(lab, chat.clone()), 1)?;
         Ok(answer.refusal.is_none().then(|| format!("{} {}", answer.reasoning, answer.text)))
@@ -23,7 +24,7 @@ pub(crate) fn remembers_long_text(lab: &Lab, engine: &dyn Engine) -> Result<Opti
         return Ok(None);
     }
     let ask = |chat: &Chat| {
-        (lab.progress)("asking the model to repeat a list");
+        (lab.progress)(Progress::Step("asking the model to repeat a list"));
         let mut chat = for_model(lab, chat.clone());
         lab.limit(&mut chat, ANSWER_TOKENS);
         let words = chat.messages.iter().map(|message| message.to_string().split(' ').count()).sum::<usize>();

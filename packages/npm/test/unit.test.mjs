@@ -42,7 +42,8 @@ test("passes every option on", async (context) => {
     apiKey: "secret",
     timeoutMs: 4000,
   });
-  assert.equal(report.model, "--deep");
+  const posted = seen.filter(({ body }) => body);
+  assert.ok(posted.length > 0 && posted.every(({ body }) => body.model === "--deep"));
   assert.ok(seen.every(({ headers }) => headers.authorization === "Bearer secret"));
   assert.ok(seen.some(({ body }) => isDeepStrictEqual(body?.tools, [tool])));
   assert.ok(report.findings.some(({ id }) => id === "context-too-small"));
@@ -62,6 +63,9 @@ test("rejects unusable options", async () => {
   await assert.rejects(check({ url: "ftp://127.0.0.1", binaryPath }), isError("bad-options"));
   await assert.rejects(check({ url: "http://127.0.0.1:9", tools: [{}], binaryPath }), isError("bad-options"));
   await assert.rejects(check({ url: "http://127.0.0.1:9\0", binaryPath }), isError("bad-options"));
+  await assert.rejects(check({ url: "http://127.0.0.1:9", minContext: 0.5, binaryPath }), (error) => {
+    return isError("bad-options")(error) && !error.message.includes("--help");
+  });
 });
 
 test("stops when the caller aborts", async (context) => {
@@ -82,6 +86,11 @@ test("enforces the total time limit", async (context) => {
   const started = performance.now();
   await assert.rejects(check({ url, binaryPath, totalTimeoutMs: 300 }), isError("timeout"));
   assert.ok(performance.now() - started < 3000);
+});
+
+test("accepts a time limit of any length", async () => {
+  const report = await check({ url: "http://127.0.0.1:9", binaryPath, totalTimeoutMs: Number.MAX_SAFE_INTEGER });
+  assert.equal(report.error?.code, "unreachable");
 });
 
 test("reports a program that does not work", async () => {

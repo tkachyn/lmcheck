@@ -77,7 +77,7 @@ test("shows one warning for a broken server", async (context) => {
   const [{ variant, title, message }] = app.toasts;
   assert.equal(variant, "warning");
   assert.equal(title, "TINY: The model never sees your tools");
-  assert.match(message, /start the server with its own chat template/);
+  assert.match(message, /use its own chat template/);
 
   const requests = seen.length;
   app.reply();
@@ -155,7 +155,14 @@ test("is silent about an unknown server", async (context) => {
   await start(context, app);
   app.select("tiny");
   await settled(seen);
-  assert.notEqual(seen.length, 0);
+  assert.ok(!seen.includes("/"), "looked for another engine before the first reply");
+  app.reply();
+  await settled(seen);
+  assert.ok(seen.includes("/"));
+  const requests = seen.length;
+  app.reply();
+  await settled(seen);
+  assert.equal(seen.length, requests, "the server was checked again");
   assert.deepEqual(app.toasts, []);
 });
 
@@ -207,12 +214,18 @@ test("warns when the server has too little context for OpenCode", async (context
 
 test("stops when OpenCode ends it", async (context) => {
   const seen = [];
-  const url = await serve(context, (request) => void seen.push(request.url));
+  const closed = Promise.withResolvers();
+  const url = await serve(context, (request) => {
+    seen.push(request.url);
+    request.socket.on("close", closed.resolve);
+  });
   const app = host({ models: [model(url)] });
   const stop = await start(context, app);
   app.select("tiny");
   await settled(seen);
   await stop();
+  // The connection closes only when the program has ended.
+  await closed.promise;
   await settled(seen);
   assert.deepEqual(app.toasts, []);
   assert.deepEqual(app.handlers, {});

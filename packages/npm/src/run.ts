@@ -5,6 +5,8 @@ import type { Report } from "./report.js";
 
 const BAD_ARGUMENTS = 3;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+/** Node ends a longer timer at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
 interface Run {
   args: string[];
@@ -35,7 +37,7 @@ export function runLmcheck(run: Run): Promise<Report> {
     const onAbort = () => fail(signal?.reason);
     const timer = setTimeout(
       () => fail(new LmcheckError("timeout", `lmcheck did not finish within ${run.totalTimeoutMs} ms`)),
-      run.totalTimeoutMs,
+      Math.min(run.totalTimeoutMs, MAX_TIMER_MS),
     );
     signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -56,7 +58,7 @@ export function runLmcheck(run: Run): Promise<Report> {
       end(() => {
         const message = stderr?.trim();
         if (code === BAD_ARGUMENTS) {
-          return reject(new LmcheckError("bad-options", message?.replace(/^error: /, "") || "bad options"));
+          return reject(new LmcheckError("bad-options", optionError(message)));
         }
         try {
           resolve(JSON.parse(stdout ?? "") as Report);
@@ -78,6 +80,15 @@ function start(program: string, args: string[], env: NodeJS.ProcessEnv): ChildPr
     return spawn(program, args, { env, shell: false, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   } catch (cause) {
     // Node refuses some arguments itself, for example text with a null character.
-    throw new LmcheckError("bad-options", cause instanceof Error ? cause.message : String(cause), { cause });
+    const message = cause instanceof Error ? cause.message : String(cause);
+    const isArgument = String((cause as NodeJS.ErrnoException).code).startsWith("ERR_INVALID_ARG");
+    if (isArgument) throw new LmcheckError("bad-options", message, { cause });
+    throw new LmcheckError("failed", `lmcheck could not be started: ${message}`, { cause });
   }
+}
+
+/** The message of the program without the hints that only help on a command line. */
+function optionError(stderr = ""): string {
+  const [message = ""] = stderr.replace(/^error: /, "").split(/\n\s*\n/);
+  return message || "bad options";
 }

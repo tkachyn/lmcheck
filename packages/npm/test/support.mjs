@@ -35,7 +35,8 @@ export function recording(name, seen = []) {
     const exchange = exchanges.find(
       ({ request: known }) => known.path === request.url && isDeepStrictEqual(known.body ?? {}, unnamed),
     );
-    const { status, body: reply } = exchange?.reply ?? { status: 404, body: {} };
+    const isKnown = exchanges.some(({ request: known }) => known.path === request.url);
+    const { status, body: reply } = exchange?.reply ?? { status: isKnown ? 400 : 404, body: {} };
     response.writeHead(status, { Server: "llama.cpp" }).end(JSON.stringify(reply));
   };
 }

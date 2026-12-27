@@ -1,4 +1,8 @@
 {
   "private": true,
-  "workspaces": ["packages/*"]
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "build": "npm run build -w lmcheck && npm run build -w @lmcheck/opencode",
+    "test": "npm test -w lmcheck && npm test -w @lmcheck/opencode"
+  }
 }

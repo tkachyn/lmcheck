@@ -36,7 +36,10 @@ const plugin: Plugin.Definition = {
       let next: State = "checked";
       try {
         if (await isOnThisComputer(context.client)) {
-          const report = await check({ ...target.options, ...program, signal: stopped.signal });
+          // Asking Ollama for a prompt can load a model again that another app loaded with its own settings. After a
+          // reply, the model runs with the settings of OpenCode.
+          const engine = afterReply ? "auto" : "llama-server";
+          const report = await check({ ...target.options, ...program, engine, signal: stopped.signal });
           if (!stopped.signal.aborted) next = await handle(target, report, key, afterReply);
         } else {
           next = "done";
@@ -48,7 +51,7 @@ const plugin: Plugin.Definition = {
     };
 
     const handle = async (target: Target, report: Report, key: string, afterReply: boolean): Promise<State> => {
-      if (report.error) return report.error.code === "unknown-engine" ? "done" : "checked";
+      if (report.error) return afterReply && report.error.code === "unknown-engine" ? "done" : "checked";
       const finding = report.findings.find(({ level }) => level === "proven" || level === "likely");
       if (!finding) return afterReply ? "done" : "checked";
 

@@ -13,13 +13,13 @@ export interface CheckOptions {
   model?: string;
   /** Also run checks that generate text. They use the model, and can push a conversation out of the server's cache. */
   deep?: boolean;
-  /** Tokens of context that the app needs. */
+  /** Tokens that every conversation of the app needs. Without it, a context that is too small is not reported. */
   minContext?: number;
   /** The tool definitions that the app sends, in the format of the chat completions API. */
   tools?: readonly unknown[];
   /** Key for the server, sent as a bearer token. */
   apiKey?: string;
-  /** Time limit for each request to the server, in milliseconds. Default: 5000. */
+  /** Time limit for each request that does not use the model, in milliseconds. Default: 5000. */
   timeoutMs?: number;
   /** Time limit for the whole call, in milliseconds. Default: 35000. */
   totalTimeoutMs?: number;

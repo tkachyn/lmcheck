@@ -1,0 +1,23 @@
+[package]
+name = "lmcheck"
+description = "Says what is broken or slow in a local model setup, why, and how to fix it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+clap.workspace = true
+lmcheck-core = { path = "../core" }
+serde_json.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+
+[[test]]
+name = "kit"
+path = "../../tests/kit.rs"
+
+[lints]
+workspace = true

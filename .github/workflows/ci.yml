@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - id: kit
+        uses: actions/cache@v4
+        with:
+          path: |
+            .kit/build/bin
+            .kit/llama.cpp/models/templates
+            .kit/tiny.gguf
+          key: kit-${{ runner.os }}-${{ hashFiles('tests/kit/llama-cpp-commit.txt', 'tests/kit/make_tiny_model.py', 'tests/kit/setup.sh') }}
+      - if: steps.kit.outputs.cache-hit != 'true'
+        run: tests/kit/setup.sh
+      - run: cargo test --workspace --locked -- --ignored

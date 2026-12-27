@@ -1,0 +1,6 @@
+/target
+.kit/
+node_modules/
+dist/
+*.tgz
+__pycache__/

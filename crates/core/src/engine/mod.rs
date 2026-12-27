@@ -8,7 +8,7 @@ mod ollama;
 
 use std::time::Duration;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 pub(crate) use detect::{detect, detect_any};
 pub(crate) use ollama::native_message;
@@ -24,6 +24,17 @@ pub enum EngineChoice {
     Auto,
     LlamaServer,
     Ollama,
+}
+
+/// A setting that the person who runs the server has changed.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct OwnSetting {
+    pub name: String,
+    pub value: Value,
+    /// What a request can send so that it has no effect.
+    pub neutral: Value,
+    /// Whether only the engine's own API takes it.
+    pub is_native: bool,
 }
 
 /// One engine with one selected model.
@@ -60,6 +71,9 @@ pub(crate) trait Engine {
     /// How many parameters the model has, if the server says so.
     fn parameters(&self) -> Option<u64>;
 
+    /// Settings that the server uses by itself for every request, and that change how the model picks its words.
+    fn own_settings(&self) -> Vec<OwnSetting>;
+
     /// Where the running model is, or why it is not known.
     fn residency(&self) -> Result<Residency, &'static str>;
 
@@ -85,8 +99,35 @@ pub(crate) struct Chat {
     pub add_generation_prompt: Option<bool>,
     /// Other settings of the request of an app, in the words of the API it uses.
     pub extra: Map<String, Value>,
+    /// Settings in the words of the engine. Ollama does not take them in its chat completions API.
+    pub own: Map<String, Value>,
     /// Asks for another context than the server uses by itself. Only Ollama can do that for one request.
     pub context: Option<u64>,
+}
+
+impl OwnSetting {
+    /// Those of the known settings that the server has changed. `value_of` gives the value that it uses.
+    fn unusual(
+        known: &[(&str, f64)],
+        is_native: bool,
+        value_of: impl Fn(&str) -> Option<Value>,
+    ) -> Vec<Self> {
+        let is_other = |value: &Value, usual: f64| {
+            // Servers store these as numbers with less precision.
+            value.as_f64().is_some_and(|value| (value - usual).abs() > 1e-4)
+        };
+        known
+            .iter()
+            .filter_map(|(name, usual)| Some((*name, *usual, value_of(name)?)))
+            .filter(|(_, usual, value)| is_other(value, *usual))
+            .map(|(name, usual, value)| Self {
+                name: name.to_owned(),
+                value,
+                neutral: json!(usual),
+                is_native,
+            })
+            .collect()
+    }
 }
 
 impl Chat {

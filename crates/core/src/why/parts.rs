@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::mistake::{Mistake, known_call};
-use crate::engine::Chat;
+use crate::engine::{Chat, OwnSetting};
 use crate::options::tool_name;
 use crate::session::{role, text_of};
 use crate::text::clean;
@@ -13,10 +13,12 @@ const LEFT_OUT: &str = "(left out)";
 /// More pieces than this would take too many answers.
 const MAX_PIECES: usize = 64;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Unit {
     /// The path of a setting in the request, such as `temperature` or `options/top_k`.
     Setting(String),
+    /// A setting that the server uses by itself.
+    OwnSetting(OwnSetting),
     /// The text of a message, and what the model thought before it.
     Message(usize),
     /// The arguments of the tool calls in a message.
@@ -26,6 +28,8 @@ pub(crate) enum Unit {
     Tool(usize),
     /// What a tool and its fields are said to be for.
     Descriptions(usize),
+    /// What a tool allows as the value of a field, at this place in its definition.
+    Rules(usize, String),
 }
 
 /// Where engines and apps keep what the model thought.
@@ -95,6 +99,11 @@ pub(crate) fn system_prompt(chat: &Chat) -> Option<String> {
     if ["system", "developer"].contains(&role(first)) { text_of(first) } else { None }
 }
 
+/// The lines of the system prompt.
+pub(crate) fn system_lines(chat: &Chat) -> Vec<Unit> {
+    if system_prompt(chat).is_some() { lines(chat, 0) } else { Vec::new() }
+}
+
 /// Tools that nothing depends on: they were not called before, and the mistake is not about them.
 pub(crate) fn spare_tools(chat: &Chat, mistake: &Mistake) -> Vec<Unit> {
     let calls = chat.messages.iter().filter_map(|message| message.get("tool_calls")?.as_array()).flatten();
@@ -119,6 +128,84 @@ pub(crate) fn descriptions(chat: &Chat) -> Vec<Unit> {
     plain.iter_mut().for_each(drop_descriptions);
     let tools = chat.tools.iter().zip(&plain).enumerate();
     tools.filter(|(_, (tool, plain))| tool != plain).map(|(index, _)| Unit::Descriptions(index)).collect()
+}
+
+/// Whether this part of a schema limits what a value can be. Without it, every value is allowed.
+fn is_rule(key: &str) -> bool {
+    !["description", "title", "default", "examples", "properties", "items", "required"].contains(&key)
+}
+
+/// Every field of a tool for which only some values are allowed.
+pub(crate) fn rules(chat: &Chat) -> Vec<Unit> {
+    let mut units = Vec::new();
+    for (index, tool) in chat.tools.iter().enumerate() {
+        if let Some(parameters) = tool.pointer("/function/parameters") {
+            find_rules(parameters, "/function/parameters", &mut |place| {
+                units.push(Unit::Rules(index, place))
+            });
+        }
+    }
+    units
+}
+
+fn find_rules(schema: &Value, place: &str, found: &mut dyn FnMut(String)) {
+    let escape = |key: &str| key.replace('~', "~0").replace('/', "~1");
+    for (key, field) in schema.get("properties").and_then(Value::as_object).into_iter().flatten() {
+        let place = format!("{place}/properties/{}", escape(key));
+        if field.as_object().is_some_and(|field| field.keys().any(|key| is_rule(key))) {
+            found(place.clone());
+        }
+        find_rules(field, &place, found);
+    }
+    if let Some(items) = schema.get("items").filter(|items| items.is_object()) {
+        find_rules(items, &format!("{place}/items"), found);
+    }
+}
+
+/// The request with the name and the arguments of the call in front of every result, in the order of the calls.
+/// Nothing if the model cannot mix them up.
+pub(crate) fn with_named_results(chat: &Chat) -> Option<Chat> {
+    let mut named = chat.clone();
+    let mut has_several = false;
+    for (index, message) in chat.messages.iter().enumerate() {
+        let calls = message.get("tool_calls").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+        let results = named.messages.get_mut(index + 1..)?;
+        let count = results.iter().take_while(|message| role(message) == "tool").count();
+        let Some(results) = results.get_mut(..count).filter(|results| calls.len() > 1 && results.len() > 1)
+        else {
+            continue;
+        };
+        let place = |result: &Value| {
+            let id = result.get("tool_call_id").filter(|id| id.is_string())?;
+            calls.iter().position(|call| call.get("id") == Some(id))
+        };
+        if results.iter().any(|result| place(result).is_none()) {
+            continue;
+        }
+        has_several = true;
+        results.sort_by_key(|result| place(result));
+        for result in results {
+            let call = place(result).and_then(|place| known_call(calls.get(place)?));
+            if let Some((call, text)) = call.zip(text_of(result)) {
+                set_text(result, &format!("Result of {} {}:\n{text}", call.name, call.arguments));
+            }
+        }
+    }
+    has_several.then_some(named)
+}
+
+/// Whether the results of several calls stand in another order than the calls.
+pub(crate) fn has_mixed_results(chat: &Chat) -> bool {
+    let ids = |key: &str, values: &[Value]| -> Vec<Value> {
+        values.iter().filter_map(|value| value.get(key).cloned()).collect()
+    };
+    chat.messages.iter().enumerate().any(|(index, message)| {
+        let calls = message.get("tool_calls").and_then(Value::as_array).map(|calls| ids("id", calls));
+        let results: Vec<_> = chat.messages.iter().skip(index + 1).cloned().collect();
+        let results = results.split(|message| role(message) != "tool").next().unwrap_or_default();
+        let results = ids("tool_call_id", results);
+        calls.is_some_and(|calls| results.len() == calls.len() && results != calls)
+    })
 }
 
 fn drop_descriptions(value: &mut Value) {
@@ -203,6 +290,16 @@ pub(crate) fn without(chat: &Chat, units: &[Unit]) -> Chat {
                 }
                 None => _ = chat.extra.shift_remove(path),
             },
+            Unit::OwnSetting(setting) => {
+                let place = if setting.is_native { &mut chat.own } else { &mut chat.extra };
+                place.insert(setting.name.clone(), setting.neutral.clone());
+            }
+            Unit::Rules(index, place) => {
+                let field = chat.tools.get_mut(*index).and_then(|tool| tool.pointer_mut(place));
+                if let Some(rules) = field.and_then(Value::as_object_mut) {
+                    rules.retain(|key, _| !is_rule(key));
+                }
+            }
             Unit::Descriptions(index) => _ = chat.tools.get_mut(*index).map(drop_descriptions),
             Unit::Tool(_) => {}
         }
@@ -283,6 +380,22 @@ pub(crate) fn name_of_message(chat: &Chat, index: usize) -> String {
     }
 }
 
+/// The field of a tool, such as `path of read`.
+fn name_of_rule(chat: &Chat, unit: &Unit) -> Option<String> {
+    let Unit::Rules(index, place) = unit else { return None };
+    let tool = chat.tools.get(*index).and_then(tool_name)?;
+    let field = place.trim_start_matches("/function/parameters/properties/").replace("/properties/", ".");
+    let field = field.replace("/items", "[]").replace("~1", "/").replace("~0", "~");
+    Some(format!("{} of {}", clean(&field, 60), clean(tool, 60)))
+}
+
+/// Servers keep numbers with less precision, which gives many digits.
+fn short_number(value: &Value) -> String {
+    let Some(number) = value.as_f64() else { return clean(&value.to_string(), 20) };
+    let text = format!("{number:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
 /// Names several parts in one phrase.
 pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
     if units.len() > 4 && *units == *texts(chat) {
@@ -313,6 +426,20 @@ pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
             _ => None,
         })
         .collect();
+    let own = units.iter().filter_map(|unit| match unit {
+        Unit::OwnSetting(setting) => Some(format!("{} ({})", setting.name, short_number(&setting.value))),
+        _ => None,
+    });
+    let own: Vec<_> = own.collect();
+    match own.as_slice() {
+        [] => {}
+        [one] => names.push(format!("the server's own setting {one}")),
+        many => names.push(format!("the server's own settings {}", joined(many))),
+    }
+    let rules: Vec<_> = units.iter().filter_map(|unit| name_of_rule(chat, unit)).collect();
+    if !rules.is_empty() {
+        names.push(format!("the limits for {}", joined(&rules)));
+    }
     match settings.as_slice() {
         [] => {}
         [one] => names.push(format!("the setting {one}")),
@@ -371,7 +498,7 @@ pub(crate) fn quote(chat: &Chat, units: &[Unit]) -> Option<String> {
             let text = chat.tools.get(*index)?.pointer("/function/description")?.as_str()?;
             return Some(clean(text, 160));
         }
-        Unit::Tool(_) | Unit::Setting(_) => return None,
+        Unit::Tool(_) | Unit::Setting(_) | Unit::OwnSetting(_) | Unit::Rules(..) => return None,
     };
     let text = text_of(chat.messages.get(index)?)?;
     let lines: Vec<_> = text.lines().skip(range.start).take(range.len()).collect();

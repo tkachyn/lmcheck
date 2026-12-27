@@ -1,0 +1,98 @@
+//! What a chat template puts into a prompt by itself, such as a date or rules for the model.
+
+use std::collections::BTreeSet;
+
+use serde_json::Value;
+
+use crate::engine::Chat;
+
+/// Shorter texts of a request can be part of any sentence.
+const LONG_ENOUGH: usize = 8;
+/// Fewer words are only marks, such as the name of a role.
+const MIN_WORDS: usize = 3;
+
+/// Positions of the lines that have nothing from the request in them.
+pub(crate) fn lines(prompt: &str, chat: &Chat) -> Vec<usize> {
+    let mut known = BTreeSet::new();
+    chat.messages.iter().chain(&chat.tools).for_each(|value| collect(value, &mut known));
+    let is_own = |line: &str| {
+        known.iter().any(|text| {
+            text.contains(line) || (text.chars().count() >= LONG_ENOUGH && line.contains(text.as_str()))
+        })
+    };
+    let lines = prompt.lines().map(plain).enumerate();
+    lines
+        .filter(|(_, line)| line.split_whitespace().count() >= MIN_WORDS && !is_own(line))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// Every line of every text, and the names of all fields.
+fn collect(value: &Value, known: &mut BTreeSet<String>) {
+    let mut add = |text: &str| known.extend(text.lines().map(|line| line.trim().to_owned()));
+    match value {
+        Value::String(text) => add(text),
+        Value::Array(items) => items.iter().for_each(|item| collect(item, known)),
+        Value::Object(fields) => {
+            fields.keys().for_each(|key| add(key));
+            fields.values().for_each(|field| collect(field, known));
+        }
+        _ => {}
+    }
+}
+
+/// A line without the marks around it.
+fn plain(line: &str) -> &str {
+    let mut line = line.trim();
+    while let Some((_, rest)) = line.strip_prefix('<').and_then(|rest| rest.split_once('>')) {
+        line = rest.trim();
+    }
+    while let Some((rest, _)) = line.strip_suffix('>').and_then(|rest| rest.rsplit_once('<')) {
+        line = rest.trim();
+    }
+    line
+}
+
+/// The prompt without these lines. Marks that stand in them stay.
+pub(crate) fn without(prompt: &str, lines: &[usize]) -> String {
+    let keep = |(index, line): (usize, &str)| {
+        if !lines.contains(&index) {
+            return Some(line.to_owned());
+        }
+        let rest = line.replacen(plain(line), "", 1);
+        (!rest.trim().is_empty()).then_some(rest)
+    };
+    let text: Vec<_> = prompt.split('\n').enumerate().filter_map(keep).collect();
+    text.join("\n")
+}
+
+/// The texts of these lines.
+pub(crate) fn texts<'a>(prompt: &'a str, lines: &[usize]) -> Vec<&'a str> {
+    lines.iter().filter_map(|index| prompt.split('\n').nth(*index)).map(plain).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{lines, texts, without};
+    use crate::engine::Chat;
+
+    #[test]
+    fn finds_what_the_template_says_by_itself() {
+        let chat = Chat {
+            messages: vec![
+                json!({"role": "system", "content": "Be kind.\nToday is Monday."}),
+                json!({"role": "user", "content": "Go on now please"}),
+            ],
+            tools: vec![json!({"function": {"name": "read_file", "description": "Reads a file."}})],
+            ..Chat::default()
+        };
+        let prompt = "<|start|>system\nBe kind.\nToday is Monday.\nThe date is 26 Jul 2024<|end|>\n\
+                      {\"name\": \"read_file\", \"description\": \"Reads a file.\"}\n<|start|>user\nGo on now please<|end|>\n";
+        let added = lines(prompt, &chat);
+        assert_eq!(texts(prompt, &added), ["The date is 26 Jul 2024"]);
+        assert_eq!(without(prompt, &added), prompt.replace("The date is 26 Jul 2024", ""));
+        assert_eq!(without(prompt, &[]), prompt);
+    }
+}

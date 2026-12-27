@@ -1,0 +1,231 @@
+//! Experiments that change more than one part of a request, or something that is not in the request at all.
+
+use super::investigation::{Investigation, MAX_SEARCH, advice};
+use super::losses::Losses;
+use super::mistake::{Mistake, is_tool};
+use super::parts::{self, Unit};
+use super::search::minimise;
+use super::{CauseKind, added};
+use crate::checks::contains_call;
+use crate::engine::{Chat, Remedy};
+use crate::http::Failure;
+use crate::options::tool_name;
+use crate::report::{Fix, FixKind};
+use crate::session::history::{first_new_text, original};
+use crate::text::{clean, without_thoughts};
+
+/// Tells whether what the model wrote, without its thoughts, is free of the mistake.
+type IsFine = Box<dyn Fn(&str) -> bool>;
+
+impl Investigation<'_> {
+    /// Puts back what the app changed or left out of the earlier conversation.
+    pub(super) fn restore_history(&mut self) -> Result<bool, Failure> {
+        let Some(original) = original(self.earlier, self.turn) else { return Ok(false) };
+        let place = format!("request {}", original.turn);
+        let chat = Chat { messages: original.messages, ..self.chat.clone() };
+        (self.lab.progress)(&format!("putting back the conversation as it was in {place}"));
+        if !self.lab.seems_gone(&chat)? {
+            self.rule_out("what your app changed in the earlier conversation");
+            return Ok(false);
+        }
+        let change = format!("With the earlier conversation as it was in {place}");
+        let counts = self.lab.count(&chat, &change)?;
+        if !self.judge(change, counts) {
+            return Ok(false);
+        }
+        self.result.quote = first_new_text(&chat.messages, &self.chat.messages).map(|text| clean(&text, 160));
+        let summary = format!(
+            "Your app changed the earlier conversation after {place}, probably to shorten it. Something that the model \
+             needs was lost or came out wrong."
+        );
+        let text = "Correct what the app writes in place of the old messages, or let it keep more of them.";
+        self.conclude(CauseKind::Rewritten, summary, advice(FixKind::Request, text, true));
+        Ok(true)
+    }
+
+    /// Sends the tools that got lost before the others. Programs that pass on only some of them take the first ones.
+    pub(super) fn deliver_tools(&mut self, losses: &Losses) -> Result<bool, Failure> {
+        let lost = losses.lost_tools();
+        if lost.is_empty() || lost.len() == self.chat.tools.len() {
+            return Ok(false);
+        }
+        let mut chat = self.chat.clone();
+        let tools = std::mem::take(&mut chat.tools).into_iter().enumerate();
+        let (mut first, rest): (Vec<_>, Vec<_>) = tools.partition(|(index, _)| lost.contains(index));
+        first.extend(rest);
+        chat.tools = first.into_iter().map(|(_, tool)| tool).collect();
+        let change = "With the missing tools in front of the others";
+        let counts = self.lab.count(&chat, change)?;
+        if !self.judge(change.to_owned(), counts) {
+            return Ok(false);
+        }
+        let kept = self.chat.tools.len() - lost.len();
+        let summary = format!("{} Only the first {kept} tools arrive.", losses.describe(&self.chat));
+        let text = format!(
+            "Something between your app and the model takes no more than {kept} tools. Raise its limit, connect the app \
+             to the model server itself, or switch off tools that you do not need."
+        );
+        self.conclude(CauseKind::NeverArrived, summary, advice(FixKind::Option, &text, false));
+        Ok(true)
+    }
+
+    /// Settings that nobody sees in the request, because the server was started with them.
+    pub(super) fn search_own_settings(&mut self) -> Result<bool, Failure> {
+        let is_sent = |name: &str| {
+            let options = self.chat.extra.get("options");
+            self.chat.extra.contains_key(name) || options.is_some_and(|options| options.get(name).is_some())
+        };
+        let settings = self.engine.own_settings().into_iter().filter(|setting| !is_sent(&setting.name));
+        let units: Vec<_> = settings.map(Unit::OwnSetting).collect();
+        let Some(found) = self.search_all(units, "settings of the server")? else { return Ok(false) };
+        let values = found.iter().filter_map(|unit| match unit {
+            Unit::OwnSetting(setting) => Some(format!("\"{}\": {}", setting.name, setting.neutral)),
+            _ => None,
+        });
+        let fix = Fix {
+            command: Some(values.collect::<Vec<_>>().join(", ")),
+            ..advice(
+                FixKind::Option,
+                "Start the server without this, or let the app send another value.",
+                true,
+            )
+        };
+        let names = parts::names(&self.chat, &found);
+        self.confirm_as(
+            &found,
+            CauseKind::Settings,
+            format!("The model is led to the mistake by {names}."),
+            fix,
+        )
+    }
+
+    /// Servers let the model write only what the definition of a tool allows, and a wrong definition forbids the right
+    /// value.
+    pub(super) fn search_rules(&mut self) -> Result<bool, Failure> {
+        // Without the definition, arguments that break it would look right.
+        if matches!(self.lab.mistake, Mistake::BadArguments { .. }) {
+            return Ok(false);
+        }
+        let Some(found) = self.search_all(parts::rules(&self.chat), "limits for the arguments of tools")?
+        else {
+            return Ok(false);
+        };
+        let names = parts::names(&self.chat, &found);
+        let summary = format!(
+            "The app does not allow the right value: {names} in the definitions of the tools are wrong."
+        );
+        let text = "Correct the type or the list of allowed values in the definition that the app sends.";
+        self.confirm_as(&found, CauseKind::Tools, summary, advice(FixKind::Request, text, true))
+    }
+
+    /// Leaves out all of these, and then as few as possible.
+    fn search_all(&mut self, units: Vec<Unit>, what: &str) -> Result<Option<Vec<Unit>>, Failure> {
+        if units.is_empty() {
+            return Ok(None);
+        }
+        if self.seems_gone(&units, what)? {
+            return minimise(units, MAX_SEARCH, |some| self.seems_gone(some, what)).map(Some);
+        }
+        self.rule_out(&format!("the {what}"));
+        Ok(None)
+    }
+
+    /// Templates often leave out which result belongs to which call. Then the model has only the order.
+    pub(super) fn name_results(&mut self) -> Result<bool, Failure> {
+        let Some(chat) = parts::with_named_results(&self.chat) else { return Ok(false) };
+        (self.lab.progress)("saying which result belongs to which call");
+        if !self.lab.seems_gone(&chat)? {
+            self.rule_out("results of tools that are taken for each other");
+            return Ok(false);
+        }
+        let change = "With the name and the arguments of the call in front of every result";
+        let counts = self.lab.count(&chat, change)?;
+        if !self.judge(change.to_owned(), counts) {
+            return Ok(false);
+        }
+        let (order, text) = if parts::has_mixed_results(&self.chat) {
+            (
+                " Your app sends the results in another order than the calls.",
+                "In the app, send the results of tools in the order of the calls, or say in each one what it is for.",
+            )
+        } else {
+            ("", "In the app, say in the result of each tool what it is for.")
+        };
+        let summary = format!("The model takes the results of tools for each other.{order}");
+        self.conclude(CauseKind::Conversation, summary, advice(FixKind::Request, text, true));
+        Ok(true)
+    }
+
+    /// Looks for the mistake in what the model writes before the server turns it into an answer.
+    pub(super) fn judge_of_text(&self) -> Option<IsFine> {
+        let tools: Vec<_> = self.chat.tools.iter().filter_map(tool_name).map(str::to_owned).collect();
+        let contains = |text: &str, words: &str| text.to_lowercase().contains(&words.to_lowercase());
+        Some(match self.lab.mistake.clone() {
+            // The mark at the end of an answer is no answer.
+            Mistake::Empty => Box::new(|text| {
+                let text = text.trim();
+                !text.is_empty() && !(text.starts_with('<') && text.ends_with('>') && !text.contains(' '))
+            }),
+            Mistake::NoTool | Mistake::CallAsText(_) => {
+                Box::new(move |text| tools.iter().any(|tool| contains_call(text, tool)))
+            }
+            Mistake::Lacks(words) if is_tool(&self.chat, &words) => {
+                Box::new(move |text| contains_call(text, &words))
+            }
+            Mistake::Lacks(words) => Box::new(move |text| contains(text, &words)),
+            Mistake::Contains(words) => {
+                Box::new(move |text| !text.trim().is_empty() && !contains(text, &words))
+            }
+            _ => return None,
+        })
+    }
+
+    /// Leaves out what the chat template says by itself.
+    pub(super) fn search_added_text(&mut self) -> Result<bool, Failure> {
+        let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
+        if self.engine.cannot_render(&self.chat).is_some() {
+            return Ok(false);
+        }
+        let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
+        let added = added::lines(&prompt, &self.chat);
+        if added.is_empty() {
+            return Ok(false);
+        }
+        let fails = |lines: &[usize], seed: u32| {
+            let prompt = added::without(&prompt, lines);
+            let written = self.engine.write(&prompt, &self.lab.writing(&self.chat, seed))?;
+            Ok(!written.is_ok_and(|text| is_fine(without_thoughts(&prompt, &text))))
+        };
+        let is_gone = |lines: &[usize]| {
+            (self.lab.progress)("leaving out what the chat template adds");
+            self.lab.seems_gone_with(|seed| fails(lines, seed))
+        };
+        // The answers to the bare prompt can be better for another reason.
+        if is_gone(&[])? || !is_gone(&added)? {
+            self.rule_out("the text that the chat template adds");
+            return Ok(false);
+        }
+        let found = minimise(added, MAX_SEARCH, is_gone)?;
+        let change = "Without a text that the chat template adds";
+        let counts = self.lab.count_with(change, |seed| fails(&found, seed))?;
+        if !self.judge(change.to_owned(), counts) {
+            return Ok(false);
+        }
+        let texts = added::texts(&prompt, &found);
+        self.result.quote = Some(clean(&texts.join(" "), 160));
+        self.result.corrected_template =
+            self.engine.template(!self.chat.tools.is_empty()).and_then(|template| {
+                texts.iter().try_fold(template.to_owned(), |template, text| {
+                    template.contains(text).then(|| template.replace(text, ""))
+                })
+            });
+        self.conclude(
+            CauseKind::Added,
+            "The chat template on the server puts a text of its own into the conversation, and that leads the model to \
+             the mistake. Your app never sees it."
+                .to_owned(),
+            self.engine.fix(&Remedy::CorrectTemplate),
+        );
+        Ok(true)
+    }
+}

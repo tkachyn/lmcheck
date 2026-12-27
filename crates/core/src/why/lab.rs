@@ -102,8 +102,8 @@ impl<'a> Lab<'a> {
     }
 
     fn request(&self, chat: &Chat, seed: u32) -> Request {
-        // Only Ollama's own API accepts another context.
-        let is_native = self.dialect == Dialect::Ollama || chat.context.is_some();
+        // Only Ollama's own API accepts another context and all other settings.
+        let is_native = self.dialect == Dialect::Ollama || chat.context.is_some() || !chat.own.is_empty();
         let mut body = chat.extra.clone();
         let mut options = Map::new();
         let mut path = self.path.clone();
@@ -115,6 +115,7 @@ impl<'a> Lab<'a> {
             if let Some(Value::Object(known)) = body.remove("options") {
                 options = known;
             }
+            options.extend(chat.own.clone());
             if let Some(context) = chat.context {
                 options.insert("num_ctx".into(), json!(context));
             }
@@ -211,8 +212,13 @@ impl<'a> Lab<'a> {
 
     /// Whether the mistake seems to be gone, from as few answers as possible.
     pub fn seems_gone(&self, chat: &Chat) -> Result<bool, Failure> {
+        self.seems_gone_with(|seed| self.fails(chat, seed))
+    }
+
+    /// The same for another way to get an answer.
+    pub fn seems_gone_with(&self, fails: impl Fn(u32) -> Result<bool, Failure>) -> Result<bool, Failure> {
         for seed in self.seeds.iter().take(self.doubts()) {
-            if self.fails(chat, *seed)? {
+            if fails(*seed)? {
                 return Ok(false);
             }
         }

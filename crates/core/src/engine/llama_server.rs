@@ -4,13 +4,32 @@ use serde_json::{Map, Value, json};
 
 use super::api::{Api, parse};
 use super::{
-    Answer, Chat, Context, Engine, Generated, ModelReply, Overflow, PromptUse, RefusalReason, Remedy,
-    Residency, Writing,
+    Answer, Chat, Context, Engine, Generated, ModelReply, Overflow, OwnSetting, PromptUse, RefusalReason,
+    Remedy, Residency, Writing,
 };
 use crate::http::{Failure, Request, Transport};
 use crate::options::Options;
 use crate::report::{EngineInfo, ErrorCode, Fix, FixKind};
 use crate::text::clean;
+
+/// Settings that every request can replace, and the values with which they do nothing or are what the program starts
+/// with.
+const USUAL_SETTINGS: [(&str, f64); 14] = [
+    ("temperature", 0.8),
+    ("dynatemp_range", 0.0),
+    ("top_k", 40.0),
+    ("top_p", 0.95),
+    ("min_p", 0.05),
+    ("top_n_sigma", -1.0),
+    ("xtc_probability", 0.0),
+    ("typical_p", 1.0),
+    ("repeat_penalty", 1.0),
+    ("presence_penalty", 0.0),
+    ("frequency_penalty", 0.0),
+    ("dry_multiplier", 0.0),
+    ("mirostat", 0.0),
+    ("adaptive_target", -1.0),
+];
 
 /// The server rounds the context up to a multiple of this.
 const CONTEXT_STEP: u64 = 256;
@@ -229,6 +248,26 @@ impl Engine for LlamaServer<'_> {
             trained: self.trained_context,
             overflow: Overflow::Refuses,
         })
+    }
+
+    fn own_settings(&self) -> Vec<OwnSetting> {
+        let Some(params) = self.props.pointer("/default_generation_settings/params") else {
+            return Vec::new();
+        };
+        let mut settings = OwnSetting::unusual(&USUAL_SETTINGS, false, |name| params.get(name).cloned());
+        // Changes to the model that are loaded next to it. Each has a number and a strength.
+        let adapters = params.get("lora").and_then(Value::as_array).filter(|list| !list.is_empty());
+        if let Some(adapters) = adapters {
+            let ids = adapters.iter().filter_map(|adapter| adapter.get("id"));
+            let neutral = ids.map(|id| json!({"id": id, "scale": 0.0})).collect();
+            settings.push(OwnSetting {
+                name: "lora".to_owned(),
+                value: json!(adapters.len()),
+                neutral,
+                is_native: false,
+            });
+        }
+        settings
     }
 
     fn parameters(&self) -> Option<u64> {

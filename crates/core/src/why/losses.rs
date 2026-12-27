@@ -149,7 +149,7 @@ impl<'a> Losses<'a> {
     }
 
     /// Positions of tools of which nothing arrived.
-    fn lost_tools(&self) -> Vec<usize> {
+    pub fn lost_tools(&self) -> Vec<usize> {
         let is_lost = |tool: usize| {
             let mut parts = self.account.iter().filter(|(part, _)| part.tool == Some(tool)).peekable();
             parts.peek().is_some() && parts.all(|(_, fate)| *fate == Fate::Lost)

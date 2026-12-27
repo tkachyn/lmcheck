@@ -4,13 +4,26 @@ use serde_json::{Map, Value, json};
 
 use super::api::{Api, parse};
 use super::{
-    Answer, Chat, Context, Engine, Generated, ModelReply, Overflow, PromptUse, RefusalReason, Remedy,
-    Residency, Writing,
+    Answer, Chat, Context, Engine, Generated, ModelReply, Overflow, OwnSetting, PromptUse, RefusalReason,
+    Remedy, Residency, Writing,
 };
 use crate::http::{Failure, Request, Transport};
 use crate::options::Options;
 use crate::report::{EngineInfo, ErrorCode, Fix, FixKind};
 use crate::text::clean;
+
+/// Settings that every request can replace, and the values with which they do nothing or that the program uses by itself.
+const USUAL_SETTINGS: [(&str, f64); 9] = [
+    ("temperature", 0.8),
+    ("top_k", 40.0),
+    ("top_p", 0.9),
+    ("min_p", 0.0),
+    ("typical_p", 1.0),
+    ("repeat_penalty", 1.0),
+    ("presence_penalty", 0.0),
+    ("frequency_penalty", 0.0),
+    ("mirostat", 0.0),
+];
 
 /// Characters for the names of models in an error, which leaves room for the rest of the message. A name that is cut
 /// off would be of no use.
@@ -25,6 +38,7 @@ pub(super) struct Ollama<'a> {
     parameters: Option<u64>,
     /// The context that the Modelfile sets. It has priority over the setting of the server.
     configured_context: Option<u64>,
+    own_settings: Vec<OwnSetting>,
     supports_tools: bool,
     /// Identifies the file with the weights.
     weights: Option<String>,
@@ -84,6 +98,9 @@ impl<'a> Ollama<'a> {
             trained_context: trained_context(&details),
             parameters: details.pointer("/model_info/general.parameter_count").and_then(Value::as_u64),
             configured_context: configured_context(&details),
+            own_settings: OwnSetting::unusual(&USUAL_SETTINGS, true, |name| {
+                serde_json::from_str(parameter(&details, name)?).ok()
+            }),
             supports_tools: details
                 .get("capabilities")
                 .and_then(Value::as_array)
@@ -316,6 +333,10 @@ impl Engine for Ollama<'_> {
         Ok(Context { per_slot, slots: 1, trained: self.trained_context, overflow: Overflow::DropsOldest })
     }
 
+    fn own_settings(&self) -> Vec<OwnSetting> {
+        self.own_settings.clone()
+    }
+
     fn parameters(&self) -> Option<u64> {
         self.parameters
     }
@@ -533,8 +554,14 @@ fn trained_context(details: &Value) -> Option<u64> {
 }
 
 fn configured_context(details: &Value) -> Option<u64> {
-    let parameters = details.get("parameters")?.as_str()?;
-    parameters.lines().find_map(|line| line.trim().strip_prefix("num_ctx")?.trim().parse().ok())
+    parameter(details, "num_ctx")?.parse().ok()
+}
+
+/// A setting in the Modelfile.
+fn parameter<'a>(details: &'a Value, name: &str) -> Option<&'a str> {
+    let lines = details.get("parameters")?.as_str()?.lines();
+    let mut settings = lines.filter_map(|line| line.trim().split_once(char::is_whitespace));
+    settings.find(|(key, _)| *key == name).map(|(_, value)| value.trim())
 }
 
 fn rendered_prompt(value: &Value) -> Option<&str> {

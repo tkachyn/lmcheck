@@ -232,6 +232,16 @@
         },
         {
           "type": "string",
+          "const": "rewritten",
+          "description": "The app changed or shortened the earlier conversation, and what the model needs was lost or came out wrong."
+        },
+        {
+          "type": "string",
+          "const": "added",
+          "description": "The chat template puts a text of its own into the conversation, which leads the model to the mistake."
+        },
+        {
+          "type": "string",
           "const": "conversation",
           "description": "Something that is part of the conversation leads the model to the mistake."
         },

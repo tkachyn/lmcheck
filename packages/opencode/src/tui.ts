@@ -1,6 +1,6 @@
 import { hostname } from "node:os";
 import type { Plugin } from "@opencode/plugin/tui";
-import { type CheckOptions, type Report, check } from "lmcheck";
+import { type CheckOptions, type ErrorCode, type Report, check } from "lmcheck";
 import { createEffect } from "solid-js";
 import { isLocal } from "./address.js";
 
@@ -9,6 +9,8 @@ const WARNING_MS = 20_000;
 const ASSUMED_CONTEXT = 200_000;
 /** OpenCode 2.6.7 sends about 6000 tokens with the first message, which leaves too little room in a smaller context. */
 const SMALLEST_CONTEXT = 8192;
+/** Errors that mean that lmcheck does not know the server. */
+const OTHER_ENGINES: ErrorCode[] = ["unknown-engine", "unsupported-engine"];
 
 interface Target {
   /** The name that OpenCode shows for the model. */
@@ -23,6 +25,8 @@ const plugin: Plugin.Definition = {
   id: "lmcheck",
   setup(context) {
     const states = new Map<string, State>();
+    /** Models that replied while their check was running. */
+    const repliedMeanwhile = new Set<string>();
     const stopped = new AbortController();
     const binaryPath: unknown = context.options["binaryPath"];
     const program = typeof binaryPath === "string" ? { binaryPath } : {};
@@ -31,6 +35,7 @@ const plugin: Plugin.Definition = {
     const start = async (target: Target, afterReply: boolean) => {
       const key = `${target.options.url} ${target.options.model}`;
       const state = states.get(key);
+      if (state === "running" && afterReply) repliedMeanwhile.add(key);
       if (state === "running" || state === "done" || (state === "checked" && !afterReply)) return;
       states.set(key, "running");
       let next: State = "checked";
@@ -48,10 +53,11 @@ const plugin: Plugin.Definition = {
         // The plugin must never get in the way, so a check that cannot run stays silent.
       }
       states.set(key, next);
+      if (repliedMeanwhile.delete(key) && !stopped.signal.aborted) await start(target, true);
     };
 
     const handle = async (target: Target, report: Report, key: string, afterReply: boolean): Promise<State> => {
-      if (report.error) return afterReply && report.error.code === "unknown-engine" ? "done" : "checked";
+      if (report.error) return afterReply && OTHER_ENGINES.includes(report.error.code) ? "done" : "checked";
       const finding = report.findings.find(({ level }) => level === "proven" || level === "likely");
       if (!finding) return afterReply ? "done" : "checked";
 

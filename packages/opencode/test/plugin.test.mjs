@@ -212,6 +212,26 @@ test("warns when the server has too little context for OpenCode", async (context
   assert.match(app.toasts[0].message, /the app needs 8192/);
 });
 
+test("checks again after a reply that came during the first check", async (context) => {
+  const seen = [];
+  const answer = recording("ignores-tools", seen);
+  const asked = Promise.withResolvers();
+  const url = await serve(context, async (request, response) => {
+    if (seen.length > 0) return answer(request, response);
+    seen.push({});
+    asked.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    request.socket.destroy();
+  });
+  const app = host({ models: [model(url)] });
+  await start(context, app);
+  app.select("tiny");
+  await asked.promise;
+  app.reply();
+  await settled(seen);
+  assert.equal(app.toasts.length, 1);
+});
+
 test("stops when OpenCode ends it", async (context) => {
   const seen = [];
   const closed = Promise.withResolvers();

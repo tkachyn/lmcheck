@@ -15,6 +15,6 @@ cmake -S .kit/llama.cpp -B .kit/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_
   -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF
 cmake --build .kit/build --config Release --target llama-server -j "${JOBS:-4}"
 
-"$python" -c "import numpy" 2>/dev/null || "$python" -m pip install --quiet numpy
+"$python" -c "import numpy, tqdm, yaml" 2>/dev/null || "$python" -m pip install --quiet numpy tqdm pyyaml
 "$python" tests/kit/make_tiny_model.py .kit/llama.cpp .kit/tiny.gguf
 echo "kit ready"

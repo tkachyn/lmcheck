@@ -10,12 +10,12 @@ pub(super) const CHECK: Check = Check {
         kind: CheckKind::Quick,
         summary: "The server rejects tools because chat templates are switched off",
     },
-    cause: None,
+    causes: &[],
     run,
 };
 
 fn run(probes: &Probes) -> Result<Outcome, Failure> {
-    if let Some(reason) = probes.engine.cannot_render() {
+    if let Some(reason) = probes.cannot_send_tools() {
         return Ok(Outcome::Skipped(reason));
     }
     Ok(match probes.marker_tool()? {

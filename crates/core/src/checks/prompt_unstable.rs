@@ -1,6 +1,4 @@
-use std::time::Duration;
-
-use super::probes::{Probes, question};
+use super::probes::{CLOCK_TICK, Probes, question};
 use super::{Check, CheckInfo, CheckKind, Fault, Outcome};
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
@@ -12,18 +10,15 @@ pub(super) const CHECK: Check = Check {
         kind: CheckKind::Deep,
         summary: "The same conversation gives a different prompt a second later",
     },
-    cause: None,
+    causes: &[],
     run,
 };
 
-/// Long enough for a clock that shows seconds to move on.
-pub(super) const CLOCK_TICK: Duration = Duration::from_millis(1100);
-
 fn run(probes: &Probes) -> Result<Outcome, Failure> {
-    if let Some(reason) = probes.engine.cannot_render() {
+    let chat = Chat { messages: vec![question()], ..Chat::default() };
+    if let Some(reason) = probes.engine.cannot_render(&chat) {
         return Ok(Outcome::Skipped(reason));
     }
-    let chat = Chat { messages: vec![question()], ..Chat::default() };
     let first = probes.engine.render(&chat)?;
     probes.transport.pause(CLOCK_TICK)?;
     let (Ok(first), Ok(second)) = (first, probes.engine.render(&chat)?) else {

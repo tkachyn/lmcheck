@@ -119,6 +119,20 @@ pub struct Fix {
     pub needs_restart: bool,
 }
 
+impl Fix {
+    /// The model cannot hold what the app needs, whatever the settings.
+    pub(crate) fn longer_context_model(supported: u64) -> Self {
+        Self {
+            kind: FixKind::Model,
+            summary: format!(
+                "The model supports at most {supported} tokens. Choose one with a longer context."
+            ),
+            command: None,
+            needs_restart: true,
+        }
+    }
+}
+
 /// What has to change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]

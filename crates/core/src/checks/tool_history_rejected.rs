@@ -10,7 +10,7 @@ pub(super) const CHECK: Check = Check {
         kind: CheckKind::Quick,
         summary: "A finished tool call in the conversation causes an error",
     },
-    cause: None,
+    causes: &[],
     run,
 };
 

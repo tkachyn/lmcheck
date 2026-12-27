@@ -11,7 +11,7 @@ pub(super) const CHECK: Check = Check {
         kind: CheckKind::Quick,
         summary: "The server accepts tools but leaves them out of the prompt",
     },
-    cause: None,
+    causes: &[],
     run,
 };
 

@@ -10,17 +10,28 @@ pub(super) const CHECK: Check = Check {
         kind: CheckKind::Quick,
         summary: "The server returns an error when tools are sent",
     },
-    cause: None,
+    causes: &[],
     run,
 };
 
 fn run(probes: &Probes) -> Result<Outcome, Failure> {
-    if let Some(reason) = probes.engine.cannot_render() {
+    if let Some(reason) = probes.cannot_send_tools() {
         return Ok(Outcome::Skipped(reason));
     }
     if let Err(refusal) = probes.marker_tool()? {
         if refusal.reason == RefusalReason::TemplatesDisabled {
             return Ok(Outcome::Skipped("tools disabled"));
+        }
+        if refusal.reason == RefusalReason::ToolsUnsupported {
+            return Ok(Outcome::Found(Fault {
+                level: Level::Proven,
+                title: "The model does not support tools",
+                detail: "The server refuses every request that contains tools, because the template of this model has \
+                         no place for them."
+                    .to_owned(),
+                evidence: vec![("status", u64::from(refusal.status).into())],
+                fix: probes.engine.fix(&Remedy::UseToolTemplate),
+            }));
         }
         return Ok(Outcome::Found(Fault {
             level: Level::Proven,

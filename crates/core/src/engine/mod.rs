@@ -1,7 +1,11 @@
 //! What the checks need from an engine, independent of its API.
 
+mod api;
 mod detect;
 mod llama_server;
+mod ollama;
+
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -17,6 +21,7 @@ pub enum EngineChoice {
     #[default]
     Auto,
     LlamaServer,
+    Ollama,
 }
 
 /// One engine with one selected model.
@@ -25,16 +30,26 @@ pub(crate) trait Engine {
 
     fn model(&self) -> Option<String>;
 
-    /// Why prompts cannot be rendered right now, if that is the case.
-    fn cannot_render(&self) -> Option<&'static str>;
+    /// Why the prompt for this request cannot be rendered right now, if that is the case.
+    fn cannot_render(&self, chat: &Chat) -> Option<&'static str>;
+
+    /// Whether [`Chat::add_generation_prompt`] has an effect.
+    fn has_optional_generation_prompt(&self) -> bool;
 
     /// Builds the prompt for a chat request without generating text.
     fn render(&self, chat: &Chat) -> Result<Answer<String>, Failure>;
 
-    /// Generates a few tokens and reports how the prompt was read.
-    fn generate(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<PromptUse>, Failure>;
+    /// Generates a few tokens and reports what the server had to do for them.
+    fn generate(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<Generated>, Failure>;
 
-    fn context(&self) -> Option<Context>;
+    /// The context of the running model, or why it is not known.
+    fn context(&self) -> Result<Context, &'static str>;
+
+    /// Where the running model is, or why it is not known.
+    fn residency(&self) -> Result<Residency, &'static str>;
+
+    /// Whether the server unloads the model as soon as a request is done. `None` if this engine never unloads it.
+    fn unloads_at_once(&self) -> Option<bool>;
 
     /// Whether the server is working on a request, if it says so.
     fn is_busy(&self) -> Result<bool, Failure>;
@@ -66,7 +81,18 @@ pub(crate) struct Refusal {
 pub(crate) enum RefusalReason {
     /// Chat templates are switched off, so the server cannot accept tools.
     TemplatesDisabled,
+    /// The engine knows that this model cannot use tools.
+    ToolsUnsupported,
     Other,
+}
+
+/// What a short reply took.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Generated {
+    /// Missing if the server does not report it.
+    pub prompt: Option<PromptUse>,
+    /// Time spent on loading the model. Missing if the server does not report it.
+    pub load: Option<Duration>,
 }
 
 /// How many prompt tokens a request had, and how many of those were already in the cache.
@@ -85,6 +111,22 @@ pub(crate) struct Context {
     pub split_is_certain: bool,
     /// The most the model was trained for.
     pub trained: Option<u64>,
+    pub overflow: Overflow,
+}
+
+/// What the server does with a conversation that is longer than the context.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Overflow {
+    Refuses,
+    /// Leaves out the oldest messages and answers as if nothing had happened.
+    DropsOldest,
+}
+
+/// Bytes of the model, and how many of them are in graphics memory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Residency {
+    pub total: u64,
+    pub on_gpu: u64,
 }
 
 /// What has to change, before it is put in the terms of an engine.
@@ -106,4 +148,8 @@ pub(crate) enum Remedy {
         needed: u64,
     },
     EnablePromptCache,
+    /// Part of the model does not fit in graphics memory.
+    FitOnGpu,
+    EnableGpu,
+    KeepLoaded,
 }

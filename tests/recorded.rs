@@ -47,9 +47,15 @@ impl Transport for Replay {
 }
 
 fn replay(name: &'static str) -> Report {
+    replay_changed(name, |_| {})
+}
+
+/// Replays a recording after changing the replies in it.
+fn replay_changed(name: &'static str, change: impl FnOnce(&mut VecDeque<Value>)) -> Report {
     let case = CASES.iter().find(|case| case.name == name).unwrap();
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../tests/recorded/{name}.json"));
-    let exchanges = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut exchanges = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    change(&mut exchanges);
     let transport = Replay { name, exchanges: RefCell::new(exchanges) };
     let report = run_with(&transport, &case.options("http://127.0.0.1"));
     assert!(transport.exchanges.borrow().is_empty(), "{name}: fewer requests than recorded");
@@ -93,8 +99,8 @@ fn count(finding: &Finding, name: &str) -> u64 {
 fn healthy_server_passes_every_check() {
     let report = replay("healthy");
     assert_eq!(report.findings, []);
-    assert_eq!(report.skipped, []);
-    assert_eq!(report.passed.len(), list_checks().count());
+    let skipped: Vec<_> = report.skipped.iter().map(|skipped| skipped.id.as_str()).collect();
+    assert_eq!(skipped, ["cpu-offload", "model-reload"]);
     let engine = report.engine.unwrap();
     assert_eq!(engine.name, "llama-server");
     assert!(engine.version.is_some_and(|version| version.contains("a7309679")));
@@ -183,4 +189,62 @@ fn prompt_changes_with_the_clock() {
 fn cache_switched_off() {
     let finding = only_finding("no-cache", "prompt-reread");
     assert_eq!(count(&finding, "reused_tokens"), 0);
+}
+
+#[test]
+fn healthy_ollama_passes_every_check() {
+    let report = replay("ollama-healthy");
+    // The recording was made on a computer without a graphics card.
+    assert_eq!(ids(&report), ["cpu-offload"]);
+    assert_eq!(report.findings[0].level, Level::Different);
+    assert_eq!(report.skipped, []);
+    assert_eq!(report.engine.unwrap().name, "ollama");
+    assert_eq!(report.model.as_deref(), Some("test"));
+}
+
+/// Changes how much of the model the recorded Ollama has in graphics memory.
+fn ollama_with_graphics_memory(percent: u64) -> Report {
+    replay_changed("ollama-healthy", |exchanges| {
+        let list = exchanges.iter_mut().find(|exchange| exchange["request"]["path"] == "/api/ps").unwrap();
+        let model = &mut list["reply"]["body"]["models"][0];
+        model["size_vram"] = json!(model["size"].as_u64().unwrap() * percent / 100);
+    })
+}
+
+#[test]
+fn model_partly_on_the_cpu() {
+    let report = ollama_with_graphics_memory(75);
+    assert_eq!(ids(&report), ["cpu-offload"]);
+    assert_eq!(report.findings[0].level, Level::Proven);
+    assert_eq!(count(&report.findings[0], "percent_on_cpu"), 25);
+    assert_eq!(ollama_with_graphics_memory(100).findings, []);
+}
+
+#[test]
+fn ollama_context_too_small() {
+    let report = replay("ollama-context");
+    assert_eq!(ids(&report), ["context-too-small", "cpu-offload"]);
+    assert_eq!(report.findings[0].related, ["context-truncated"]);
+    assert_eq!(report.findings[0].fix.command.as_deref(), Some("OLLAMA_CONTEXT_LENGTH=32768"));
+}
+
+#[test]
+fn ollama_model_without_tools() {
+    let report = replay("ollama-no-tools");
+    assert_eq!(ids(&report)[0], "tools-rejected");
+    assert_eq!(report.findings[0].fix.kind, FixKind::Model);
+}
+
+#[test]
+fn quick_run_does_not_load_a_model() {
+    let report = replay("ollama-not-loaded");
+    assert_eq!(report.findings, []);
+    assert_eq!(report.passed, Vec::<String>::new());
+    assert!(skip_reason(&report, "tools-not-rendered").contains("--deep"));
+}
+
+#[test]
+fn ollama_unloads_the_model_at_once() {
+    let finding = only_finding("ollama-unloads", "model-reload");
+    assert_eq!(finding.level, Level::Likely);
 }

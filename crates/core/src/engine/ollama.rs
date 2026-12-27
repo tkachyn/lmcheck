@@ -1,0 +1,433 @@
+use std::time::Duration;
+
+use serde_json::{Map, Value, json};
+
+use super::api::{Api, parse};
+use super::{
+    Answer, Chat, Context, Engine, Generated, Overflow, PromptUse, RefusalReason, Remedy, Residency,
+};
+use crate::http::{Failure, Request, Transport};
+use crate::options::Options;
+use crate::report::{EngineInfo, ErrorCode, Fix, FixKind};
+use crate::text::clean;
+
+pub(super) struct Ollama<'a> {
+    api: Api<'a>,
+    model: &'a str,
+    version: Option<String>,
+    /// The longest context the model was trained for.
+    trained_context: Option<u64>,
+    supports_tools: bool,
+    /// Identifies the file with the weights.
+    weights: Option<String>,
+    state: State,
+    /// Whether the server returns the prompt it builds instead of generating text.
+    shows_prompt: bool,
+}
+
+/// Where the model is.
+enum State {
+    /// Rendering a prompt would load the model, which only a deep run may do.
+    NotLoaded,
+    /// The server had unloaded the model again right after it was asked to load it.
+    Unloaded,
+    Loaded(Loaded),
+}
+
+struct Loaded {
+    context: Option<u64>,
+    residency: Option<Residency>,
+}
+
+impl Loaded {
+    fn from_entry(entry: &Value) -> Self {
+        let number = |key: &str| entry.get(key).and_then(Value::as_u64);
+        let residency = match (number("size"), number("size_vram")) {
+            (Some(total), Some(on_gpu)) if total > 0 => Some(Residency { total, on_gpu }),
+            _ => None,
+        };
+        Self { context: number("context_length").filter(|tokens| *tokens > 0), residency }
+    }
+}
+
+impl<'a> Ollama<'a> {
+    pub(super) fn connect(transport: &'a dyn Transport, options: &'a Options) -> Result<Self, Failure> {
+        let Some(model) = options.model.as_deref() else {
+            return Err(Failure::new(
+                ErrorCode::ModelRequired,
+                "Ollama can serve several models, so a model name is needed",
+            ));
+        };
+        if model.ends_with(":cloud") || model.ends_with("-cloud") {
+            return Err(runs_elsewhere());
+        }
+        let api = Api { transport, unavailable: "the server is busy" };
+        let version = api.get("/api/version")?;
+        let details = show(&api, model)?;
+        let mut engine = Self {
+            api,
+            model,
+            version: version.get("version").and_then(Value::as_str).map(str::to_owned),
+            trained_context: trained_context(&details),
+            supports_tools: details
+                .get("capabilities")
+                .and_then(Value::as_array)
+                // Versions without this list decide when a request arrives.
+                .is_none_or(|list| list.iter().any(|capability| capability == "tools")),
+            weights: weights(&details).map(str::to_owned),
+            state: State::NotLoaded,
+            shows_prompt: true,
+        };
+        engine.state = engine.find_loaded()?;
+        if options.deep && matches!(engine.state, State::NotLoaded) {
+            engine.load()?;
+            engine.state = match engine.find_loaded()? {
+                State::NotLoaded => State::Unloaded,
+                state => state,
+            };
+        }
+        if matches!(engine.state, State::Loaded(_)) {
+            engine.shows_prompt = engine.try_to_render()?;
+        }
+        Ok(engine)
+    }
+
+    fn find_loaded(&self) -> Result<State, Failure> {
+        let list = self.api.get("/api/ps")?;
+        let models = list.get("models").and_then(Value::as_array);
+        for entry in models.into_iter().flatten() {
+            let Some(name) = entry.get("name").or_else(|| entry.get("model")).and_then(Value::as_str) else {
+                continue;
+            };
+            if is_same_model(name, self.model) || self.shares_weights(name)? {
+                return Ok(State::Loaded(Loaded::from_entry(entry)));
+            }
+        }
+        Ok(State::NotLoaded)
+    }
+
+    /// Models made from the same file run as one, and the server lists only the name that was used first.
+    fn shares_weights(&self, other: &str) -> Result<bool, Failure> {
+        let Some(own) = &self.weights else { return Ok(false) };
+        let reply = self.api.send(&show_request(other))?;
+        Ok(reply.is_success() && weights(&parse(&reply)?) == Some(own))
+    }
+
+    /// Asks the server to load the model without generating anything.
+    fn load(&self) -> Result<(), Failure> {
+        let body = json!({"model": self.model, "messages": [], "stream": false});
+        let answer = self.post(body).map_err(|failure| match failure.code {
+            ErrorCode::Timeout => Failure::new(
+                ErrorCode::NotReady,
+                "the model did not load in time; load it first, or allow more time for each request",
+            ),
+            _ => failure,
+        })?;
+        match answer {
+            Ok(_) => Ok(()),
+            Err(refusal) => Err(Failure::new(
+                ErrorCode::ModelNotAvailable,
+                format!("the server could not load the model: {}", refusal.message),
+            )),
+        }
+    }
+
+    /// Versions that do not know how to show a prompt generate a reply instead, which is kept to one token.
+    fn try_to_render(&self) -> Result<bool, Failure> {
+        let chat = Chat { messages: vec![json!({"role": "user", "content": "Hello"})], ..Chat::default() };
+        Ok(match self.post(self.render_body(&chat))? {
+            Ok(value) => rendered_prompt(&value).is_some(),
+            // Whatever is wrong is for the checks to find out.
+            Err(_) => true,
+        })
+    }
+
+    fn post(&self, body: Value) -> Result<Answer<Value>, Failure> {
+        self.api.post(
+            "/api/chat",
+            body,
+            |body| body.get("error")?.as_str(),
+            |message| {
+                if message.contains("does not support tools") {
+                    RefusalReason::ToolsUnsupported
+                } else {
+                    RefusalReason::Other
+                }
+            },
+        )
+    }
+
+    fn chat_body(&self, chat: &Chat, max_tokens: u32) -> Map<String, Value> {
+        let mut options = Map::new();
+        // The server loads the model again when a request asks for another context than the one in use.
+        if let State::Loaded(Loaded { context: Some(context), .. }) = self.state {
+            options.insert("num_ctx".into(), json!(context));
+        }
+        options.insert("num_predict".into(), json!(max_tokens));
+        options.insert("temperature".into(), json!(0));
+        let mut body = Map::new();
+        body.insert("model".into(), json!(self.model));
+        body.insert("messages".into(), chat.messages.iter().map(native_message).collect());
+        if !chat.tools.is_empty() {
+            body.insert("tools".into(), Value::Array(chat.tools.clone()));
+        }
+        body.insert("stream".into(), json!(false));
+        body.insert("options".into(), Value::Object(options));
+        body
+    }
+
+    fn render_body(&self, chat: &Chat) -> Value {
+        let mut body = self.chat_body(chat, 1);
+        body.insert("_debug_render_only".into(), json!(true));
+        Value::Object(body)
+    }
+}
+
+impl Engine for Ollama<'_> {
+    fn info(&self) -> EngineInfo {
+        EngineInfo {
+            name: "ollama".to_owned(),
+            version: self.version.as_deref().map(|version| clean(version, 100)),
+        }
+    }
+
+    fn model(&self) -> Option<String> {
+        Some(clean(self.model, 200))
+    }
+
+    fn cannot_render(&self, chat: &Chat) -> Option<&'static str> {
+        // A request with tools is refused before the model is loaded.
+        let is_refused_at_once = !chat.tools.is_empty() && !self.supports_tools;
+        match self.state {
+            _ if is_refused_at_once => None,
+            State::NotLoaded => Some("the model is not loaded; needs --deep to load it"),
+            State::Unloaded => Some("the server unloads the model after every request"),
+            State::Loaded(_) if !self.shows_prompt => {
+                Some("this version of Ollama does not show the prompt it builds")
+            }
+            State::Loaded(_) => None,
+        }
+    }
+
+    fn has_optional_generation_prompt(&self) -> bool {
+        false
+    }
+
+    fn render(&self, chat: &Chat) -> Result<Answer<String>, Failure> {
+        Ok(match self.post(self.render_body(chat))? {
+            Err(refusal) => Err(refusal),
+            Ok(value) => Ok(rendered_prompt(&value)
+                .ok_or_else(|| Failure::bad_reply("the server did not return the prompt it built"))?
+                .to_owned()),
+        })
+    }
+
+    fn generate(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<Generated>, Failure> {
+        let answer = self.post(Value::Object(self.chat_body(chat, max_tokens)))?;
+        Ok(answer.map(|value| {
+            let number = |key: &str| value.get(key).and_then(Value::as_u64);
+            let prompt = number("prompt_eval_count").zip(number("prompt_eval_cached_count"));
+            Generated {
+                prompt: prompt
+                    .map(|(total, reused)| PromptUse { reused, read: total.saturating_sub(reused) }),
+                load: number("load_duration").map(Duration::from_nanos),
+            }
+        }))
+    }
+
+    fn context(&self) -> Result<Context, &'static str> {
+        let State::Loaded(loaded) = &self.state else { return Err("the model is not loaded") };
+        Ok(Context {
+            per_slot: loaded.context.ok_or("the server does not report its context")?,
+            slots: 1,
+            split_is_certain: true,
+            trained: self.trained_context,
+            overflow: Overflow::DropsOldest,
+        })
+    }
+
+    fn residency(&self) -> Result<Residency, &'static str> {
+        match &self.state {
+            State::Loaded(loaded) => loaded.residency.ok_or("the server does not report where the model is"),
+            State::NotLoaded | State::Unloaded => Err("the model is not loaded"),
+        }
+    }
+
+    fn unloads_at_once(&self) -> Option<bool> {
+        Some(matches!(self.state, State::Unloaded))
+    }
+
+    fn is_busy(&self) -> Result<bool, Failure> {
+        // The server does not say.
+        Ok(false)
+    }
+
+    fn fix(&self, remedy: &Remedy) -> Fix {
+        let fix = |kind, summary: &str, command: Option<String>| Fix {
+            kind,
+            summary: summary.to_owned(),
+            command,
+            needs_restart: false,
+        };
+        match *remedy {
+            Remedy::EnableTemplates | Remedy::UseToolTemplate => fix(
+                FixKind::Model,
+                "Choose a model that Ollama lists with tool support. If the original model supports tools, download it \
+                 again, or create it with a template that contains them.",
+                None,
+            ),
+            Remedy::CorrectTemplate => fix(
+                FixKind::Template,
+                "Download the model again, or correct the TEMPLATE in its Modelfile and create it again. Ollama can \
+                 prefer the template inside the model file over the one in the Modelfile.",
+                Some("ollama create <name> -f <Modelfile>".into()),
+            ),
+            Remedy::ReadServerError => {
+                fix(FixKind::Unknown, "The server's error message says what it could not accept.", None)
+            }
+            Remedy::CorrectToolDefinitions => fix(
+                FixKind::Request,
+                "Correct the tool definitions that the app sends. The server's log says what it could not accept.",
+                None,
+            ),
+            Remedy::RaiseContext { needed, context } => {
+                if let Some(trained) = context.trained.filter(|trained| *trained < needed) {
+                    return Fix::longer_context_model(trained);
+                }
+                Fix {
+                    kind: FixKind::Option,
+                    summary: "Start the server with a larger context, or have the app send num_ctx with every request. \
+                              This uses more memory."
+                        .into(),
+                    command: Some(format!("OLLAMA_CONTEXT_LENGTH={needed}")),
+                    needs_restart: true,
+                }
+            }
+            Remedy::RemoveSplit { needed } => Fix {
+                kind: FixKind::Option,
+                summary: "Start the server with a larger context.".into(),
+                command: Some(format!("OLLAMA_CONTEXT_LENGTH={needed}")),
+                needs_restart: true,
+            },
+            Remedy::EnablePromptCache => fix(
+                FixKind::Unknown,
+                "The cause is unknown. Another app may use the same model at the same time, and some model types cannot \
+                 reuse a prompt.",
+                None,
+            ),
+            Remedy::FitOnGpu => fix(
+                FixKind::Model,
+                "Choose a smaller model or a more compressed version, use a shorter context, or close other programs \
+                 that use graphics memory.",
+                None,
+            ),
+            Remedy::EnableGpu => fix(
+                FixKind::Unknown,
+                "If this computer has a supported graphics card, update its driver and look for the reason in Ollama's \
+                 log.",
+                None,
+            ),
+            Remedy::KeepLoaded => Fix {
+                kind: FixKind::Option,
+                summary:
+                    "Let the server keep the model loaded, and do not send keep_alive 0. If several apps use \
+                          Ollama, have them ask for the same context length."
+                        .into(),
+                command: Some("OLLAMA_KEEP_ALIVE=5m".into()),
+                needs_restart: true,
+            },
+        }
+    }
+}
+
+fn runs_elsewhere() -> Failure {
+    Failure::new(ErrorCode::ModelNotAvailable, "the model runs in the cloud, not on this server")
+}
+
+fn show_request(model: &str) -> Request {
+    Request::post("/api/show", json!({"model": model}))
+}
+
+fn show(api: &Api, model: &str) -> Result<Value, Failure> {
+    let reply = api.send(&show_request(model))?;
+    if !reply.is_success() {
+        return Err(Failure::new(ErrorCode::ModelNotAvailable, "the server does not have this model"));
+    }
+    let details = parse(&reply)?;
+    let is_remote = ["remote_host", "remote_model"]
+        .iter()
+        .any(|key| details.get(key).and_then(Value::as_str).is_some_and(|text| !text.is_empty()));
+    if is_remote { Err(runs_elsewhere()) } else { Ok(details) }
+}
+
+/// The line of the Modelfile that names the file with the weights.
+fn weights(details: &Value) -> Option<&str> {
+    let modelfile = details.get("modelfile")?.as_str()?;
+    modelfile.lines().find(|line| line.starts_with("FROM ") && line.contains("sha256-"))
+}
+
+fn trained_context(details: &Value) -> Option<u64> {
+    let info = details.get("model_info")?;
+    let architecture = info.get("general.architecture")?.as_str()?;
+    info.get(format!("{architecture}.context_length"))?.as_u64().filter(|tokens| *tokens > 0)
+}
+
+fn rendered_prompt(value: &Value) -> Option<&str> {
+    value.pointer("/_debug_info/rendered_template")?.as_str()
+}
+
+/// Ollama fills in the parts of a name that are left out.
+fn is_same_model(listed: &str, asked: &str) -> bool {
+    fn full(name: &str) -> String {
+        let name = name.to_lowercase();
+        let name = name.strip_prefix("registry.ollama.ai/").unwrap_or(&name);
+        let name = name.strip_prefix("library/").unwrap_or(name);
+        let has_tag = name.rsplit('/').next().is_some_and(|last| last.contains(':'));
+        if has_tag { name.to_owned() } else { format!("{name}:latest") }
+    }
+    full(listed) == full(asked)
+}
+
+/// Converts a message from the common form to the one of Ollama's own API.
+fn native_message(message: &Value) -> Value {
+    let mut message = message.clone();
+    for call in message.get_mut("tool_calls").and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(arguments) = call.pointer_mut("/function/arguments")
+            && let Some(parsed) = arguments.as_str().and_then(|text| serde_json::from_str(text).ok())
+        {
+            *arguments = parsed;
+        }
+    }
+    if let Some(fields) = message.as_object_mut()
+        && fields.get("role").is_some_and(|role| role == "tool")
+        && let Some(name) = fields.remove("name")
+    {
+        fields.insert("tool_name".into(), name);
+    }
+    message
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{is_same_model, native_message};
+
+    #[test]
+    fn recognises_a_model_by_its_short_name() {
+        assert!(is_same_model("qwen3:latest", "qwen3"));
+        assert!(is_same_model("qwen3:4b", "registry.ollama.ai/library/qwen3:4b"));
+        assert!(is_same_model("hf.co/Org/Model:Q4_K_M", "hf.co/org/model:q4_k_m"));
+        assert!(is_same_model("host:5000/model:latest", "host:5000/model"));
+        assert!(!is_same_model("qwen3:4b", "qwen3"));
+        assert!(!is_same_model("me/qwen3:latest", "qwen3"));
+    }
+
+    #[test]
+    fn converts_tool_messages() {
+        let call = json!({"role": "assistant", "tool_calls": [{"function": {"name": "f", "arguments": "{\"a\":1}"}}]});
+        assert_eq!(native_message(&call)["tool_calls"][0]["function"]["arguments"], json!({"a": 1}));
+        let result = json!({"role": "tool", "name": "f", "content": "x"});
+        assert_eq!(native_message(&result), json!({"role": "tool", "tool_name": "f", "content": "x"}));
+    }
+}

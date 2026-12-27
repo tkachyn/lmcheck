@@ -10,7 +10,7 @@ pub(super) const CHECK: Check = Check {
         kind: CheckKind::Quick,
         summary: "The result of a tool call is missing from the prompt",
     },
-    cause: None,
+    causes: &[],
     run,
 };
 

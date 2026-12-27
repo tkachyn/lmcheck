@@ -12,7 +12,7 @@ pub(super) const CHECK: Check = Check {
         kind: CheckKind::Quick,
         summary: "The prompt never tells the model that it is its turn",
     },
-    cause: None,
+    causes: &[],
     run,
 };
 
@@ -21,36 +21,38 @@ const REPLY: &str = "zq7_reply";
 const NEXT_QUESTION: &str = "zq7_next";
 
 fn run(probes: &Probes) -> Result<Outcome, Failure> {
-    if let Some(reason) = probes.engine.cannot_render() {
+    let engine = probes.engine;
+    let chat = |messages: Vec<Value>, add| Chat { messages, add_generation_prompt: add, ..Chat::default() };
+    let question = || user(QUESTION);
+    if let Some(reason) = engine.cannot_render(&chat(vec![question()], None)) {
         return Ok(Outcome::Skipped(reason));
     }
-    let render = |messages: Vec<Value>, add| {
-        probes.engine.render(&Chat { messages, add_generation_prompt: Some(add), ..Chat::default() })
-    };
-    let question = || user(QUESTION);
-    let (Ok(with), Ok(without)) = (render(vec![question()], true)?, render(vec![question()], false)?) else {
+    let Ok(prompt) = engine.render(&chat(vec![question()], Some(true)))? else {
         return Ok(Outcome::Skipped("the server refused a plain message"));
     };
-    if with != without {
+    if engine.has_optional_generation_prompt()
+        && engine.render(&chat(vec![question()], Some(false)))?.is_ok_and(|without| without != prompt)
+    {
         return Ok(Outcome::Passed);
     }
 
     // Many templates ignore the setting because they always announce the reply, or because the end of the user's
     // message is the announcement. A conversation with a reply shows what the model expects in front of one.
     let reply = json!({"role": "assistant", "content": REPLY});
-    let answered = render(vec![question(), reply, user(NEXT_QUESTION)], false)?;
-    let unanswered = render(vec![question(), user(NEXT_QUESTION)], false)?;
+    let answered = engine.render(&chat(vec![question(), reply, user(NEXT_QUESTION)], Some(false)))?;
+    let unanswered = engine.render(&chat(vec![question(), user(NEXT_QUESTION)], Some(false)))?;
     let (Ok(answered), Ok(unanswered)) = (answered, unanswered) else {
         return Ok(Outcome::Skipped("the template does not show how a reply begins"));
     };
-    let (Some(now), Some(before_reply), Some(before_user)) = (
-        with.rsplit_once(QUESTION).map(|(_, end)| end),
+    let (Some(now), Some(before_reply), Some(after_reply), Some(before_user)) = (
+        prompt.rsplit_once(QUESTION).map(|(_, end)| end),
         between(&answered, QUESTION, REPLY),
+        between(&answered, REPLY, NEXT_QUESTION),
         between(&unanswered, QUESTION, NEXT_QUESTION),
     ) else {
         return Ok(Outcome::Skipped("the template does not show how a reply begins"));
     };
-    let Some(missing) = missing_announcement(now, before_reply, before_user) else {
+    let Some(missing) = missing_announcement(now, before_reply, [before_user, after_reply]) else {
         return Ok(Outcome::Passed);
     };
     Ok(Outcome::Found(Fault {
@@ -61,7 +63,7 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
                  marker themselves."
             .to_owned(),
         evidence: vec![("missing_marker", missing.into())],
-        fix: probes.engine.fix(&Remedy::CorrectTemplate),
+        fix: engine.fix(&Remedy::CorrectTemplate),
     }))
 }
 
@@ -72,18 +74,19 @@ fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
 
 /// What the template writes between a question and an earlier reply, but not after the last question.
 ///
-/// `now` is the text after the last question, `before_reply` the text between a question and its reply, and
-/// `before_user` the text between two questions.
-fn missing_announcement<'a>(now: &str, before_reply: &'a str, before_user: &str) -> Option<&'a str> {
+/// `now` is the text after the last question, and `before_reply` the text between a question and its reply. Both texts
+/// in `before_question` lead to a question: the first from another question, which some engines merge into one
+/// message, and the second from a reply.
+fn missing_announcement<'a>(now: &str, before_reply: &'a str, before_question: [&str; 2]) -> Option<&'a str> {
     let missing = before_reply.strip_prefix(now)?;
-    // Everything up to here follows a question whoever speaks next. What comes after it announces the model.
-    let shared: usize = before_reply
-        .chars()
-        .zip(before_user.chars())
-        .take_while(|(reply, user)| reply == user)
-        .map(|(c, _)| c.len_utf8())
-        .sum();
+    // Everything up to here follows a message whoever speaks next. What comes after it announces the model.
+    let shared = before_question.iter().map(|text| shared_start(before_reply, text)).max().unwrap_or(0);
     (!missing.trim().is_empty() && now.len() <= shared).then_some(missing)
+}
+
+/// The length of the start that two texts have in common, in bytes.
+fn shared_start(a: &str, b: &str) -> usize {
+    a.chars().zip(b.chars()).take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum()
 }
 
 #[cfg(test)]
@@ -92,32 +95,30 @@ mod tests {
 
     #[test]
     fn announcement_left_out() {
-        let missing = missing_announcement(
-            "<|im_end|>\n",
-            "<|im_end|>\n<|im_start|>assistant\n",
-            "<|im_end|>\n<|im_start|>user\n",
-        );
-        assert_eq!(missing, Some("<|im_start|>assistant\n"));
+        let now = "<|im_end|>\n";
+        let before_reply = "<|im_end|>\n<|im_start|>assistant\n";
+        let before_question = "<|im_end|>\n<|im_start|>user\n";
+        let missing = Some("<|im_start|>assistant\n");
+        assert_eq!(missing_announcement(now, before_reply, [before_question; 2]), missing);
+        assert_eq!(missing_announcement(now, before_reply, ["\n\n", before_question]), missing);
     }
 
     #[test]
     fn end_of_the_question_is_the_announcement() {
-        assert_eq!(missing_announcement("[/INST]", "[/INST]", "[/INST][INST]"), None);
-        assert_eq!(missing_announcement("[/INST]", "[/INST] ", "[/INST][INST]"), None);
+        let before_question = ["[/INST][INST]", "</s>[INST]"];
+        assert_eq!(missing_announcement("[/INST]", "[/INST]", before_question), None);
+        assert_eq!(missing_announcement("[/INST]", "[/INST] ", before_question), None);
     }
 
     #[test]
     fn announcement_always_present() {
         // Earlier replies carry an extra marker for their content.
-        assert_eq!(
-            missing_announcement(
-                "<|end|><|begin|>assistant",
-                "<|end|><|begin|>assistant<|content|>",
-                "<|end|><|begin|>user<|content|>",
-            ),
-            None
-        );
+        let now = "<|end|><|begin|>assistant";
+        let before_reply = "<|end|><|begin|>assistant<|content|>";
+        let before_question = "<|end|><|begin|>user<|content|>";
+        assert_eq!(missing_announcement(now, before_reply, [before_question; 2]), None);
         // The last reply starts with a reasoning block that earlier replies do not have.
-        assert_eq!(missing_announcement("\n\nAssistant: <think>", "\n\nAssistant: ", "\n\nUser: "), None);
+        let now = "\n\nAssistant: <think>";
+        assert_eq!(missing_announcement(now, "\n\nAssistant: ", ["\n\nUser: "; 2]), None);
     }
 }

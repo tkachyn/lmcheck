@@ -10,7 +10,7 @@ pub(super) const CHECK: Check = Check {
         kind: CheckKind::Quick,
         summary: "The context would be large enough if it were not divided between slots",
     },
-    cause: None,
+    causes: &[],
     run,
 };
 
@@ -23,8 +23,9 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
     let Some(needed) = probes.options.min_context else {
         return Ok(Outcome::Skipped("needs --min-context"));
     };
-    let Some(context) = probes.engine.context() else {
-        return Ok(Outcome::Skipped("the server does not report its context"));
+    let context = match probes.engine.context() {
+        Ok(context) => context,
+        Err(reason) => return Ok(Outcome::Skipped(reason)),
     };
     if !is_split_too_small(&context, needed) {
         return Ok(Outcome::Passed);
@@ -63,10 +64,17 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
 #[cfg(test)]
 mod tests {
     use super::{Context, is_split_too_small};
+    use crate::engine::Overflow;
 
     #[test]
     fn needs_a_total_that_would_be_enough() {
-        let context = Context { per_slot: 2048, slots: 4, split_is_certain: false, trained: None };
+        let context = Context {
+            per_slot: 2048,
+            slots: 4,
+            split_is_certain: false,
+            trained: None,
+            overflow: Overflow::Refuses,
+        };
         assert!(!is_split_too_small(&context, 2048));
         assert!(is_split_too_small(&context, 2049));
         assert!(is_split_too_small(&context, 8192));

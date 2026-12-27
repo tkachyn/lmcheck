@@ -28,7 +28,7 @@ pub struct Arguments {
     #[arg(long, value_enum, default_value_t = Engine::Auto)]
     engine: Engine,
 
-    /// Model to check, for servers that hold more than one
+    /// Model to check. Ollama needs it, llama-server only if it manages several models
     #[arg(long, value_name = "NAME")]
     model: Option<String>,
 
@@ -67,6 +67,7 @@ pub enum Format {
 enum Engine {
     Auto,
     LlamaServer,
+    Ollama,
 }
 
 impl From<Engine> for EngineChoice {
@@ -74,6 +75,7 @@ impl From<Engine> for EngineChoice {
         match engine {
             Engine::Auto => Self::Auto,
             Engine::LlamaServer => Self::LlamaServer,
+            Engine::Ollama => Self::Ollama,
         }
     }
 }

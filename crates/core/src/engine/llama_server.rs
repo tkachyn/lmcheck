@@ -2,9 +2,11 @@ use std::fmt::Write as _;
 
 use serde_json::{Map, Value, json};
 
-use super::detect::unauthorized;
-use super::{Answer, Chat, Context, Engine, PromptUse, Refusal, RefusalReason, Remedy};
-use crate::http::{Failure, Reply, Request, Transport};
+use super::api::{Api, parse};
+use super::{
+    Answer, Chat, Context, Engine, Generated, Overflow, PromptUse, RefusalReason, Remedy, Residency,
+};
+use crate::http::{Failure, Request, Transport};
 use crate::options::Options;
 use crate::report::{EngineInfo, ErrorCode, Fix, FixKind};
 use crate::text::clean;
@@ -16,7 +18,7 @@ const AUTOMATIC_SLOTS: u64 = 4;
 const CONTEXT_STEP: u64 = 256;
 
 pub(super) struct LlamaServer<'a> {
-    transport: &'a dyn Transport,
+    api: Api<'a>,
     /// Set only when the caller chose a model. Single-model servers ignore it.
     model: Option<&'a str>,
     props: Value,
@@ -25,9 +27,10 @@ pub(super) struct LlamaServer<'a> {
 
 impl<'a> LlamaServer<'a> {
     pub(super) fn connect(transport: &'a dyn Transport, options: &'a Options) -> Result<Self, Failure> {
+        let api = Api { transport, unavailable: "the server is still loading the model" };
         let mut server =
-            Self { transport, model: options.model.as_deref(), props: Value::Null, trained_context: None };
-        let mut props = server.get_json("/props")?;
+            Self { api, model: options.model.as_deref(), props: Value::Null, trained_context: None };
+        let mut props = server.api.get("/props")?;
         if props.get("role").and_then(Value::as_str) == Some("router") {
             props = server.model_props()?;
         }
@@ -51,7 +54,7 @@ impl<'a> LlamaServer<'a> {
             ));
         };
         let path = format!("/props?model={}&autoload=false", encode_query(model));
-        let reply = self.send(&Request::get(path))?;
+        let reply = self.api.send(&Request::get(path))?;
         if !reply.is_success() {
             return Err(Failure::new(
                 ErrorCode::ModelNotAvailable,
@@ -62,7 +65,7 @@ impl<'a> LlamaServer<'a> {
     }
 
     fn read_trained_context(&self) -> Result<Option<u64>, Failure> {
-        let models = self.get_json("/v1/models")?;
+        let models = self.api.get("/v1/models")?;
         let Some(list) = models.get("data").and_then(Value::as_array) else { return Ok(None) };
         let chosen = match self.model {
             Some(name) if list.len() > 1 => {
@@ -73,37 +76,20 @@ impl<'a> LlamaServer<'a> {
         Ok(chosen.and_then(|model| model.pointer("/meta/n_ctx_train")?.as_u64()).filter(|tokens| *tokens > 0))
     }
 
-    fn send(&self, request: &Request) -> Result<Reply, Failure> {
-        let reply = self.transport.send(request)?;
-        match reply.status {
-            401 | 403 => Err(unauthorized()),
-            503 => Err(Failure::new(ErrorCode::NotReady, "the server is still loading the model")),
-            _ => Ok(reply),
-        }
-    }
-
-    fn get_json(&self, path: &str) -> Result<Value, Failure> {
-        let reply = self.send(&Request::get(path))?;
-        if !reply.is_success() {
-            return Err(Failure::bad_reply(format!(
-                "the server answered {path} with status {}",
-                reply.status
-            )));
-        }
-        parse(&reply)
-    }
-
     fn post(&self, path: &str, body: Value) -> Result<Answer<Value>, Failure> {
-        let reply = self.send(&Request::post(path, body))?;
-        let value = parse(&reply)?;
-        if reply.is_success() {
-            return Ok(Ok(value));
-        }
-        let message = value.pointer("/error/message").and_then(Value::as_str).unwrap_or_default();
-        // The wording is the only sign: the server reports a general error of its own.
-        let reason =
-            if message.contains("--jinja") { RefusalReason::TemplatesDisabled } else { RefusalReason::Other };
-        Ok(Err(Refusal { status: reply.status, message: essence(message).to_owned(), reason }))
+        self.api.post(
+            path,
+            body,
+            |body| body.pointer("/error/message")?.as_str(),
+            // The wording is the only sign: the server reports a general error of its own.
+            |message| {
+                if message.contains("--jinja") {
+                    RefusalReason::TemplatesDisabled
+                } else {
+                    RefusalReason::Other
+                }
+            },
+        )
     }
 
     fn chat_body(&self, chat: &Chat) -> Map<String, Value> {
@@ -143,9 +129,13 @@ impl Engine for LlamaServer<'_> {
         Some(clean(name, 200))
     }
 
-    fn cannot_render(&self) -> Option<&'static str> {
+    fn cannot_render(&self, _: &Chat) -> Option<&'static str> {
         let asleep = self.props.get("is_sleeping").and_then(Value::as_bool) == Some(true);
         asleep.then_some("the server is asleep and checking would load the model")
+    }
+
+    fn has_optional_generation_prompt(&self) -> bool {
+        true
     }
 
     fn render(&self, chat: &Chat) -> Result<Answer<String>, Failure> {
@@ -159,34 +149,39 @@ impl Engine for LlamaServer<'_> {
         )
     }
 
-    fn generate(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<PromptUse>, Failure> {
+    fn generate(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<Generated>, Failure> {
         let mut body = self.chat_body(chat);
         body.insert("max_tokens".into(), json!(max_tokens));
         body.insert("temperature".into(), json!(0));
         let answer = self.post("/v1/chat/completions", Value::Object(body))?;
-        answer.map_or_else(
-            |refusal| Ok(Err(refusal)),
-            |value| {
-                let tokens = |key: &str| value.pointer(&format!("/timings/{key}"))?.as_u64();
-                match (tokens("cache_n"), tokens("prompt_n")) {
-                    (Some(reused), Some(read)) => Ok(Ok(PromptUse { reused, read })),
-                    _ => Err(Failure::bad_reply("the server did not report how it read the prompt")),
-                }
-            },
-        )
+        Ok(answer.map(|value| {
+            let tokens = |key: &str| value.pointer(&format!("/timings/{key}"))?.as_u64();
+            let prompt = tokens("cache_n").zip(tokens("prompt_n"));
+            Generated { prompt: prompt.map(|(reused, read)| PromptUse { reused, read }), load: None }
+        }))
     }
 
-    fn context(&self) -> Option<Context> {
-        let per_slot =
-            self.props.pointer("/default_generation_settings/n_ctx")?.as_u64().filter(|n| *n > 0)?;
+    fn context(&self) -> Result<Context, &'static str> {
+        let per_slot = self.props.pointer("/default_generation_settings/n_ctx").and_then(Value::as_u64);
         let slots = self.props.get("total_slots").and_then(Value::as_u64).unwrap_or(1).max(1);
-        Some(Context {
-            per_slot,
+        Ok(Context {
+            per_slot: per_slot
+                .filter(|tokens| *tokens > 0)
+                .ok_or("the server does not report its context")?,
             slots,
             // Four slots that share one context look exactly like four slots that split it.
             split_is_certain: slots != AUTOMATIC_SLOTS,
             trained: self.trained_context,
+            overflow: Overflow::Refuses,
         })
+    }
+
+    fn residency(&self) -> Result<Residency, &'static str> {
+        Err("llama-server does not report where the model is")
+    }
+
+    fn unloads_at_once(&self) -> Option<bool> {
+        None
     }
 
     fn is_busy(&self) -> Result<bool, Failure> {
@@ -197,7 +192,7 @@ impl Engine for LlamaServer<'_> {
             || "/slots".to_owned(),
             |model| format!("/slots?model={}&autoload=false", encode_query(model)),
         );
-        let reply = self.send(&Request::get(path))?;
+        let reply = self.api.send(&Request::get(path))?;
         let slots = if reply.is_success() { reply.json() } else { None };
         Ok(slots.as_ref().and_then(Value::as_array).is_some_and(|slots| {
             slots.iter().any(|slot| slot.get("is_processing").and_then(Value::as_bool) == Some(true))
@@ -258,20 +253,25 @@ impl Engine for LlamaServer<'_> {
                 command: None,
                 needs_restart: true,
             },
+            Remedy::FitOnGpu | Remedy::EnableGpu => Fix {
+                kind: FixKind::Unknown,
+                summary: "Check how many layers the server places on the GPU with -ngl.".into(),
+                command: None,
+                needs_restart: true,
+            },
+            Remedy::KeepLoaded => Fix {
+                kind: FixKind::Unknown,
+                summary: "Remove --sleep-idle-seconds if the server was started with it.".into(),
+                command: None,
+                needs_restart: true,
+            },
         }
     }
 }
 
 fn raise_context(needed: u64, context: &Context) -> Fix {
     if let Some(trained) = context.trained.filter(|trained| *trained < needed) {
-        return Fix {
-            kind: FixKind::Model,
-            summary: format!(
-                "The model supports at most {trained} tokens. Choose one with a longer context."
-            ),
-            command: None,
-            needs_restart: true,
-        };
+        return Fix::longer_context_model(trained);
     }
     let mut summary = "Start the server with a larger context. This uses more memory.".to_owned();
     let mut total = round_up(needed);
@@ -290,16 +290,6 @@ fn round_up(tokens: u64) -> u64 {
     tokens.checked_next_multiple_of(CONTEXT_STEP).unwrap_or(tokens)
 }
 
-fn parse(reply: &Reply) -> Result<Value, Failure> {
-    reply.json().ok_or_else(|| Failure::bad_reply("the server sent a reply that is not JSON"))
-}
-
-/// Template errors quote the template over several lines and end with the cause.
-fn essence(message: &str) -> &str {
-    let last = message.trim_end().lines().next_back().unwrap_or(message);
-    last.strip_prefix("Error: ").unwrap_or(last)
-}
-
 /// Percent-encodes everything that is not safe in a query value.
 fn encode_query(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -315,10 +305,16 @@ fn encode_query(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Context, FixKind, encode_query, essence, raise_context};
+    use super::{Context, Overflow, encode_query, raise_context};
+    use crate::report::FixKind;
 
-    const CONTEXT: Context =
-        Context { per_slot: 2048, slots: 1, split_is_certain: true, trained: Some(32768) };
+    const CONTEXT: Context = Context {
+        per_slot: 2048,
+        slots: 1,
+        split_is_certain: true,
+        trained: Some(32768),
+        overflow: Overflow::Refuses,
+    };
 
     #[test]
     fn raises_the_context_for_every_slot() {
@@ -336,16 +332,6 @@ mod tests {
         let fix = raise_context(65536, &CONTEXT);
         assert_eq!(fix.kind, FixKind::Model);
         assert_eq!(fix.command, None);
-    }
-
-    #[test]
-    fn keeps_the_cause_of_a_template_error() {
-        assert_eq!(
-            essence("While executing\n  ^\nError: Jinja Exception: no tools"),
-            "Jinja Exception: no tools"
-        );
-        assert_eq!(essence("one line"), "one line");
-        assert_eq!(essence(""), "");
     }
 
     #[test]

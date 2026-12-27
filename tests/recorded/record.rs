@@ -1,17 +1,22 @@
-//! Records the replies of a live server into `tests/recorded/`. Needs `tests/kit/setup.sh` to have run.
+//! Records the replies of a live server into `tests/recorded/`. Needs `tests/kit/setup.sh` and
+//! `tests/kit/setup-ollama.sh` to have run.
 //!
-//! Usage: `cargo run -p lmcheck-core --example record`
+//! Usage: `cargo run -p lmcheck-core --example record [-- <case>...]`
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod cases;
+#[path = "../kit/ollama.rs"]
+mod ollama;
 #[path = "../kit/server.rs"]
 mod server;
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::time::Duration;
 
 use cases::{CASES, Case};
 use lmcheck_core::{Failure, HttpTransport, Method, Reply, Request, Transport, run_with};
+use ollama::{Model, Ollama};
 use serde_json::{Value, json};
 use server::{Server, kit_dir, repo_root};
 
@@ -41,17 +46,36 @@ impl Transport for Recorder {
     }
 }
 
-fn record(case: &Case) {
+/// Starts the server that the case describes and returns its address. It stops when the second value is dropped.
+fn start(case: &Case) -> (String, Box<dyn Any>) {
+    let name = format!("record-{}", case.name);
+    if let Some(setup) = case.ollama {
+        let model = Model {
+            name: "test",
+            file: case.template.unwrap_or("bare"),
+            template: case.template.is_none().then(|| "{{ .Prompt }}".to_owned()),
+        };
+        let server = Ollama::start(&name, setup.environment, &[model]);
+        if setup.loaded {
+            server.ask(&json!({"model": "test", "messages": []}));
+        }
+        return (server.url(), Box::new(server));
+    }
     let template = case.template.map(|name| repo_root().join(format!("tests/kit/templates/{name}.jinja")));
     let mut arguments = case.server.to_vec();
     if let Some(path) = &template {
         arguments.extend(["--chat-template-file", path.to_str().unwrap()]);
     }
-    let server = Server::start(&format!("record-{}", case.name), &arguments);
-    let options = case.options(&server.url());
+    let server = Server::start(&name, &arguments);
+    (server.url(), Box::new(server))
+}
+
+fn record(case: &Case) {
+    let (url, server) = start(case);
+    let options = case.options(&url);
     let recorder = Recorder { live: HttpTransport::new(&options), exchanges: RefCell::default() };
     let report = run_with(&recorder, &options);
-    server.stop();
+    drop(server);
     assert_eq!(report.error, None, "{}", case.name);
 
     // The folder names of this machine do not belong in the repository.
@@ -62,8 +86,10 @@ fn record(case: &Case) {
     println!("{}: {findings:?}", case.name);
 }
 
+/// Records every case, or only those that are named.
 fn main() {
-    for case in CASES {
+    let names: Vec<_> = std::env::args().skip(1).collect();
+    for case in CASES.iter().filter(|case| names.is_empty() || names.iter().any(|name| name == case.name)) {
         record(case);
     }
 }

@@ -54,7 +54,9 @@ fn text(report: &Report) -> String {
         return out;
     }
     let checks = |count: usize| if count == 1 { "1 check".to_owned() } else { format!("{count} checks") };
-    if report.findings.is_empty() {
+    if report.findings.is_empty() && report.passed.is_empty() {
+        out += "No check could run.\n";
+    } else if report.findings.is_empty() {
         let _ = writeln!(out, "No fault found. {} passed.", checks(report.passed.len()));
     } else {
         let _ = writeln!(out, "{} passed.", checks(report.passed.len()));

@@ -122,6 +122,9 @@ fn text_output_with_faults() {
       tool-results-not-rendered  tool history rejected
       context-split              needs --min-context
       context-too-small          needs --min-context
+      context-truncated          needs --deep
+      cpu-offload                llama-server does not report where the model is
+      model-reload               needs --deep
       prompt-unstable            needs --deep
       prompt-reread              needs --deep
     ");
@@ -139,6 +142,9 @@ fn text_output_without_faults() {
     Skipped:
       context-split      needs --min-context
       context-too-small  needs --min-context
+      context-truncated  needs --deep
+      cpu-offload        llama-server does not report where the model is
+      model-reload       needs --deep
       prompt-unstable    needs --deep
       prompt-reread      needs --deep
     ");
@@ -166,6 +172,9 @@ fn check_list() {
     no-generation-prompt       quick  The prompt never tells the model that it is its turn
     context-split              quick  The context would be large enough if it were not divided between slots
     context-too-small          quick  The context is smaller than the app needs
+    context-truncated          deep   The server leaves out the oldest messages of a long conversation without an error
+    cpu-offload                quick  Part of the model runs on the CPU because it does not fit in graphics memory
+    model-reload               deep   The server loads the model again for every request
     prompt-unstable            deep   The same conversation gives a different prompt a second later
     prompt-reread              deep   A follow-up message makes the server read the whole conversation again
     ");

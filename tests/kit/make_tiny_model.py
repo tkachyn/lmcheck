@@ -1,4 +1,4 @@
-"""usage: make_tiny_model.py <llama.cpp checkout> <out.gguf>
+"""usage: make_tiny_model.py <llama.cpp checkout> <out.gguf> [chat template file, or "none"]
 Random-weight 1-layer model with the real Qwen2 tokenizer. Output is nonsense; prompts, tokens and cache are real."""
 import sys
 from pathlib import Path
@@ -21,7 +21,9 @@ w.add_layer_norm_rms_eps(1e-5); w.add_rope_dimension_count(D // 2); w.add_vocab_
 w.add_tokenizer_model("gpt2"); w.add_tokenizer_pre("qwen2")
 w.add_token_list(tokens); w.add_token_types(types); w.add_token_merges(merges)
 w.add_eos_token_id(tokens.index(b"<|im_end|>")); w.add_add_bos_token(False)
-w.add_chat_template((root / "models/templates/Qwen-Qwen2.5-7B-Instruct.jinja").read_text(encoding="utf8"))
+template = sys.argv[3] if len(sys.argv) > 3 else root / "models/templates/Qwen-Qwen2.5-7B-Instruct.jinja"
+if template != "none":
+    w.add_chat_template(Path(template).read_text(encoding="utf8"))
 
 rng = np.random.default_rng(0)
 rnd = lambda *s: (rng.standard_normal(s) * 0.05).astype(np.float32)

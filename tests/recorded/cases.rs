@@ -13,7 +13,21 @@ pub struct Case {
     pub deep: bool,
     pub min_context: Option<u64>,
     pub tools: fn() -> Value,
+    /// Set for runs against Ollama instead of llama-server.
+    pub ollama: Option<Ollama>,
 }
+
+#[derive(Clone, Copy)]
+pub struct Ollama {
+    pub environment: &'static [(&'static str, &'static str)],
+    /// Whether the model is in memory before the run.
+    pub loaded: bool,
+}
+
+const LOADED: Option<Ollama> =
+    Some(Ollama { environment: &[("OLLAMA_CONTEXT_LENGTH", "4096")], loaded: true });
+const NOT_LOADED: Option<Ollama> = Some(Ollama { environment: &[], loaded: false });
+const UNLOADS: Option<Ollama> = Some(Ollama { environment: &[("OLLAMA_KEEP_ALIVE", "0")], loaded: false });
 
 const QUICK: Case = Case {
     name: "",
@@ -22,6 +36,7 @@ const QUICK: Case = Case {
     deep: false,
     min_context: None,
     tools: no_tools,
+    ollama: None,
 };
 
 pub const CASES: &[Case] = &[
@@ -38,6 +53,18 @@ pub const CASES: &[Case] = &[
     Case { name: "two-slots", server: &["-np", "2"], min_context: Some(8192), ..QUICK },
     Case { name: "clock", template: Some("clock"), deep: true, ..QUICK },
     Case { name: "no-cache", server: &["--no-cache-prompt"], deep: true, ..QUICK },
+    Case {
+        name: "ollama-healthy",
+        deep: true,
+        min_context: Some(4096),
+        tools: app_tools,
+        ollama: LOADED,
+        ..QUICK
+    },
+    Case { name: "ollama-context", deep: true, min_context: Some(32768), ollama: LOADED, ..QUICK },
+    Case { name: "ollama-no-tools", template: None, ollama: LOADED, ..QUICK },
+    Case { name: "ollama-not-loaded", ollama: NOT_LOADED, ..QUICK },
+    Case { name: "ollama-unloads", deep: true, ollama: UNLOADS, ..QUICK },
 ];
 
 impl Case {
@@ -45,6 +72,7 @@ impl Case {
         let mut options = Options::new(url).expect("a valid URL");
         options.deep = self.deep;
         options.min_context = self.min_context;
+        options.model = self.ollama.map(|_| "test".to_owned());
         options.set_tools((self.tools)()).expect("valid tools");
         options
     }

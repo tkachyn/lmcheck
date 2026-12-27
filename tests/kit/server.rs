@@ -24,6 +24,10 @@ pub fn upstream_template(name: &str) -> PathBuf {
     kit_dir().join("llama.cpp/models/templates").join(format!("{name}.jinja"))
 }
 
+pub fn free_port() -> u16 {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port()
+}
+
 fn server_binary() -> PathBuf {
     let bin = kit_dir().join("build/bin");
     let candidates =
@@ -56,7 +60,7 @@ impl Server {
     }
 
     pub fn try_start(name: &str, extra: &[&str]) -> Result<Self, String> {
-        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+        let port = free_port();
         let logs = kit_dir().join("logs");
         std::fs::create_dir_all(&logs).unwrap();
         let log = logs.join(format!("{name}-{port}.log"));
@@ -113,11 +117,26 @@ impl Drop for Server {
 
 /// A bare GET that returns the raw reply, headers included.
 pub fn get(port: u16, path: &str) -> Option<String> {
+    exchange(port, &format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"))
+}
+
+/// A bare POST of JSON that returns the raw reply, headers included.
+pub fn post(port: u16, path: &str, body: &str) -> Option<String> {
+    let length = body.len();
+    exchange(
+        port,
+        &format!(
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\
+             Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n{body}"
+        ),
+    )
+}
+
+fn exchange(port: u16, request: &str) -> Option<String> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let limit = Duration::from_secs(5);
+    let limit = Duration::from_secs(30);
     let mut stream = TcpStream::connect_timeout(&address, limit).ok()?;
     stream.set_read_timeout(Some(limit)).ok()?;
-    let request = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).ok()?;
     let mut reply = Vec::new();
     stream.read_to_end(&mut reply).ok()?;

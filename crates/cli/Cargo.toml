@@ -32,5 +32,9 @@ path = "../../tests/command_line.rs"
 name = "failures"
 path = "../../tests/failures.rs"
 
+[[test]]
+name = "ollama"
+path = "../../tests/ollama.rs"
+
 [lints]
 workspace = true

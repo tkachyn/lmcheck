@@ -1,4 +1,6 @@
+use super::api::unauthorized;
 use super::llama_server::LlamaServer;
+use super::ollama::Ollama;
 use super::{Engine, EngineChoice};
 use crate::http::{Failure, Reply, Request, Transport};
 use crate::options::Options;
@@ -16,16 +18,16 @@ pub(crate) fn detect<'a>(
     }
     match options.engine {
         EngineChoice::LlamaServer => Ok(Box::new(LlamaServer::connect(transport, options)?)),
+        EngineChoice::Ollama => Ok(Box::new(Ollama::connect(transport, options)?)),
         EngineChoice::Auto if is_llama_server(&probe) => {
             Ok(Box::new(LlamaServer::connect(transport, options)?))
         }
         EngineChoice::Auto if probe.status == 401 => Err(unauthorized()),
+        EngineChoice::Auto if is_ollama(&transport.send(&Request::get("/"))?) => {
+            Ok(Box::new(Ollama::connect(transport, options)?))
+        }
         EngineChoice::Auto => Err(Failure::new(ErrorCode::UnknownEngine, "unknown engine")),
     }
-}
-
-pub(super) fn unauthorized() -> Failure {
-    Failure::new(ErrorCode::Unauthorized, "the server needs a valid API key")
 }
 
 fn is_koboldcpp(reply: &Reply) -> bool {
@@ -39,4 +41,8 @@ fn is_koboldcpp(reply: &Reply) -> bool {
 /// llama-server puts its name in every reply, including errors.
 fn is_llama_server(reply: &Reply) -> bool {
     reply.server.as_deref() == Some("llama.cpp")
+}
+
+fn is_ollama(reply: &Reply) -> bool {
+    reply.is_success() && reply.body.trim_ascii() == b"Ollama is running"
 }

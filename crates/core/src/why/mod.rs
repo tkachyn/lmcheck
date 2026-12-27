@@ -87,7 +87,7 @@ pub struct Explanation {
     pub cause: Option<Cause>,
     /// What was tried. The first one is the request as the app sent it.
     pub trials: Vec<Trial>,
-    /// What cannot be the cause, because the mistake stays without it.
+    /// What was tried without success or found to be in order, as sentences for a person.
     pub ruled_out: Vec<String>,
     pub fix: Option<Fix>,
     /// A chat template for the server that corrects the fault for every app, if there is one. It only takes effect when
@@ -310,7 +310,7 @@ fn investigate(
             }
         }
         if can_compare {
-            result.ruled_out.push(investigation::NOTHING_LOST.to_owned());
+            result.ruled_out.push(investigation::EVERYTHING_ARRIVED.to_owned());
         }
         return Ok(());
     };

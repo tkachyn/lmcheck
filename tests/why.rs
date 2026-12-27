@@ -290,7 +290,11 @@ fn a_server_that_only_counts_its_tokens_is_enough_to_see_a_loss() {
     let server = FakeServer::other(healthy, |_, _| text("I cannot do that."));
     let explanation = ask(&server, careful_request(), &default_question());
     assert_eq!(explanation.cause.unwrap().kind, CauseKind::Model);
-    assert!(explanation.ruled_out[0].starts_with("losses: "), "{:?}", explanation.ruled_out);
+    assert!(
+        explanation.ruled_out[0].starts_with("Everything that your app sent"),
+        "{:?}",
+        explanation.ruled_out
+    );
 }
 
 #[test]

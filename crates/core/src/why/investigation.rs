@@ -18,8 +18,10 @@ use crate::text::without_thoughts;
 /// Attempts for one search. Enough to find one message among a hundred.
 pub(super) const MAX_SEARCH: usize = 40;
 
-const EVERYTHING_ARRIVED: &str = "Everything that your app sent reached the model.";
-pub(super) const NOTHING_LOST: &str = "losses: everything that your app sent reached the model";
+/// Models with fewer parameters often fail at tasks with several steps.
+const SMALL: u64 = 10_000_000_000;
+
+pub(super) const EVERYTHING_ARRIVED: &str = "Everything that your app sent reached the model.";
 
 pub(crate) struct Investigation<'a> {
     pub(super) engine: &'a dyn Engine,
@@ -77,7 +79,7 @@ impl<'a> Investigation<'a> {
         }
         if self.is_fine() {
             if can_compare && losses.is_none() {
-                self.rule_out(NOTHING_LOST);
+                self.rule_out(EVERYTHING_ARRIVED);
             }
             return losses.map_or(Ok(()), |losses| self.report_loss(&losses));
         }
@@ -91,7 +93,7 @@ impl<'a> Investigation<'a> {
         }
         match &losses {
             Some(losses) if self.deliver(losses)? => return Ok(()),
-            None if can_compare => self.rule_out(NOTHING_LOST),
+            None if can_compare => self.rule_out(EVERYTHING_ARRIVED),
             _ => {}
         }
         if (is_replaced && self.explain_replaced()?)
@@ -120,19 +122,24 @@ impl<'a> Investigation<'a> {
             return Ok(());
         }
         if knows == Some(true) {
-            self.rule_out("a broken model: it answers simple questions on this server");
+            self.rule_out("The model works on this server: it answers simple questions.");
         }
         self.result.cause = Some(Cause {
             kind: CauseKind::Model,
-            summary: "The model makes this mistake whatever else is changed, so it comes from the model itself or from \
-                      the wording of the last question."
+            summary: "The model itself cannot do this step reliably. Everything that it needs arrived, and the mistake \
+                      stays whatever else is left out."
                 .to_owned(),
         });
-        self.result.fix = Some(advice(
-            FixKind::Model,
-            "Say in the last message exactly what to do, or choose a stronger model.",
-            false,
-        ));
+        // Not a judgement about a model of this size in general, only the most likely way out.
+        let size = self.engine.parameters().filter(|count| *count < SMALL).map(|count| {
+            let billions = count / 100_000_000;
+            format!(" This one is small, with {}.{} billion parameters.", billions / 10, billions % 10)
+        });
+        let text = format!(
+            "Ask for one small step at a time and say exactly what to do, or use a larger model.{}",
+            size.unwrap_or_default()
+        );
+        self.result.fix = Some(advice(FixKind::Model, &text, false));
         Ok(())
     }
 
@@ -149,7 +156,7 @@ impl<'a> Investigation<'a> {
                  words, which healthy models can do even when they are very small. The server probably runs it with a \
                  setting that damages it.",
             ),
-            Some(true) => self.rule_out("a damaged model: it can repeat a long list on this server"),
+            Some(true) => self.rule_out("The model can use long texts on this server: it repeats a long list."),
             None => {}
         }
         Ok(remembers == Some(false))
@@ -217,6 +224,10 @@ impl<'a> Investigation<'a> {
 
     pub(super) fn rule_out(&mut self, what: &str) {
         self.result.ruled_out.push(what.to_owned());
+    }
+
+    pub(super) fn stays_without(&mut self, what: &str) {
+        self.rule_out(&format!("The mistake stays without {what}."));
     }
 
     /// Notes how often the mistake came up. Returns whether that is less often than with the request as it was.
@@ -404,7 +415,7 @@ impl<'a> Investigation<'a> {
             Ok(!written.is_ok_and(|text| is_fine(without_thoughts(&prompt, &text))))
         })?;
         if !is_fewer(self.lab.before, counts) {
-            self.rule_out("the server's reading of the answer: the model itself wrote it like this");
+            self.rule_out("The model itself wrote it like this, so the server did not change the answer.");
             return Ok(false);
         }
         self.judge(change.to_owned(), counts);
@@ -469,7 +480,7 @@ impl<'a> Investigation<'a> {
                 return Ok(true);
             }
         }
-        self.rule_out(&all);
+        self.stays_without(&all);
         Ok(false)
     }
 
@@ -486,7 +497,7 @@ impl<'a> Investigation<'a> {
                     found = minimise(lines, MAX_SEARCH, |some| self.seems_gone(some))?;
                 }
             }
-            let advice = "Change this text, or start a new conversation without it.";
+            let advice = parts::advice_for_text(&self.chat, &found);
             // Several parts can lead to the mistake together, and then one of them is not enough.
             return Ok(self.confirm(&found, CauseKind::Conversation, advice)?
                 || (found != texts && self.confirm(&texts, CauseKind::Conversation, advice)?));
@@ -494,12 +505,12 @@ impl<'a> Investigation<'a> {
         // Without all of its instructions, a model can make the same mistake for another reason.
         let lines = parts::system_lines(&self.chat);
         if let Some(found) = self.search_some(&lines)? {
-            let advice = "Correct or remove this part of the system prompt.";
+            let advice = parts::advice_for_text(&self.chat, &found);
             if self.confirm(&found, CauseKind::Conversation, advice)? {
                 return Ok(true);
             }
         }
-        self.rule_out("the rest of the conversation: the mistake stays when only the last question is left");
+        self.stays_without("everything that was said before the last question");
         Ok(false)
     }
 
@@ -513,7 +524,7 @@ impl<'a> Investigation<'a> {
             let advice = "Switch this off in the app if you do not need it.";
             return self.confirm(&found, CauseKind::Tools, advice);
         }
-        self.rule_out(if tools.len() == 1 { "the other tool" } else { "the other tools" });
+        self.stays_without(if tools.len() == 1 { "the other tool" } else { "the other tools" });
         Ok(false)
     }
 
@@ -532,7 +543,7 @@ impl<'a> Investigation<'a> {
                           mixed up.";
             return self.confirm(&found, CauseKind::Tools, advice);
         }
-        self.rule_out("what the app says about its tools");
+        self.stays_without("what the app says about its tools");
         Ok(false)
     }
 
@@ -546,7 +557,7 @@ impl<'a> Investigation<'a> {
         if let Some(found) = self.search_some(&lines)? {
             return self.confirm(&found, CauseKind::Conversation, "Change this text, or leave it out.");
         }
-        self.rule_out("single parts of the last message");
+        self.stays_without("any part of the last message");
         Ok(false)
     }
 

@@ -78,7 +78,7 @@
       "items": {
         "type": "string"
       },
-      "description": "What cannot be the cause, because the mistake stays without it."
+      "description": "What was tried without success or found to be in order, as sentences for a person."
     },
     "fix": {
       "anyOf": [

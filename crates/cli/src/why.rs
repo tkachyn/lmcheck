@@ -3,7 +3,7 @@
 use std::io::{IsTerminal, stderr};
 use std::path::{Path, PathBuf};
 
-use lmcheck_core::{Explanation, InvalidOption, Question, Session, Trial, clean, visibly_wrong};
+use lmcheck_core::{CauseKind, Explanation, InvalidOption, Question, Session, Trial, clean, visibly_wrong};
 
 use crate::arguments::{Format, WhyArguments};
 use crate::output;
@@ -151,8 +151,10 @@ fn text(
             page.gap();
         }
     }
-    for (index, what) in explanation.ruled_out.iter().enumerate() {
-        let label = if index == 0 { "Not" } else { "" };
+    // Next to a cause that was found, what else was tried only distracts.
+    let is_open = explanation.cause.as_ref().is_none_or(|cause| cause.kind == CauseKind::Model);
+    for (index, what) in explanation.ruled_out.iter().filter(|_| is_open).enumerate() {
+        let label = if index == 0 { "Checked" } else { "" };
         page.labelled((STRONG, label), INDENT, &[(PLAIN, &clean(what, 300))]);
     }
     page.gap();

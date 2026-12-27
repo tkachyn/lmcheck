@@ -555,6 +555,20 @@ fn numbered(noun: &str, numbers: &[usize]) -> String {
     format!("{noun}{} {}", if numbers.len() == 1 { "" } else { "s" }, joined(&texts))
 }
 
+/// What a person can do about a text. Only a few of them are written by that person.
+pub(crate) fn advice_for_text(chat: &Chat, units: &[Unit]) -> &'static str {
+    let is_rules = |unit: &Unit| {
+        let (Unit::Message(index) | Unit::Lines(index, ..)) = unit else { return false };
+        matches!(chat.messages.get(*index).map(role), Some("system" | "developer"))
+    };
+    if units.iter().all(is_rules) {
+        "This text comes from the app or from one of its files with rules, such as AGENTS.md, and not from your question. \
+         Change it there. If you cannot, say in your question what the model should do instead."
+    } else {
+        "Start a new conversation without this text, or correct it if it is yours."
+    }
+}
+
 pub(crate) fn joined(names: &[String]) -> String {
     match names {
         [] => String::new(),

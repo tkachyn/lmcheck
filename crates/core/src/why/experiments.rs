@@ -169,7 +169,7 @@ impl Investigation<'_> {
         if self.may_help(&units)? {
             return minimise(units, MAX_SEARCH, |some| self.seems_gone(some)).map(Some);
         }
-        self.rule_out(what);
+        self.stays_without(what);
         Ok(None)
     }
 
@@ -178,7 +178,7 @@ impl Investigation<'_> {
         let Some(chat) = parts::with_named_results(&self.chat) else { return Ok(false) };
         let change = "With the name and the arguments of the call in front of every result";
         if !self.try_change(&chat, change.to_owned())? {
-            self.rule_out("results of tools that are taken for each other");
+            self.rule_out("The mistake stays if every result says which call it belongs to.");
             return Ok(false);
         }
         let (order, text) = if parts::has_mixed_results(&self.chat) {
@@ -244,7 +244,7 @@ impl Investigation<'_> {
         };
         // The answers to the bare prompt can be better for another reason.
         if is_gone(&[])? || !is_gone(&added)? {
-            self.rule_out("the text that the chat template adds");
+            self.stays_without("the text that the chat template adds");
             return Ok(false);
         }
         let found = minimise(added, MAX_SEARCH, is_gone)?;

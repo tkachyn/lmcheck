@@ -139,6 +139,11 @@ impl HttpTransport {
             let advice = "check the address and that the server is running";
             Failure::new(ErrorCode::Unreachable, format!("{problem} {}; {advice}", self.base_url))
         };
+        let insecure = || {
+            let problem = "could not set up a secure connection to";
+            let advice = "the address may need http, or the certificate is not signed by a public authority";
+            Failure::new(ErrorCode::Unreachable, format!("{problem} {}; {advice}", self.base_url))
+        };
         match error {
             error if is_timeout(error) => Failure::new(
                 ErrorCode::Timeout,
@@ -154,14 +159,14 @@ impl HttpTransport {
                     ErrorCode::ConnectionLost,
                     "the server closed the connection before replying in full",
                 ),
+                // Errors in the certificate or the protocol of an encrypted connection.
+                ErrorKind::InvalidData => insecure(),
                 _ => unreachable("could not connect to"),
             },
             ureq::Error::BodyExceedsLimit(_) => {
                 Failure::bad_reply(format!("the reply is larger than {} MB", MAX_BODY / (1024 * 1024)))
             }
-            ureq::Error::Tls(_) | ureq::Error::Rustls(_) => {
-                unreachable("could not set up a secure connection to")
-            }
+            ureq::Error::Tls(_) | ureq::Error::Rustls(_) => insecure(),
             _ => Failure::bad_reply("the server did not send a valid HTTP reply"),
         }
     }

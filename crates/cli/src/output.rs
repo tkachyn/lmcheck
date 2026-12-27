@@ -59,11 +59,17 @@ fn text(report: &Report) -> String {
     for finding in &report.findings {
         write_finding(&mut out, finding);
     }
+    let checks = |count: usize| if count == 1 { "1 check".to_owned() } else { format!("{count} checks") };
     if let Some(error) = &report.error {
-        let _ = writeln!(out, "Could not check the server: {}", visible(&error.message));
+        let message = visible(&error.message);
+        if report.findings.is_empty() && report.passed.is_empty() {
+            let _ = writeln!(out, "Could not check the server: {message}");
+        } else {
+            let passed = checks(report.passed.len());
+            let _ = writeln!(out, "The run ended early: {message}\n{passed} passed until then.");
+        }
         return out;
     }
-    let checks = |count: usize| if count == 1 { "1 check".to_owned() } else { format!("{count} checks") };
     let has_fault = report.findings.iter().any(|finding| finding.level != Level::Different);
     if report.findings.is_empty() && report.passed.is_empty() {
         out += "No check could run.\n";

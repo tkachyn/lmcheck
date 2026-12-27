@@ -8,7 +8,7 @@ mod schema;
 #[path = "support/tool.rs"]
 mod tool;
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -132,6 +132,19 @@ fn server_that_refuses_even_a_plain_message() {
     let outcome = lmcheck(&["--url", &fails_at("/apply-template", |s| llama(s, 500, broken))]);
     assert_eq!(outcome.code, 1);
     assert_eq!(outcome.report()["findings"][0]["title"], "The server rejects every request");
+}
+
+#[test]
+fn encrypted_address_of_a_server_without_encryption() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("https://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = stream.read(&mut [0; 4096]);
+        let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+    });
+    let report = expect_error(&url, &[], "unreachable");
+    assert!(report["error"]["message"].as_str().unwrap().contains("secure connection"), "{report:#}");
 }
 
 #[test]

@@ -38,17 +38,20 @@ enum State {
 
 struct Loaded {
     context: Option<u64>,
+    /// Whether the server runs this model with the settings of another one that is made from the same file.
+    for_another_model: bool,
     residency: Option<Residency>,
 }
 
 impl Loaded {
-    fn from_entry(entry: &Value) -> Self {
+    fn from_entry(entry: &Value, for_another_model: bool) -> Self {
         let number = |key: &str| entry.get(key).and_then(Value::as_u64);
         let residency = match (number("size"), number("size_vram")) {
             (Some(total), Some(on_gpu)) if total > 0 => Some(Residency { total, on_gpu }),
             _ => None,
         };
-        Self { context: number("context_length").filter(|tokens| *tokens > 0), residency }
+        let context = number("context_length").filter(|tokens| *tokens > 0);
+        Self { context, for_another_model, residency }
     }
 }
 
@@ -60,7 +63,7 @@ impl<'a> Ollama<'a> {
                 "Ollama can serve several models; choose one with --model, as `ollama list` shows it",
             ));
         };
-        if model.rsplit_once(':').is_some_and(|(_, tag)| tag == "cloud" || tag.ends_with("-cloud")) {
+        if is_cloud_model(model) {
             return Err(runs_elsewhere());
         }
         let api = Api { transport, unavailable: "the server is busy" };
@@ -82,11 +85,14 @@ impl<'a> Ollama<'a> {
             shows_prompt: true,
         };
         engine.state = engine.find_loaded()?;
-        if options.deep && matches!(engine.state, State::NotLoaded) {
+        let is_ready = matches!(&engine.state, State::Loaded(loaded) if !loaded.for_another_model);
+        if options.deep && !is_ready {
             engine.load()?;
             engine.state = match engine.find_loaded()? {
                 State::NotLoaded => State::Unloaded,
-                state => state,
+                // The server has just accepted the other model for this one, so the settings are the same.
+                State::Loaded(loaded) => State::Loaded(Loaded { for_another_model: false, ..loaded }),
+                state @ State::Unloaded => state,
             };
         }
         if let State::Loaded(loaded) = &engine.state {
@@ -98,13 +104,16 @@ impl<'a> Ollama<'a> {
 
     fn find_loaded(&self) -> Result<State, Failure> {
         let list = self.api.get("/api/ps")?;
-        let models = list.get("models").and_then(Value::as_array);
-        for entry in models.into_iter().flatten() {
-            let Some(name) = entry.get("name").or_else(|| entry.get("model")).and_then(Value::as_str) else {
-                continue;
-            };
-            if is_same_model(name, self.model) || self.shares_weights(name)? {
-                return Ok(State::Loaded(Loaded::from_entry(entry)));
+        let models = list.get("models").and_then(Value::as_array).into_iter().flatten();
+        let models: Vec<_> = models
+            .filter_map(|entry| Some((entry.get("name").or_else(|| entry.get("model"))?.as_str()?, entry)))
+            .collect();
+        if let Some((_, entry)) = models.iter().find(|(name, _)| is_same_model(name, self.model)) {
+            return Ok(State::Loaded(Loaded::from_entry(entry, false)));
+        }
+        for (name, entry) in models {
+            if self.shares_weights(name)? {
+                return Ok(State::Loaded(Loaded::from_entry(entry, true)));
             }
         }
         Ok(State::NotLoaded)
@@ -240,12 +249,12 @@ impl Engine for Ollama<'_> {
 
     fn context(&self) -> Result<Context, &'static str> {
         let State::Loaded(loaded) = &self.state else { return Err("the model is not loaded") };
-        Ok(Context {
-            per_slot: loaded.context.ok_or("the server does not report its context")?,
-            slots: 1,
-            trained: self.trained_context,
-            overflow: Overflow::DropsOldest,
-        })
+        let per_slot = if loaded.for_another_model {
+            self.configured_context.ok_or("only another model made from the same file is loaded")?
+        } else {
+            loaded.context.ok_or("the server does not report its context")?
+        };
+        Ok(Context { per_slot, slots: 1, trained: self.trained_context, overflow: Overflow::DropsOldest })
     }
 
     fn residency(&self) -> Result<Residency, &'static str> {
@@ -296,6 +305,14 @@ impl Engine for Ollama<'_> {
                 if let Some(trained) = context.trained.filter(|trained| *trained < needed) {
                     return Fix::longer_context_model(trained);
                 }
+                if self.configured_context.is_some_and(|configured| configured >= needed) {
+                    return fix(
+                        FixKind::Request,
+                        "The model's own setting is large enough, but the app that loaded the model asked for less. \
+                         Have that app send a larger num_ctx, or none.",
+                        Some(format!("\"num_ctx\": {needed}")),
+                    );
+                }
                 if self.configured_context.is_some() {
                     return fix(
                         FixKind::Option,
@@ -307,8 +324,8 @@ impl Engine for Ollama<'_> {
                 Fix {
                     kind: FixKind::Option,
                     summary: "Raise the context length in the settings of the Ollama app, or quit Ollama and start it \
-                              with this environment variable. An app can also send num_ctx with every request. This \
-                              uses more memory."
+                              with this environment variable. If the app sends num_ctx, raise it there, because it has \
+                              priority. This uses more memory."
                         .into(),
                     command: Some(format!("OLLAMA_CONTEXT_LENGTH={needed}")),
                     needs_restart: true,
@@ -349,6 +366,11 @@ impl Engine for Ollama<'_> {
             },
         }
     }
+}
+
+fn is_cloud_model(name: &str) -> bool {
+    let last = name.rsplit('/').next().unwrap_or(name);
+    last.split_once(':').is_some_and(|(_, tag)| tag == "cloud" || tag.ends_with("-cloud"))
 }
 
 fn runs_elsewhere() -> Failure {
@@ -430,7 +452,7 @@ fn native_message(message: &Value) -> Value {
 mod tests {
     use serde_json::json;
 
-    use super::{configured_context, is_same_model, native_message};
+    use super::{configured_context, is_cloud_model, is_same_model, native_message};
 
     #[test]
     fn recognises_a_model_by_its_short_name() {
@@ -440,6 +462,12 @@ mod tests {
         assert!(is_same_model("host:5000/model:latest", "host:5000/model"));
         assert!(!is_same_model("qwen3:4b", "qwen3"));
         assert!(!is_same_model("me/qwen3:latest", "qwen3"));
+    }
+
+    #[test]
+    fn recognises_cloud_models_by_their_tag() {
+        assert!(is_cloud_model("qwen3:cloud") && is_cloud_model("me/gpt-oss:120b-cloud"));
+        assert!(!is_cloud_model("my-cloud") && !is_cloud_model("localhost:5000/me/foo-cloud"));
     }
 
     #[test]

@@ -19,6 +19,8 @@ pub struct Model {
     pub file: &'static str,
     /// A template in Ollama's own language.
     pub template: Option<String>,
+    /// Sets the context in the Modelfile.
+    pub context: Option<u32>,
 }
 
 /// Keeps a conversation in the usual form. Each part can be replaced to create a fault.
@@ -79,6 +81,9 @@ impl Ollama {
         let mut text = format!("FROM {}\n", folder.join(format!("{}.gguf", model.file)).display());
         if let Some(template) = &model.template {
             text += &format!("TEMPLATE \"\"\"{template}\"\"\"\n");
+        }
+        if let Some(context) = model.context {
+            text += &format!("PARAMETER num_ctx {context}\n");
         }
         let file = folder.join(format!("{}.Modelfile", model.name));
         std::fs::write(&file, text).unwrap();

@@ -260,8 +260,8 @@ impl Engine for LlamaServer<'_> {
             ),
             Remedy::EnablePromptCache => Fix {
                 kind: FixKind::Unknown,
-                summary: "Remove --no-cache-prompt if the server was started with it. If it was not, the cause is \
-                          unknown; some model types cannot reuse a prompt."
+                summary: "Remove --no-cache-prompt and --ctx-checkpoints 0 if the server was started with one of \
+                          them. If it was not, the cause is unknown; some model types cannot reuse a prompt."
                     .into(),
                 command: None,
                 needs_restart: true,

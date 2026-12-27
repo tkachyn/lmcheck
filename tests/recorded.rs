@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use cases::CASES;
 use lmcheck_core::{
-    Evidence, Failure, Finding, FixKind, Level, Method, Reply, Report, Request, Transport, list_checks,
-    run_with,
+    ErrorCode, Evidence, Failure, Finding, FixKind, Level, Method, Reply, Report, Request, Transport,
+    list_checks, run_with,
 };
 use serde_json::{Value, json};
 
@@ -33,6 +33,9 @@ impl Transport for Replay {
         let exchange = exchange.unwrap_or_else(|| panic!("{}: unexpected request {sent}", self.name));
         assert_eq!(exchange["request"], sent, "{}: record the replies again", self.name);
         let reply = &exchange["reply"];
+        if reply.is_null() {
+            return Err(Failure { code: ErrorCode::Timeout, message: "too slow".to_owned() });
+        }
         let body = reply["body"].as_str().map_or_else(|| reply["body"].to_string(), str::to_owned);
         Ok(Reply {
             status: reply["status"].as_u64().unwrap().try_into().unwrap(),
@@ -190,6 +193,15 @@ fn prompt_changes_with_the_clock() {
 fn cache_switched_off() {
     let finding = only_finding("no-cache", "prompt-reread");
     assert_eq!(count(&finding, "reused_tokens"), 0);
+}
+
+#[test]
+fn slow_server_leaves_a_missing_cache_unconfirmed() {
+    let report = replay_changed("no-cache", |exchanges| {
+        exchanges.back_mut().unwrap()["reply"] = Value::Null;
+    });
+    assert_eq!(report.findings, []);
+    assert!(skip_reason(&report, "prompt-reread").contains("too slow"));
 }
 
 #[test]

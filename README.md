@@ -127,7 +127,7 @@ A server that cannot be checked still gives a report. All checks are then in `sk
 { "code": "unreachable", "message": "could not connect to http://127.0.0.1:8080; check the address and that the server is running" }
 ```
 
-A run ends after 30 seconds at the latest. `--timeout-ms` limits every request that does not use the model.
+A run ends after about 30 seconds at the latest. `--timeout-ms` limits every request that does not use the model.
 
 For JavaScript and TypeScript there is a [wrapper](packages/npm), and for OpenCode a [plugin](packages/opencode) that
 warns when the selected local model is set up wrong. Both will be available with the first release.

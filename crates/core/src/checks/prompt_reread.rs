@@ -2,7 +2,7 @@ use super::probes::Probes;
 use super::{Check, CheckInfo, CheckKind, Fault, Outcome};
 use crate::engine::Remedy;
 use crate::http::Failure;
-use crate::report::Level;
+use crate::report::{ErrorCode, Level};
 
 pub(super) const CHECK: Check = Check {
     info: CheckInfo {
@@ -32,9 +32,13 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
     // Some model types can go back only to certain points, and need another turn until there is a useful one. Some
     // templates add long instructions after the last message, which cannot be reused. In both cases the reused part
     // grows with the conversation.
-    let third = match probes.third_turn()? {
-        Ok(turn) => turn,
-        Err(reason) => return Ok(Outcome::Skipped(reason)),
+    let third = match probes.third_turn() {
+        Ok(Ok(turn)) => turn,
+        Ok(Err(reason)) => return Ok(Outcome::Skipped(reason)),
+        Err(failure) if failure.code == ErrorCode::Timeout => {
+            return Ok(Outcome::Skipped("the server was too slow to confirm a fault in time"));
+        }
+        Err(failure) => return Err(failure),
     };
     if third.prompt.is_none_or(|prompt| prompt.reused >= second.reused.saturating_add(GROWTH)) {
         return Ok(Outcome::Passed);

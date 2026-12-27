@@ -37,15 +37,15 @@ fn expect(server: &Ollama, model: &str, extra: &[&str], expected: &[&str]) -> Va
 }
 
 fn written(name: &'static str, template: &Template) -> Model {
-    Model { name, file: "bare", template: Some(template.text()) }
+    Model { name, file: "bare", template: Some(template.text()), context: None }
 }
 
 #[test]
 #[ignore = "needs the Ollama test kit"]
 fn known_faults_and_healthy_models() {
     let models = [
-        Model { name: "healthy", file: "healthy", template: None },
-        Model { name: "clock", file: "clock", template: None },
+        Model { name: "healthy", file: "healthy", template: None, context: None },
+        Model { name: "clock", file: "clock", template: None, context: None },
         written("healthy-written", &HEALTHY),
         written("no-tools", &Template { tools: "", message: "{{ .Role }}: {{ .Content }}\n", ..HEALTHY }),
         written("names-no-tools", &Template { tools: "{{ if .Tools }}Tools exist.\n{{ end }}", ..HEALTHY }),
@@ -101,7 +101,7 @@ fn known_faults_and_healthy_models() {
 #[test]
 #[ignore = "needs the Ollama test kit"]
 fn checking_does_not_load_the_model_again() {
-    let models = [Model { name: "own-context", file: "healthy", template: None }];
+    let models = [Model { name: "own-context", file: "healthy", template: None, context: None }];
     let server = Ollama::start("own-context", &[("OLLAMA_CONTEXT_LENGTH", "4096")], &models);
     // An app has loaded the model with a context of its own choice.
     let loaded = server.ask(&json!({"model": "own-context", "messages": [], "options": {"num_ctx": 8192}}));
@@ -111,10 +111,35 @@ fn checking_does_not_load_the_model_again() {
     assert!(get(server.port(), "/api/ps").unwrap().contains(r#""context_length":8192"#));
 }
 
+/// Two models made from one file run as one, but each can set its own context.
+#[test]
+#[ignore = "needs the Ollama test kit"]
+fn model_that_shares_its_file() {
+    let models = [
+        Model { name: "plain", file: "healthy", template: None, context: None },
+        Model { name: "short", file: "healthy", template: None, context: Some(2048) },
+    ];
+    let server = Ollama::start("shared", &[("OLLAMA_CONTEXT_LENGTH", "4096")], &models);
+    server.ask(&json!({"model": "plain", "messages": []}));
+    let needed = &["--min-context", "4096"];
+    let report = expect(&server, "short", needed, &["context-too-small"]);
+    assert_eq!(report["context"]["per_conversation"], 2048);
+    assert_eq!(report["findings"][0]["fix"]["command"], "PARAMETER num_ctx 4096");
+    let report = expect(&server, "short", &["--deep", "--min-context", "4096"], &["context-too-small"]);
+    assert_eq!(report["context"]["per_conversation"], 2048);
+    let report = expect(&server, "plain", needed, &[]);
+    assert_eq!(report["context"], Value::Null);
+
+    // The Modelfile allows enough, but an app asked for less.
+    server.ask(&json!({"model": "short", "messages": [], "options": {"num_ctx": 1024}}));
+    let report = expect(&server, "short", &["--min-context", "2048"], &["context-too-small"]);
+    assert_eq!(report["findings"][0]["fix"]["kind"], "request");
+}
+
 #[test]
 #[ignore = "needs the Ollama test kit"]
 fn model_unloaded_after_every_request() {
-    let models = [Model { name: "unloaded", file: "healthy", template: None }];
+    let models = [Model { name: "unloaded", file: "healthy", template: None, context: None }];
     let server = Ollama::start("unloaded", &[("OLLAMA_KEEP_ALIVE", "0")], &models);
     expect(&server, "unloaded", &["--deep"], &["model-reload"]);
 }

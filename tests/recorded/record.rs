@@ -54,6 +54,7 @@ fn start(case: &Case) -> (String, Box<dyn Any>) {
             name: "test",
             file: case.template.unwrap_or("bare"),
             template: case.template.is_none().then(|| "{{ .Prompt }}".to_owned()),
+            context: None,
         };
         let server = Ollama::start(&name, setup.environment, &[model]);
         if setup.loaded {

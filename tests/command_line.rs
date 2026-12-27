@@ -10,7 +10,7 @@ mod tool;
 
 use std::path::PathBuf;
 
-use fake::serve_recording;
+use fake::{reply, serve, serve_recording};
 use insta::assert_snapshot;
 use serde_json::{Value, json};
 use tool::{lmcheck, lmcheck_with_input};
@@ -80,6 +80,12 @@ fn bad_arguments_give_exit_code_3() {
         &["--url", url, "--timeout-ms", "0"],
         &["--url", url, "--min-context", "many"],
         &["--url", url, "--format", "xml"],
+        &["--url", url, "--min-context", "0"],
+        &["--url", url, url],
+        &["--url", "http://127.0.0.1:99999"],
+        &["99999"],
+        &["qwen3:4b"],
+        &["check"],
         &["--url", url, "--tools", "does-not-exist.json"],
         &["--url", url, "--tools", not_json.to_str().unwrap()],
         &["--url", url, "--tools", not_tools.to_str().unwrap()],
@@ -92,6 +98,105 @@ fn bad_arguments_give_exit_code_3() {
 }
 
 #[test]
+fn address_needs_no_option_and_a_port_is_enough() {
+    let url = serve_recording("no-cache");
+    let port = url.rsplit_once(':').unwrap().1;
+    for address in [&url, port, url.trim_start_matches("http://")] {
+        let outcome = lmcheck(&[address]);
+        assert_eq!(outcome.code, 0, "{address}: {}{}", outcome.stdout, outcome.stderr);
+        assert_eq!(outcome.report()["model"], "tiny.gguf");
+    }
+}
+
+#[test]
+fn missing_address_shows_what_to_type() {
+    let outcome = lmcheck(&["--deep"]);
+    assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
+    assert_snapshot!(outcome.stderr, @r"
+    error: no address given
+
+      lmcheck 8080                       llama-server on this computer
+      lmcheck 11434 --model qwen3:4b     Ollama on this computer
+
+    These are the usual ports. If yours differs, use the address that the server
+    prints when it starts. `ollama list` shows the names of the models.
+    More: lmcheck --help
+    ");
+}
+
+#[test]
+fn mistakes_are_explained() {
+    for (arguments, expected) in [
+        (&["check"][..], "'check' is not an address"),
+        (&["qwen3:4b"], "a model is named with --model"),
+        (&["8080", "--min-context", "32k"], "a whole number of tokens, such as 32768"),
+        (&["8080", "--deeep"], "a similar argument exists: '--deep'"),
+    ] {
+        let outcome = lmcheck(arguments);
+        assert!(outcome.stderr.contains(expected), "{}", outcome.stderr);
+    }
+    let unknown = lmcheck(&["8080", "--ulr", "x"]).stderr;
+    assert!(!unknown.contains("-- --ulr"), "{unknown}");
+}
+
+/// Replies like an Ollama that has these models.
+fn serve_ollama(models: &'static [&'static str]) -> String {
+    serve(move |asked, stream| {
+        let models: Vec<_> = models.iter().map(|name| json!({"name": name})).collect();
+        match asked.path.as_str() {
+            "/" => reply(stream, 200, &[], "Ollama is running"),
+            "/api/version" => reply(stream, 200, &[], r#"{"version": "0.40.26"}"#),
+            "/api/tags" => reply(stream, 200, &[], &json!({"models": models}).to_string()),
+            _ => reply(stream, 404, &[], r#"{"error": "not found"}"#),
+        }
+    })
+}
+
+#[test]
+fn a_missing_or_unknown_model_gets_the_names_of_the_others() {
+    let message = |arguments: &[&str]| {
+        let outcome = lmcheck(arguments);
+        assert_eq!(outcome.code, 2);
+        outcome.report()["error"]["message"].as_str().unwrap().to_owned()
+    };
+    let few = serve_ollama(&["qwen3:4b", "big:cloud", "llama3.2:3b"]);
+    assert_eq!(
+        message(&[&few]),
+        "Ollama needs the name of a model, given with --model; it has qwen3:4b, llama3.2:3b"
+    );
+    assert_eq!(
+        message(&[&few, "--model", "nope"]),
+        "Ollama has no model named nope; it has qwen3:4b, llama3.2:3b"
+    );
+    let many = serve_ollama(&["a", "b", "c", "d", "e", "f", "g"]);
+    assert!(message(&[&many]).ends_with("it has a, b, c, d, e and 2 more"));
+    assert!(message(&[&serve_ollama(&[])]).ends_with("it has none yet, and `ollama pull` downloads one"));
+}
+
+#[test]
+fn text_for_a_file_is_plain() {
+    let url = serve_recording("ignores-tools");
+    let outcome = lmcheck(&[&url, "--format", "text"]);
+    assert!(outcome.stdout.is_ascii(), "{}", outcome.stdout);
+    assert!(!outcome.stdout.contains('\u{1b}'));
+    assert!(outcome.stdout.lines().all(|line| line.len() < 80), "{}", outcome.stdout);
+}
+
+#[test]
+fn a_run_that_checked_nothing_says_so() {
+    let url = serve_recording("ollama-not-loaded");
+    let outcome = lmcheck(&[&url, "--engine", "ollama", "--model", "test", "--format", "text"]);
+    assert_eq!(outcome.code, 0);
+    assert!(
+        outcome.stdout.starts_with("Nothing was checked: the model is not loaded.\n"),
+        "{}",
+        outcome.stdout
+    );
+    let words: Vec<_> = outcome.stdout.split_whitespace().collect();
+    assert!(words.join(" ").contains("add --deep (loads and uses the model)"), "{}", outcome.stdout);
+}
+
+#[test]
 fn help_and_version_succeed() {
     let help = lmcheck(&["--help"]);
     assert_eq!(help.code, 0);
@@ -100,36 +205,44 @@ fn help_and_version_succeed() {
     assert_eq!((version.code, version.stdout), (0, format!("lmcheck {}\n", env!("CARGO_PKG_VERSION"))));
 }
 
+/// The test server gets another port in every run.
+fn with_usual_port(text: &str, url: &str) -> String {
+    text.replace(url, "http://127.0.0.1:8080")
+}
+
 #[test]
 fn text_output_with_faults() {
     let url = serve_recording("refuses-history");
     let outcome = lmcheck(&["--url", &url, "--format", "text"]);
     assert_eq!(outcome.code, 1);
-    assert_snapshot!(outcome.stdout, @r"
-    llama-server b13729-a7309679f, model tiny.gguf
+    assert_snapshot!(with_usual_port(&outcome.stdout, &url), @r"
+    2 faults found in 5 checks.
+
+    app -x- llama-server -x- tiny.gguf
+    http://127.0.0.1:8080, version b13729-a7309679f
     Each conversation gets 8192 tokens; the model supports 131072.
 
-    Fault: The model never sees your tools [tools-not-rendered]
-      The server accepted the tools, but the prompt it builds does not contain them.
-      Fix: If the original model supports tools, use its own chat template: start the server without
-           --chat-template-file, or with the template from the model's page. Otherwise choose a model
-           built for tools.
-           --jinja --chat-template-file <file>
+    Fault     The model never sees your tools
+              The server accepted the tools, but the prompt it builds does not
+              contain them. [tools-not-rendered]
 
-    Fault: A finished tool call breaks the conversation [tool-history-rejected]
-      The server returns an error as soon as the conversation contains a tool call and its result.
-      Server error: Jinja Exception: Only system, user and assistant messages are supported.
-      Fix: If the original model supports tools, use its own chat template: start the server without
-           --chat-template-file, or with the template from the model's page. Otherwise choose a model
-           built for tools.
-           --jinja --chat-template-file <file>
+    Fault     A finished tool call breaks the conversation
+              The server returns an error as soon as the conversation contains a
+              tool call and its result. [tool-history-rejected]
+              Server error: Jinja Exception: Only system, user and assistant
+              messages are supported.
 
-    3 checks passed.
-    Skipped:
-      tool history rejected: tool-results-not-rendered
-      needs --min-context: context-split, context-too-small
-      llama-server does not report where the model is: cpu-offload
-      needs --deep: model-reload, prompt-unstable, prompt-reread
+    Fix both  If the original model supports tools, use its own chat template:
+              start the server without --chat-template-file, or with the template
+              from the model's page. Otherwise choose a model built for tools.
+    Options   --jinja --chat-template-file <file>
+
+    Passed    start of reply
+    Skipped   tool results: run again after the fix
+              reply speed: add --deep (uses the model)
+              context size: add --min-context N if the model forgets; N is the
+              number of tokens your app needs
+              graphics memory: llama-server does not report where the model is
     ");
 }
 
@@ -138,15 +251,19 @@ fn text_output_without_faults() {
     let url = serve_recording("no-cache");
     let outcome = lmcheck(&["--url", &url, "--format", "text"]);
     assert_eq!(outcome.code, 0);
-    assert_snapshot!(outcome.stdout, @r"
-    llama-server b13729-a7309679f, model tiny.gguf
+    assert_snapshot!(with_usual_port(&outcome.stdout, &url), @r"
+    No fault found in 6 checks.
+
+    app --- llama-server --- tiny.gguf
+    http://127.0.0.1:8080, version b13729-a7309679f
     Each conversation gets 8192 tokens; the model supports 131072.
 
-    No fault found. 6 checks passed.
-    Skipped:
-      needs --min-context: context-split, context-too-small
-      llama-server does not report where the model is: cpu-offload
-      needs --deep: model-reload, prompt-unstable, prompt-reread
+    Passed    tools, tool results, start of reply
+    Skipped   reply speed: add --deep (uses the model)
+              context size: add --min-context N if the model forgets; N is the
+              number of tokens your app needs
+              your app's own tools: add --tools FILE with their definitions
+              graphics memory: llama-server does not report where the model is
     ");
 }
 
@@ -156,8 +273,8 @@ fn a_note_is_not_a_fault() {
     let options = ["--engine", "ollama", "--model", "test", "--deep", "--format", "text"];
     let outcome = lmcheck(&[&["--url", &url][..], &options].concat());
     assert_eq!(outcome.code, 0, "{}", outcome.stdout);
-    assert!(outcome.stdout.contains("Note: "), "{}", outcome.stdout);
-    assert!(outcome.stdout.contains("No fault found."), "{}", outcome.stdout);
+    assert!(outcome.stdout.starts_with("No fault found in 10 checks. 1 note.\n"), "{}", outcome.stdout);
+    assert!(outcome.stdout.contains("\nNote      "), "{}", outcome.stdout);
 }
 
 /// The table in the readme lists the same checks as the program.
@@ -179,10 +296,14 @@ fn readme_lists_every_check() {
 
 #[test]
 fn text_output_without_a_server() {
-    let outcome = lmcheck(&["--url", "http://127.0.0.1:9", "--format", "text"]);
+    let outcome = lmcheck(&["9", "--format", "text"]);
     assert_eq!(outcome.code, 2);
     assert_snapshot!(outcome.stdout, @r"
-    Could not check the server: could not connect to http://127.0.0.1:9; check the address and that the server is running
+    Could not check the server.
+
+    Reason    could not connect to http://127.0.0.1:9; check the address and that
+              the server is running
+    Advice    llama-server usually listens on port 8080, Ollama on port 11434.
     ");
 }
 
@@ -191,21 +312,27 @@ fn check_list() {
     let outcome = lmcheck(&["--list-checks", "--format", "text"]);
     assert_eq!(outcome.code, 0);
     assert_snapshot!(outcome.stdout, @r"
-    tools-disabled             quick  The server rejects tools because chat templates are switched off
-    tools-rejected             quick  The server returns an error when tools are sent
-    tools-not-rendered         quick  The server accepts tools but leaves them out of the prompt
-    tool-history-rejected      quick  A finished tool call in the conversation causes an error
-    tool-results-not-rendered  quick  The result of a tool call is missing from the prompt
-    no-generation-prompt       quick  The prompt never tells the model that it is its turn
-    context-split              quick  The context would be large enough if it were not divided between slots
-    context-too-small          quick  The context is smaller than the app needs
-    cpu-offload                quick  Part of the model runs on the CPU because it does not fit in graphics memory
-    model-reload               deep   The server loads the model again for every request
-    prompt-unstable            deep   The same conversation gives a different prompt a second later
-    prompt-reread              deep   A follow-up message makes the server read the whole conversation again
+    Every run
+      tools-disabled             The server rejects tools because chat templates are switched off
+      tools-rejected             The server returns an error when tools are sent
+      tools-not-rendered         The server accepts tools but leaves them out of the prompt
+      tool-history-rejected      A finished tool call in the conversation causes an error
+      tool-results-not-rendered  The result of a tool call is missing from the prompt
+      no-generation-prompt       The prompt never tells the model that it is its turn
+      cpu-offload                Part of the model runs on the CPU because it does not fit in graphics memory
+
+    With --min-context N
+      context-split              The context would be large enough if it were not divided between slots
+      context-too-small          The context is smaller than the app needs
+
+    With --deep
+      model-reload               The server loads the model again for every request
+      prompt-unstable            The same conversation gives a different prompt a second later
+      prompt-reread              A follow-up message makes the server read the whole conversation again
     ");
     let list: Value = serde_json::from_str(&lmcheck(&["--list-checks"]).stdout).unwrap();
-    assert_eq!(list.as_array().unwrap().len(), outcome.stdout.lines().count());
+    let lines = outcome.stdout.lines().filter(|line| line.starts_with("  "));
+    assert_eq!(list.as_array().unwrap().len(), lines.count());
     assert_eq!(list[0]["id"], "tools-disabled");
     assert_eq!(list[0]["kind"], "quick");
 }

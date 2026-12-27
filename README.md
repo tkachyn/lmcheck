@@ -19,12 +19,29 @@ You need [Rust](https://rustup.rs) 1.88 or later and a running llama-server or O
 ```sh
 cargo install --locked --git https://github.com/tkachyn/lmcheck lmcheck
 
-# llama-server: use the address that it prints when it starts
-lmcheck --url http://127.0.0.1:8080
+# llama-server on this computer: its port is enough
+lmcheck 8080
 
-# Ollama: name the model, as `ollama list` shows it
-lmcheck --url http://127.0.0.1:11434 --model qwen3:4b --deep
+# Ollama: also name the model, as `ollama list` shows it
+lmcheck 11434 --model qwen3:4b --deep
+
+# a server somewhere else
+lmcheck http://192.168.1.20:8080
 ```
+
+The first line of the result is the verdict. Below it, a line shows the way from your app to the model, with a mark where
+something stops:
+
+```text
+2 faults found in 5 checks.
+
+app ─×─ llama-server ─×─ model.gguf
+```
+
+The first mark means that the server refuses something, the second that the server accepts it and the model never gets
+it. `×` is a proven fault and `?` a likely one. A line without a mark does not mean that everything works: a context
+that is too small, for example, has no place on it. The end of the result lists what passed, what was skipped, and
+which option checks it.
 
 There are no released packages yet, and building takes one to three minutes. If no server is running, start one with
 `llama-server -m model.gguf --port 8080`, `ollama serve` or the Ollama app.
@@ -37,12 +54,12 @@ Useful options:
 | Option | Effect |
 | --- | --- |
 | `--deep` | Also runs the checks that generate text. They use the model, and Ollama loads it if necessary |
-| `--format text` | Prints text instead of JSON. This is the default on a terminal |
+| `--format text` | Prints text instead of JSON, for example into a file. This is the default on a terminal |
 | `--min-context 32768` | Checks that every conversation gets this many tokens |
 | `--tools tools.json` | Also checks the tool definitions of your app: a JSON array in the format of the chat completions API |
 
 If the server needs a key, set `LMCHECK_API_KEY`. The key is sent only to that server and is never printed.
-`lmcheck --help` lists everything else.
+`lmcheck --help` lists everything else. Colours are left out if `NO_COLOR` is set.
 
 ## What it checks
 
@@ -71,7 +88,7 @@ quick checks together took 6 ms in the median.
 ## Use it in an app
 
 The program is made to be started by other programs. When its output does not go to a terminal, it prints one JSON
-report on standard output:
+report on standard output. Pass the address with `--url`, which takes the same forms as the address without it:
 
 ```json
 {
@@ -115,7 +132,7 @@ report on standard output:
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | No fault found |
+| 0 | No fault found. If `passed` and `findings` are both empty, nothing could be checked, for example because an Ollama model is not loaded |
 | 1 | At least one fault that is `proven` or `likely` |
 | 2 | The server could not be checked; `error` says why |
 | 3 | Bad arguments. There is no report then, only a message on standard error |
@@ -176,7 +193,8 @@ To add a check:
 5. Record the replies of the server for the tests that run without one: add a case to `tests/recorded/cases.rs`, run
    `cargo run -p lmcheck-core --example record -- <case>`, and test it in `tests/recorded.rs`. A new request in an
    existing check needs its recordings made again.
-6. Add the check to the table above, to the expected output in `tests/command_line.rs` and to the changelog.
+6. Give the check a topic in `crates/cli/src/topics.rs`. Add it to the table above, to the expected output in
+   `tests/command_line.rs` and to the changelog.
 7. Run the sweep, `cargo run --release -p lmcheck-core --example sweep`, and look at every new finding.
 
 A check should report only what it can show. If there is another harmless explanation, it needs a lower level or does not

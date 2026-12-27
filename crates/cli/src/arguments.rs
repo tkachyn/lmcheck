@@ -3,58 +3,97 @@ use std::io::{Read, stdin};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use clap::{Parser, ValueEnum};
-use lmcheck_core::{EngineChoice, InvalidOption, Options};
+use clap::builder::Styles;
+use clap::{ArgAction, Parser, ValueEnum};
+use lmcheck_core::{EngineChoice, InvalidOption, Options, clean};
 use serde_json::Value;
+
+use crate::page::{FAULT, STRONG};
 
 const API_KEY_VARIABLE: &str = "LMCHECK_API_KEY";
 const MAX_TOOLS_FILE: u64 = 16 * 1024 * 1024;
+
+/// Shown by the help and by the error about a missing address.
+const EXAMPLES: &str = "  \u{1b}[1mlmcheck 8080\u{1b}[0m                       llama-server on this computer
+  \u{1b}[1mlmcheck 11434 --model qwen3:4b\u{1b}[0m     Ollama on this computer";
+
+const HELP: &str = "{about}\n\n{usage-heading} {usage}\n\n{before-help}{all-args}{after-help}";
+
+const AFTER_HELP: &str = "\u{1b}[1mEnvironment:\u{1b}[0m
+  \u{1b}[1mLMCHECK_API_KEY\u{1b}[0m        Key for the server, sent as a bearer token
+
+\u{1b}[1mExit codes:\u{1b}[0m
+  0  no fault found      2  the server could not be checked
+  1  a fault was found   3  bad arguments";
+
+const STYLES: Styles =
+    Styles::styled().header(STRONG).usage(STRONG).literal(STRONG).valid(STRONG).invalid(STRONG).error(FAULT);
 
 /// Says what is broken or slow in a local model setup, why, and how to fix it.
 #[derive(Debug, Parser)]
 #[command(
     name = "lmcheck",
+    bin_name = "lmcheck",
     version,
-    after_help = "Environment:\n  LMCHECK_API_KEY  key for the server, sent as a bearer token\n\n\
-                  Exit codes:\n  0  no fault found\n  1  at least one fault found\n  2  the server could not be \
-                  checked\n  3  bad arguments"
+    styles = STYLES,
+    max_term_width = 79,
+    override_usage = "lmcheck <ADDRESS> [OPTIONS]",
+    help_template = HELP,
+    before_help = EXAMPLES,
+    after_help = AFTER_HELP,
+    disable_help_flag = true,
+    disable_version_flag = true
 )]
 pub struct Arguments {
-    /// Address of the server, for example http://127.0.0.1:8080
-    #[arg(long, value_name = "URL", required_unless_present = "list_checks")]
-    url: Option<String>,
-
-    /// Engine to expect at the address
-    #[arg(long, value_enum, default_value_t = Engine::Auto)]
-    engine: Engine,
+    /// Address of the server, or only the port on this computer
+    #[arg(help_heading = "Server", conflicts_with = "url", display_order = 1)]
+    address: Option<String>,
 
     /// Model to check. Ollama needs it, llama-server only if it manages several models
-    #[arg(long, value_name = "NAME")]
+    #[arg(help_heading = "Server", long, value_name = "NAME", display_order = 2)]
     model: Option<String>,
 
-    /// Also run checks that generate text
-    #[arg(long)]
-    deep: bool,
+    /// auto, llama-server or ollama [default: auto]
+    #[arg(help_heading = "Server", long, value_enum, default_value_t = Engine::Auto)]
+    #[arg(hide_possible_values = true, hide_default_value = true, display_order = 3)]
+    engine: Engine,
 
-    /// Tokens that every conversation should get, to find out why a model forgets
-    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..))]
-    min_context: Option<u64>,
-
-    /// JSON file with an array of the tool definitions that the app sends, or - for standard input
-    #[arg(long, value_name = "FILE")]
-    tools: Option<PathBuf>,
-
-    /// Time limit for each request that does not use the model, in milliseconds. A whole run takes at most 30 seconds
-    #[arg(long, value_name = "N", default_value_t = 5000, value_parser = clap::value_parser!(u64).range(1..))]
+    /// Limit for each request that does not use the model, in milliseconds
+    #[arg(help_heading = "Server", long, value_name = "N", default_value_t = 5000)]
+    #[arg(value_parser = clap::value_parser!(u64).range(1..), display_order = 4)]
     timeout_ms: u64,
 
-    /// Output format [default: text on a terminal, json otherwise]
-    #[arg(long, value_enum)]
-    pub format: Option<Format>,
+    /// The address as an option, for scripts
+    #[arg(help_heading = "Server", long, value_name = "URL", display_order = 5)]
+    url: Option<String>,
+
+    /// Also run the checks that use the model. A whole run takes at most 30 seconds
+    #[arg(help_heading = "Checks", long)]
+    pub deep: bool,
+
+    /// Tokens that every conversation of your app needs. Finds out why a model forgets
+    #[arg(help_heading = "Checks", long, value_name = "N", value_parser = token_count)]
+    min_context: Option<u64>,
+
+    /// JSON array of the tool definitions that your app sends, or - for standard input
+    #[arg(help_heading = "Checks", long, value_name = "FILE")]
+    pub tools: Option<PathBuf>,
 
     /// List every check and exit
-    #[arg(long)]
+    #[arg(help_heading = "Checks", long)]
     pub list_checks: bool,
+
+    /// text or json [default: text on a terminal, else json]
+    #[arg(help_heading = "Output", long, value_enum, hide_possible_values = true)]
+    pub format: Option<Format>,
+
+    /// Print help
+    #[arg(help_heading = "Output", short, long, action = ArgAction::Help)]
+    help: Option<bool>,
+
+    /// Print version
+    #[arg(help_heading = "Output", short = 'V', long, action = ArgAction::Version)]
+    version: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -81,9 +120,25 @@ impl From<Engine> for EngineChoice {
 }
 
 impl Arguments {
+    /// The address as it was given.
+    fn server(&self) -> Result<&str, InvalidOption> {
+        match (&self.address, &self.url) {
+            (Some(word), _) if !looks_like_address(word) => Err(InvalidOption::new(format!(
+                "'{}' is not an address; use for example 8080 or http://127.0.0.1:8080",
+                clean(word, 60)
+            ))),
+            (Some(address), _) | (None, Some(address)) => Ok(address),
+            (None, None) => Err(InvalidOption::new(format!(
+                "no address given\n\n{EXAMPLES}\n\nThese are the usual ports. If yours differs, use the address that \
+                 the server\nprints when it starts. `ollama list` shows the names of the models.\n\
+                 More: lmcheck --help"
+            ))),
+        }
+    }
+
     /// Turns the arguments and the environment into options for a run.
     pub fn options(&self) -> Result<Options, InvalidOption> {
-        let mut options = Options::new(self.url.as_deref().unwrap_or_default())?;
+        let mut options = Options::new(self.server()?)?;
         options.engine = self.engine.into();
         options.model.clone_from(&self.model);
         options.deep = self.deep;
@@ -101,6 +156,16 @@ impl Arguments {
         }
         Ok(options)
     }
+}
+
+/// Tells an address from a mistyped word, which must not be looked up as the name of a computer.
+fn looks_like_address(word: &str) -> bool {
+    let is_port = word.bytes().all(|byte| byte.is_ascii_digit());
+    is_port || word.eq_ignore_ascii_case("localhost") || word.contains(['.', ':', '/'])
+}
+
+fn token_count(text: &str) -> Result<u64, &'static str> {
+    text.parse().ok().filter(|tokens| *tokens > 0).ok_or("give a whole number of tokens, such as 32768")
 }
 
 fn read_tools(path: &Path) -> Result<Value, InvalidOption> {

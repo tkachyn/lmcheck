@@ -38,8 +38,8 @@ start_server() {
 }
 
 check() {
-  show "lmcheck --url http://127.0.0.1:8080"
-  lmcheck --url http://127.0.0.1:8080 --format text || [ $? -eq 1 ]
+  show "lmcheck 8080"
+  lmcheck 8080 --format text || [ $? -eq 1 ]
 }
 
 start_server wrong.jinja

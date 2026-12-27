@@ -2,14 +2,22 @@
 
 mod arguments;
 mod output;
+mod page;
+mod terminal;
+mod text;
+mod topics;
 
 use std::io::{IsTerminal, Write, stderr, stdout};
 use std::process::ExitCode;
 
 use clap::Parser;
+use clap::error::ContextKind;
 use lmcheck_core::{InvalidOption, Level, Report};
 
 use arguments::{Arguments, Format};
+use page::FAULT;
+use terminal::Terminal;
+use text::Asked;
 
 /// The run finished and found nothing.
 const HEALTHY: u8 = 0;
@@ -23,10 +31,12 @@ fn main() -> ExitCode {
     match Arguments::try_parse() {
         Ok(arguments) => start(&arguments).unwrap_or_else(|error| {
             // Nothing useful can be done when standard error is closed.
-            let _ = writeln!(stderr(), "error: {error}");
+            let _ = writeln!(anstream::stderr(), "{FAULT}error:{FAULT:#} {error}");
             ExitCode::from(BAD_ARGUMENTS)
         }),
-        Err(message) => {
+        Err(mut message) => {
+            // This would suggest to pass a mistyped option as the address.
+            message.remove(ContextKind::Suggested);
             let _ = message.print();
             ExitCode::from(if message.use_stderr() { BAD_ARGUMENTS } else { HEALTHY })
         }
@@ -34,13 +44,28 @@ fn main() -> ExitCode {
 }
 
 fn start(arguments: &Arguments) -> Result<ExitCode, InvalidOption> {
-    let format = arguments.format.unwrap_or(if stdout().is_terminal() { Format::Text } else { Format::Json });
+    let terminal = Terminal::of_stdout();
+    let format = arguments.format.unwrap_or(if terminal.is_terminal { Format::Text } else { Format::Json });
     if arguments.list_checks {
-        print(&output::check_list(format));
+        match format {
+            Format::Json => print(stdout(), &output::check_list_json()),
+            Format::Text => print(anstream::stdout(), &output::check_list_text(terminal)),
+        }
         return Ok(ExitCode::from(HEALTHY));
     }
-    let report = lmcheck_core::run(&arguments.options()?);
-    print(&output::report(&report, format));
+    let options = arguments.options()?;
+    if arguments.deep && format == Format::Text && terminal.is_terminal && stderr().is_terminal() {
+        let notice = "Running the checks that use the model. This can take up to 30 seconds.\n\n";
+        print(stderr(), notice);
+    }
+    let report = lmcheck_core::run(&options);
+    match format {
+        Format::Json => print(stdout(), &output::json(&report)),
+        Format::Text => {
+            let asked = Asked { url: options.url(), with_own_tools: arguments.tools.is_some() };
+            print(anstream::stdout(), &text::report(&report, asked, terminal));
+        }
+    }
     Ok(ExitCode::from(exit_code(&report)))
 }
 
@@ -55,8 +80,7 @@ fn exit_code(report: &Report) -> u8 {
 }
 
 /// The reader may have closed the pipe, which must not change the exit code.
-fn print(text: &str) {
-    let mut out = stdout().lock();
+fn print(mut out: impl Write, text: &str) {
     let _ = out.write_all(text.as_bytes());
     let _ = out.flush();
 }

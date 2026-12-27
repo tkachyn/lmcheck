@@ -35,7 +35,7 @@ Nothing is sent anywhere else. If the provider has an `apiKey`, it is sent to th
 To see all findings, run this with the address of the server and the name of the model:
 
 ```sh
-npx lmcheck --url http://127.0.0.1:8080 --model <name> --min-context 8192
+npx lmcheck http://127.0.0.1:8080 --model <name> --min-context 8192
 ```
 
 ## Options

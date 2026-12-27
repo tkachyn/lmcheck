@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Downloads a pinned Ollama for Linux x64, without its GPU libraries, and creates the test models for it in .kit/ollama/.
-# Needs curl, tar, zstd and a kit made by setup.sh.
+# Needs curl, tar, zstd, sha256sum and a kit made by setup.sh.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 read -r version checksum < tests/kit/ollama-version.txt
-python="${PYTHON:-python3}"
+source tests/kit/python.sh
 mkdir -p .kit/ollama
 
 if [ ! -x .kit/ollama/dist/bin/ollama ]; then
@@ -19,7 +19,8 @@ if [ ! -x .kit/ollama/dist/bin/ollama ]; then
 fi
 
 for template in healthy clock; do
-  "$python" tests/kit/make_tiny_model.py .kit/llama.cpp ".kit/ollama/$template.gguf" "tests/kit/templates/$template.jinja"
+  "$python" tests/kit/make_tiny_model.py .kit/llama.cpp ".kit/ollama/$template.gguf" \
+    --template "tests/kit/templates/$template.jinja"
 done
-"$python" tests/kit/make_tiny_model.py .kit/llama.cpp .kit/ollama/bare.gguf none
+"$python" tests/kit/make_tiny_model.py .kit/llama.cpp .kit/ollama/bare.gguf --no-template
 echo "Ollama kit ready"

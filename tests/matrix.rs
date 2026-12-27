@@ -24,15 +24,19 @@ struct Case {
 
 const JINJA: &[&str] = &["--jinja"];
 
-/// Runs the program with every check and expects exactly these findings, in this order.
 fn expect(case: &Case, expected: &[&str]) -> Value {
     let mut arguments = case.server.to_vec();
     if let Some(path) = &case.template {
         arguments.extend(["--chat-template-file", path.to_str().unwrap()]);
     }
-    let server = Server::start(case.name, &arguments);
+    check(case.name, &arguments, case.min_context, expected)
+}
+
+/// Runs the program with every check and expects exactly these faults, in this order.
+fn check(name: &str, arguments: &[&str], min_context: Option<u64>, expected: &[&str]) -> Value {
+    let server = Server::start(name, arguments);
     let url = server.url();
-    let min_context = case.min_context.map(|tokens| tokens.to_string());
+    let min_context = min_context.map(|tokens| tokens.to_string());
     let mut arguments = vec!["--url", &url, "--deep", "--format", "json"];
     if let Some(tokens) = &min_context {
         arguments.extend(["--min-context", tokens]);
@@ -40,10 +44,12 @@ fn expect(case: &Case, expected: &[&str]) -> Value {
     let outcome = lmcheck(&arguments);
     server.stop();
     let report = outcome.report();
-    let found: Vec<_> = report["findings"].as_array().unwrap().iter().map(|finding| &finding["id"]).collect();
-    assert_eq!(found, expected, "{}: {report:#}", case.name);
-    assert_eq!(report["error"], Value::Null, "{}", case.name);
-    assert_eq!(outcome.code, i32::from(!expected.is_empty()), "{}", case.name);
+    let findings = report["findings"].as_array().unwrap();
+    let faults = findings.iter().filter(|finding| finding["level"] != "different");
+    let found: Vec<_> = faults.map(|finding| &finding["id"]).collect();
+    assert_eq!(found, expected, "{name}: {report:#}");
+    assert_eq!(report["error"], Value::Null, "{name}");
+    assert_eq!(outcome.code, i32::from(!expected.is_empty()), "{name}");
     report
 }
 
@@ -238,4 +244,36 @@ fn f13_speech_model() {
         &with_template("f13", "gradium-Phonon-tts", None),
         &["tools-not-rendered", "tool-results-not-rendered"],
     );
+}
+
+/// The tiny model supports 131072 tokens, so dividing the context is not the reason that more are missing.
+#[test]
+#[ignore = "needs the test kit"]
+fn f14_model_supports_too_little_context() {
+    let case = Case {
+        name: "f14",
+        server: &["--jinja", "-c", "131072"],
+        template: None,
+        min_context: Some(262_144),
+    };
+    let report = expect(&case, &["context-too-small"]);
+    assert_eq!(report["findings"][0]["fix"]["kind"], "model");
+}
+
+/// A model that can go back only to certain points of a conversation, which must not look like a missing cache.
+#[test]
+#[ignore = "needs the test kit"]
+fn h13_recurrent_model() {
+    let model = kit_dir().join("recurrent.gguf");
+    let template = upstream_template("Qwen3.5-4B");
+    let server = [
+        "--jinja",
+        "-m",
+        model.to_str().unwrap(),
+        "--chat-template-file",
+        template.to_str().unwrap(),
+        "--chat-template-kwargs",
+        r#"{"enable_thinking": false}"#,
+    ];
+    check("h13", &server, Some(8192), &[]);
 }

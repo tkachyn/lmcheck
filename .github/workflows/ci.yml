@@ -38,9 +38,9 @@ jobs:
           path: |
             .kit/build/bin
             .kit/llama.cpp/models/templates
-            .kit/tiny.gguf
+            .kit/*.gguf
             .kit/ollama
-          key: kit-${{ runner.os }}-${{ hashFiles('tests/kit/llama-cpp-commit.txt', 'tests/kit/make_tiny_model.py', 'tests/kit/setup*.sh', 'tests/kit/ollama-version.txt', 'tests/kit/templates/*') }}
+          key: kit-${{ runner.os }}-${{ hashFiles('tests/kit/llama-cpp-commit.txt', 'tests/kit/make_tiny_model.py', 'tests/kit/*.sh', 'tests/kit/ollama-version.txt', 'tests/kit/templates/*') }}
       - if: steps.kit.outputs.cache-hit != 'true'
         run: tests/kit/setup.sh && tests/kit/setup-ollama.sh
       - run: cargo test --workspace --locked -- --ignored
@@ -67,8 +67,8 @@ jobs:
           path: |
             .kit/build/bin
             .kit/llama.cpp/models/templates
-            .kit/tiny.gguf
-          key: npm-kit-${{ runner.os }}-${{ hashFiles('tests/kit/llama-cpp-commit.txt', 'tests/kit/make_tiny_model.py', 'tests/kit/setup.sh') }}
+            .kit/*.gguf
+          key: npm-kit-${{ runner.os }}-${{ hashFiles('tests/kit/llama-cpp-commit.txt', 'tests/kit/make_tiny_model.py', 'tests/kit/python.sh', 'tests/kit/setup.sh') }}
       - if: steps.kit.outputs.cache-hit != 'true'
         run: PYTHON=python tests/kit/setup.sh
       - run: cargo build --locked && cargo build --release --locked

@@ -38,9 +38,43 @@ fn is_invisible(c: char) -> bool {
         | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}')
 }
 
+/// The marks between which models think before they answer.
+const THOUGHTS: [(&str, &str); 6] = [
+    ("<think>", "</think>"),
+    ("[THINK]", "[/THINK]"),
+    ("<seed:think>", "</seed:think>"),
+    ("<|START_THINKING|>", "<|END_THINKING|>"),
+    ("<|channel>thought", "<channel|>"),
+    ("<|channel|>analysis", "<|channel|>final"),
+];
+
+/// What a model says after its thoughts. `prompt` can end with the mark that begins them.
+pub(crate) fn without_thoughts<'a>(prompt: &str, written: &'a str) -> &'a str {
+    for (start, end) in THOUGHTS {
+        if let Some((_, answer)) = written.rsplit_once(end) {
+            return answer;
+        }
+        let has_begun = written.trim_start().starts_with(start)
+            || prompt.rfind(start) > prompt.rfind(end) && prompt.trim_end().ends_with(start);
+        if has_begun {
+            return "";
+        }
+    }
+    written
+}
+
 #[cfg(test)]
 mod tests {
-    use super::clean;
+    use super::{clean, without_thoughts};
+
+    #[test]
+    fn thoughts_are_no_answer() {
+        assert_eq!(without_thoughts("", "<think>a</think>b"), "b");
+        assert_eq!(without_thoughts("", "<think>a"), "");
+        assert_eq!(without_thoughts("x<think>\n", "a"), "");
+        assert_eq!(without_thoughts("x<think>\n", "a</think>b"), "b");
+        assert_eq!(without_thoughts("<think></think>x", "a"), "a");
+    }
 
     #[test]
     fn removes_terminal_escapes_and_direction_overrides() {

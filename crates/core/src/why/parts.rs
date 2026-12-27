@@ -36,12 +36,20 @@ pub(crate) fn question(chat: &Chat) -> Option<usize> {
     chat.messages.iter().rposition(|message| role(message) == "user")
 }
 
-/// Every text except for the question itself.
+/// Whether there is a text or an image.
+fn has_content(content: &Value) -> bool {
+    match content {
+        Value::String(text) => !text.trim().is_empty(),
+        Value::Array(pieces) => !pieces.is_empty(),
+        _ => false,
+    }
+}
+
+/// Everything that was said, except for the question itself.
 pub(crate) fn texts(chat: &Chat) -> Vec<Unit> {
     let question = question(chat);
     let has_text = |message: &Value| {
-        let thoughts = REASONING.iter().filter_map(|key| message.get(*key)?.as_str().map(str::to_owned));
-        text_of(message).into_iter().chain(thoughts).any(|text| !text.trim().is_empty())
+        REASONING.iter().chain(&["content"]).filter_map(|key| message.get(*key)).any(has_content)
     };
     let has_calls = |message: &Value| message.pointer("/tool_calls/0").is_some();
     let mut units = Vec::new();
@@ -165,9 +173,9 @@ pub(crate) fn without(chat: &Chat, units: &[Unit]) -> Chat {
             Unit::Message(index) => {
                 if let Some(fields) = chat.messages.get_mut(*index).and_then(Value::as_object_mut) {
                     fields.retain(|key, _| !REASONING.contains(&key.as_str()));
-                }
-                if chat.messages.get(*index).and_then(text_of).is_some_and(|text| !text.is_empty()) {
-                    replace(&mut chat, *index, LEFT_OUT);
+                    if fields.get("content").is_some_and(has_content) {
+                        fields.insert("content".into(), json!(LEFT_OUT));
+                    }
                 }
             }
             Unit::Calls(index) => {
@@ -226,9 +234,26 @@ fn hide_texts(value: &mut Value) {
 }
 
 fn replace(chat: &mut Chat, message: usize, text: &str) {
-    if let Some(message) = chat.messages.get_mut(message).and_then(Value::as_object_mut) {
-        message.insert("content".into(), json!(text));
+    if let Some(message) = chat.messages.get_mut(message) {
+        set_text(message, text);
     }
+}
+
+/// Gives a message another text. Its images stay, or leaving out a line would leave them out as well.
+pub(crate) fn set_text(message: &mut Value, text: &str) {
+    let Some(content) = message.get_mut("content") else { return };
+    let Value::Array(pieces) = content else {
+        *content = json!(text);
+        return;
+    };
+    let is_text = |piece: &Value| piece.get("text").is_some_and(Value::is_string);
+    if pieces.iter().all(is_text) {
+        *content = json!(text);
+        return;
+    }
+    let place = pieces.iter().position(is_text).unwrap_or(0);
+    pieces.retain(|piece| !is_text(piece));
+    pieces.insert(place.min(pieces.len()), json!({"type": "text", "text": text}));
 }
 
 /// Names a message the way a person would look for it.

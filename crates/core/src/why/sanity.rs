@@ -7,8 +7,8 @@ use crate::engine::{Chat, Engine};
 use crate::http::Failure;
 use crate::recall::{self, ANSWER_TOKENS, LONG, Tasks, cannot_judge, go_on, remembers};
 
-/// Only a model that gets every simple question wrong is called broken.
-pub(crate) fn knows_simple_things(lab: &Lab) -> Result<bool, Failure> {
+/// Only a model that gets every simple question wrong is called broken. Nothing if the server refuses the questions.
+pub(crate) fn knows_simple_things(lab: &Lab) -> Result<Option<bool>, Failure> {
     recall::knows_simple_things(&|chat| {
         (lab.progress)("asking simple questions");
         // The settings of the app are left out, because they were looked at before.

@@ -89,6 +89,13 @@ pub(crate) struct Chat {
     pub context: Option<u64>,
 }
 
+impl Chat {
+    /// The context that this request asks for, if it does.
+    pub fn own_context(&self) -> Option<u64> {
+        self.context.or_else(|| self.extra.get("options")?.get("num_ctx")?.as_u64())
+    }
+}
+
 /// The server either did what was asked or refused. A refusal is a result, not a failure of the run.
 pub(crate) type Answer<T> = Result<T, Refusal>;
 

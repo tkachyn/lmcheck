@@ -88,12 +88,16 @@ impl<'a> Lab<'a> {
         Ok(self.answer(&chat, 1)?.prompt_tokens)
     }
 
-    /// Allows this many tokens for the answer. Other settings of the engine are lost.
+    /// Allows this many tokens for the answer.
     pub fn limit(&self, chat: &mut Chat, tokens: u32) {
-        if self.dialect == Dialect::Ollama {
-            chat.extra.insert("options".into(), json!({"num_predict": tokens}));
-        } else {
+        if self.dialect == Dialect::OpenAi {
             chat.extra.insert("max_tokens".into(), json!(tokens));
+            return;
+        }
+        // The other settings stay, because the length of the context is one of them.
+        let options = chat.extra.entry("options").or_insert_with(|| json!({}));
+        if let Some(options) = options.as_object_mut() {
+            options.insert("num_predict".into(), json!(tokens));
         }
     }
 
@@ -143,9 +147,29 @@ impl<'a> Lab<'a> {
         setting(chat, "temperature").is_some_and(is_low)
     }
 
+    /// Whether the server now refuses a request that it once answered. That says nothing about the model.
+    pub fn check_accepted(&self, answer: &ModelAnswer) -> Result<(), Failure> {
+        if answer.refusal.is_none() || self.mistake == Mistake::Refused {
+            return Ok(());
+        }
+        Err(match answer.status {
+            404 => Failure::new(
+                ErrorCode::ModelNotAvailable,
+                "the server does not have the model of the session",
+            ),
+            429 => Failure::new(ErrorCode::NotReady, "the server does not take so many requests"),
+            status => Failure::bad_reply(format!(
+                "the server refuses the request now with status {status}, but it answered when the session was recorded"
+            )),
+        })
+    }
+
     /// Whether one more answer is wrong, with the same mistake or another one.
     pub fn fails(&self, chat: &Chat, seed: u32) -> Result<bool, Failure> {
         let answer = self.answer(chat, seed)?;
+        if answer.status == 429 {
+            self.check_accepted(&answer)?;
+        }
         Ok(!self.mistake.is_corrected_by(&answer, chat))
     }
 

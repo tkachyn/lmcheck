@@ -18,6 +18,9 @@ pub struct ModelAnswer {
     /// Whether the answer ended only because it reached the allowed length.
     #[serde(default)]
     pub is_cut_off: bool,
+    /// Whether the connection was closed before the answer was complete, for example because a person stopped it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_unfinished: bool,
     /// Why the server refused the request, in its own words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<String>,
@@ -53,6 +56,15 @@ pub(crate) fn reply_of(status: u16, body: &[u8]) -> Option<ModelAnswer> {
     for piece in &pieces {
         is_known |= answer.add(piece);
     }
+    let has_ended = |piece: &Value| {
+        let reason = piece.pointer("/choices/0/finish_reason").or_else(|| piece.get("error"));
+        reason.is_some_and(|reason| !reason.is_null()) || piece.get("done") == Some(&Value::Bool(true))
+    };
+    let is_piece = |piece: &Value| {
+        piece.pointer("/choices/0/delta").is_some() || piece.get("done") == Some(&Value::Bool(false))
+    };
+    answer.is_unfinished =
+        pieces.iter().any(is_piece) && !pieces.iter().any(has_ended) && !text.contains("[DONE]");
     is_known.then_some(answer)
 }
 
@@ -139,6 +151,7 @@ mod tests {
             calls: vec![call("read", "{\"a\":1}"), call("ls", "{}")],
             is_cut_off: true,
             refusal: None,
+            is_unfinished: false,
             prompt_tokens: Some(31),
             pace: None,
         };

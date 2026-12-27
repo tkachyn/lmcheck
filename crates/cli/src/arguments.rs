@@ -10,6 +10,7 @@ use lmcheck_core::{EngineChoice, InvalidOption, Options, Question, clean};
 use serde_json::Value;
 
 use crate::page::{FAULT, STRONG};
+use crate::text::is_this_computer;
 
 const API_KEY_VARIABLE: &str = "LMCHECK_API_KEY";
 const DEFAULT_RUNS: u32 = 5;
@@ -319,11 +320,20 @@ impl WhyArguments {
     pub fn options(&self, recorded: Option<&str>) -> Result<Options, InvalidOption> {
         let server = match &self.server {
             Some(address) => as_address(address)?,
-            None => recorded.ok_or_else(|| {
-                InvalidOption::new(
-                    "the file does not say which server it was for; add --server and its address",
-                )
-            })?,
+            None => match recorded {
+                Some(address) if is_this_computer(address) => address,
+                // The file can come from somebody else, who should not decide where the API key goes.
+                Some(address) => {
+                    let address = clean(address, 200);
+                    return Err(InvalidOption::new(format!(
+                        "the session is for a server on another computer; add --server {address} to send it there"
+                    )));
+                }
+                None => {
+                    let text = "the file does not say which server it was for; add --server and its address";
+                    return Err(InvalidOption::new(text));
+                }
+            },
         };
         let mut options = Options::new(server)?;
         options.time_limit = Duration::from_secs(self.minutes * 60);

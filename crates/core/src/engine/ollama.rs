@@ -31,6 +31,8 @@ pub(super) struct Ollama<'a> {
     state: State,
     /// Whether the server returns the prompt it builds instead of generating text.
     shows_prompt: bool,
+    /// Whether the run has time for loading the model.
+    may_load: bool,
 }
 
 /// Where the model is.
@@ -90,6 +92,7 @@ impl<'a> Ollama<'a> {
             weights: weights(&details).map(str::to_owned),
             state: State::NotLoaded,
             shows_prompt: true,
+            may_load: options.deep,
         };
         engine.state = engine.find_loaded()?;
         let is_ready = matches!(&engine.state, State::Loaded(loaded) if !loaded.for_another_model);
@@ -262,7 +265,8 @@ impl Engine for Ollama<'_> {
     }
 
     fn render(&self, chat: &Chat) -> Result<Answer<String>, Failure> {
-        Ok(match self.post(self.render_body(chat), false)? {
+        // With another context than the last request, the server loads the model again, which can take long.
+        Ok(match self.post(self.render_body(chat), self.may_load)? {
             Err(refusal) => Err(refusal),
             Ok(value) => Ok(rendered_prompt(&value)
                 .ok_or_else(|| Failure::bad_reply("the server did not return the prompt it built"))?

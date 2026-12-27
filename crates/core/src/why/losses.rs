@@ -223,6 +223,16 @@ impl<'a> Losses<'a> {
         }
     }
 
+    /// What to do if no other way to send the request helps.
+    pub fn advice(&self, engine: &dyn Engine, chat: &Chat) -> Fix {
+        match engine.context() {
+            Ok(context) if self.kind() == CauseKind::ContextFull => {
+                engine.fix(&Remedy::RaiseContext { needed: estimated_tokens(chat), context })
+            }
+            _ => engine.fix(&Remedy::CorrectTemplate),
+        }
+    }
+
     /// What the missing messages say.
     pub fn texts(&self, chat: &Chat) -> Vec<String> {
         let mut messages: Vec<_> = self.lost_parts().filter_map(Part::message).collect();
@@ -280,7 +290,8 @@ impl<'a> Losses<'a> {
             return Ok(None);
         }
         let limit = context.trained.unwrap_or(u64::MAX);
-        let mut needed = estimated_tokens(chat).max(context.per_slot * 2);
+        let present = chat.own_context().unwrap_or(context.per_slot);
+        let mut needed = estimated_tokens(chat).max(present * 2);
         loop {
             needed = needed.checked_next_power_of_two().unwrap_or(limit).min(limit);
             let larger = |chat: &Chat| Chat { context: Some(needed), ..chat.clone() };
@@ -289,7 +300,7 @@ impl<'a> Losses<'a> {
                 fix.tried = true;
                 return Ok(Some(Delivery {
                     chat: larger(chat),
-                    change: format!("With a context of {needed} instead of {} tokens", context.per_slot),
+                    change: format!("With a context of {needed} instead of {present} tokens"),
                     kind: CauseKind::ContextFull,
                     fix,
                     template: None,
@@ -309,7 +320,7 @@ pub(crate) fn into_last_message(chat: &Chat, texts: &[String]) -> Option<Chat> {
     let last = chat.messages.iter_mut().rfind(|message| role(message) == "user")?;
     let text = text_of(last)?;
     let texts = texts.iter().map(String::as_str).chain([text.as_str()]).collect::<Vec<_>>();
-    last.as_object_mut()?.insert("content".into(), texts.join("\n\n").into());
+    parts::set_text(last, &texts.join("\n\n"));
     (texts.len() > 1).then_some(chat)
 }
 

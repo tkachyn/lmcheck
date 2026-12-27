@@ -58,17 +58,16 @@ const QUESTIONS: [(&str, &[&str]); 3] = [
     ("Repeat this word: banana", &["banana"]),
 ];
 
-/// Only a model that gets all of them wrong knows nothing.
-pub(crate) fn knows_simple_things(ask: &dyn Fn(&Chat) -> Answer) -> Result<bool, Failure> {
+/// Only a model that gets all of them wrong knows nothing. A server that refuses them says nothing about the model.
+pub(crate) fn knows_simple_things(ask: &dyn Fn(&Chat) -> Answer) -> Result<Option<bool>, Failure> {
     for (question, answers) in QUESTIONS {
-        // A server that refuses the question says nothing about the model.
-        let Some(answer) = ask(&chat(question))? else { return Ok(true) };
+        let Some(answer) = ask(&chat(question))? else { return Ok(None) };
         let answer = answer.to_lowercase();
         if answers.iter().any(|word| answer.contains(word)) {
-            return Ok(true);
+            return Ok(Some(true));
         }
     }
-    Ok(false)
+    Ok(Some(false))
 }
 
 /// Whether the model can use what it read a while ago. Nothing if the server does not take the request.

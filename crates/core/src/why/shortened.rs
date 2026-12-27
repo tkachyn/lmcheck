@@ -26,7 +26,9 @@ impl Shortened {
     /// Nothing if the model got the whole prompt. `got` is the number of tokens that the server reports for the request.
     pub fn find(engine: &dyn Engine, chat: &Chat, got: u64) -> Result<Option<Self>, Failure> {
         let context = match engine.context() {
-            Ok(context) if context.overflow == Overflow::DropsOldest => context.per_slot,
+            Ok(context) if context.overflow == Overflow::DropsOldest => {
+                chat.own_context().unwrap_or(context.per_slot)
+            }
             _ => return Ok(None),
         };
         let Ok(prompt) = engine.render(chat)? else { return Ok(None) };
@@ -42,7 +44,7 @@ impl Shortened {
 
     /// What the model gets of a prompt.
     pub fn apply(&self, chat: &Chat, prompt: String) -> String {
-        let context = chat.context.unwrap_or(self.context);
+        let context = chat.own_context().unwrap_or(self.context);
         if approximate(prompt.len() as u64) / self.letters <= approximate(context) {
             return prompt;
         }

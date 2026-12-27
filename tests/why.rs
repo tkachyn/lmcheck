@@ -401,6 +401,9 @@ fn finds_the_tool_that_the_server_refuses() {
     assert_eq!(kind, CauseKind::Refused);
     assert!(summary.starts_with("The server accepts the request without the tool tool5."), "{summary}");
     assert_eq!(server.answers.get(), 0);
+    // The words of the server can repeat the conversation.
+    assert_eq!(explanation.quote.as_deref(), Some("Error: unsupported schema"));
+    assert!(!serde_json::to_string(&explanation).unwrap().contains("unsupported schema"));
 }
 
 /// Like Ollama with a context that is full: the system prompt and the last messages stay.
@@ -744,4 +747,90 @@ fn an_agent_that_goes_wrong_is_explained_from_its_first_wrong_step() {
     let recorded = Session { server: None, turns };
     let explanation = explain_with(&server, &options, &recorded, &default_question(), &|_| {});
     assert_eq!(explanation.turn, Some(2));
+}
+
+/// An app that asks for the same thing twice in a row.
+#[test]
+fn a_repeated_call_stays_one_when_the_earlier_one_is_changed() {
+    let server = FakeServer::llama_server(healthy, |_, _| call("read", "{\"path\": \"a\"}"));
+    let earlier = json!({"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function",
+        "function": {"name": "read", "arguments": "{\"path\": \"a\"}"}}]});
+    let request = json!({"messages": [{"role": "user", "content": "Read it"}, earlier,
+        {"role": "tool", "tool_call_id": "1", "content": "ok"}], "tools": [tool("read"), tool("write")]});
+    let explanation = ask(&server, request, &default_question());
+    assert_eq!(explanation.mistake.as_ref().unwrap().id, "repeated-call");
+    assert_eq!(cause(&explanation).0, CauseKind::Model, "{explanation:#?}");
+}
+
+#[test]
+fn what_a_model_only_thinks_is_not_its_answer() {
+    let mut server = FakeServer::llama_server(healthy, |_, _| text("<think>It is 42.</think>It is 7."));
+    server.reader = |_| text("It is 7.");
+    let request = json!({"messages": [{"role": "user", "content": "How many?"}]});
+    let mut recorded = session(&server, request);
+    recorded.turns[0].answer.as_mut().unwrap().text = "It is 7.".to_owned();
+    let question = Question { expected: Some("42".to_owned()), ..default_question() };
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let explanation = explain_with(&server, &options, &recorded, &question, &|_| {});
+    assert_eq!(cause(&explanation).0, CauseKind::Model, "{explanation:#?}");
+}
+
+#[test]
+fn a_server_that_refuses_the_request_now_says_nothing_about_the_model() {
+    let refuses =
+        |body: &Value| if body["messages"][0]["content"] == "Hi" { Err("secret") } else { healthy(body) };
+    let server = FakeServer::other(refuses, |_, _| text("No."));
+    let mut recorded = session(&server, json!({"messages": [{"role": "user", "content": "Hi"}]}));
+    recorded.turns[0].answer = Some(answer(&text("No.")));
+    let question = Question { expected: Some("Yes".to_owned()), ..default_question() };
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let explanation = explain_with(&server, &options, &recorded, &question, &|_| {});
+    assert_eq!((&explanation.cause, explanation.trials.len()), (&None, 0));
+    assert!(explanation.error.unwrap().message.contains("refuses the request now with status 400"));
+}
+
+#[test]
+fn words_choose_the_answer_and_must_be_in_it() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("One") { "It is pip." } else { "It is uv." })
+    });
+    let request = |words: &str| json!({"messages": [{"role": "user", "content": words}]});
+    let mut recorded = session(&server, request("One"));
+    recorded.turns.extend(session(&server, request("Two")).turns);
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let wrong = |words: &str, turn: Option<usize>| {
+        let question = Question { wrong: Some(words.to_owned()), turn, ..default_question() };
+        explain_with(&server, &options, &recorded, &question, &|_| {})
+    };
+    assert_eq!(wrong("pip", None).turn, Some(1));
+    let asked = server.answers.get();
+    for explanation in [wrong("conda", None), wrong("pip", Some(2))] {
+        assert_eq!(explanation.error.unwrap().code, ErrorCode::BadSession);
+        assert_eq!(server.answers.get(), asked, "asks the model nothing");
+    }
+}
+
+/// A template can lose an image, but a line is not to blame because of the image next to it.
+#[test]
+fn leaving_out_a_line_keeps_the_image() {
+    let with_images = |body: &Value| Ok(body["messages"].to_string());
+    let server = FakeServer::llama_server(with_images, |prompt, _| {
+        text(if prompt.contains("cat.png") { "A cat." } else { "A dog." })
+    });
+    let content = json!([{"type": "text", "text": "one\ntwo\nthree"},
+        {"type": "image_url", "image_url": {"url": "cat.png"}}]);
+    let request = json!({"messages": [{"role": "user", "content": content}]});
+    let question = Question { wrong: Some("cat".to_owned()), ..default_question() };
+    let explanation = ask(&server, request, &question);
+    assert_eq!(cause(&explanation).0, CauseKind::Model, "{explanation:#?}");
+}
+
+#[test]
+fn a_loss_is_mentioned_even_if_the_mistake_was_chance() {
+    let server = FakeServer::llama_server(forgetful, |_, seed| {
+        if seed == 1 { text("It is probably 7.") } else { call("read", "{\"path\": \"a\"}") }
+    });
+    let explanation = ask(&server, careful_request(), &default_question());
+    assert_eq!(cause(&explanation).0, CauseKind::Chance);
+    assert!(explanation.also[0].contains("never reached the model"), "{explanation:#?}");
 }

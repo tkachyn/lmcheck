@@ -61,6 +61,8 @@ impl Dialect {
     pub fn of(path: &str) -> Option<Self> {
         let path = path.split('?').next().unwrap_or(path).trim_end_matches('/');
         match path {
+            // In front of anything else, it would become a part of the server's address.
+            _ if !path.starts_with('/') => None,
             _ if path.ends_with("/chat/completions") => Some(Self::OpenAi),
             _ if path.ends_with("/api/chat") => Some(Self::Ollama),
             _ => None,
@@ -171,7 +173,7 @@ pub(crate) fn text_of(message: &Value) -> Option<String> {
 mod tests {
     use serde_json::json;
 
-    use super::{Session, Turn};
+    use super::{Dialect, Session, Turn};
 
     fn turn(request: serde_json::Value) -> Turn {
         Turn { path: "/api/chat".to_owned(), request, answer: None, duration_ms: 7 }
@@ -196,6 +198,13 @@ mod tests {
         assert!(Session::parse("{}").is_err());
         assert!(Session::parse("").is_err());
         assert!(Session::parse("{\"lmcheck_session\": 2}").is_err());
+    }
+
+    #[test]
+    fn a_path_cannot_name_another_host() {
+        assert!(Dialect::of("/v1/chat/completions?x=1").is_some());
+        assert_eq!(Dialect::of("@example.com/v1/chat/completions"), None);
+        assert_eq!(Dialect::of(".example.com/api/chat"), None);
     }
 
     #[test]

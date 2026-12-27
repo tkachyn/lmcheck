@@ -1,0 +1,101 @@
+{
+  "model": "qwen2.5-3b",
+  "temperature": 0.7,
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are the assistant of Hafen Books, a small online shop for used books.\n\nCustomers write to you in the chat on the website. Most ask about an order.\n\n# Tone\n- Be friendly and brief. Two sentences are usually enough.\n- Write in the language of the customer.\n- Do not use emoji.\n\n# Orders\n- An order number has four digits.\n- Parcels go out on working days until 15:00.\n- Delivery takes 2 to 4 working days in the USA, and up to 10 elsewhere.\n- Never promise a day of delivery.\n\n# Returns\n- Books can be sent back within 30 days.\n- The customer pays for the parcel, except if we sent the wrong book.\n- Refunds take up to 5 working days.\n\n# Limits\n- Do not talk about other customers.\n- If you cannot help, give the address help@hafenbooks.example.\n- Questions about jobs go to the same address."
+    },
+    {
+      "role": "user",
+      "content": "Which of your shops is closest to me? My ZIP code is 02139."
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "get_order",
+        "description": "Shows the state of an order and where its parcel is.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "order_number": {
+              "type": "string",
+              "description": "Number of the order"
+            }
+          },
+          "required": [
+            "order_number"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "start_return",
+        "description": "Opens a return and sends the label to the customer.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "order_number": {
+              "type": "string",
+              "description": "Number of the order"
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why the book comes back"
+            }
+          },
+          "required": [
+            "order_number",
+            "reason"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "find_book",
+        "description": "Searches the books that are in stock.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "Title, or a part of it"
+            }
+          },
+          "required": [
+            "title"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "find_shop",
+        "description": "Finds the shops near a place.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "zip_code": {
+              "type": "integer",
+              "description": "ZIP code of the place"
+            },
+            "open_now": {
+              "type": "boolean",
+              "description": "Leave out shops that are closed now"
+            }
+          },
+          "required": [
+            "zip_code"
+          ]
+        }
+      }
+    }
+  ]
+}

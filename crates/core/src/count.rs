@@ -111,6 +111,13 @@ impl<'a> Counter<'a> {
         Ok(self.added(chat, &wanted, remedy)?.is_some_and(|added| self.is_all(added, wanted.len())))
     }
 
+    /// Whether the prompt for the other request is clearly longer.
+    pub fn grows(&self, chat: &Chat, other: &Chat) -> Result<Option<bool>, Failure> {
+        let before = (self.count)(chat)?;
+        let after = (self.count)(other)?;
+        Ok(before.zip(after).map(|(before, after)| after >= before + 4))
+    }
+
     /// By how many tokens the prompt grows with the chosen parts.
     fn added(
         &self,

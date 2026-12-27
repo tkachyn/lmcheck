@@ -1,7 +1,8 @@
 //! Explains answers of a made-up model, whose mistakes have a known cause.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use lmcheck_core::{
@@ -20,6 +21,8 @@ struct FakeServer {
     is_other: bool,
     /// Whether the model knows simple things.
     works: bool,
+    /// Answers that a program in front of the server keeps, by the last message of the user.
+    store: Option<RefCell<BTreeMap<String, String>>>,
     answers: Cell<u32>,
     max_answers: u32,
 }
@@ -36,6 +39,7 @@ impl FakeServer {
             is_ollama: false,
             is_other: false,
             works: true,
+            store: None,
             answers: Cell::new(0),
             max_answers: u32::MAX,
         }
@@ -44,6 +48,18 @@ impl FakeServer {
     /// Any other server with a chat completions API. It says only how long its prompts are.
     fn other(template: fn(&Value) -> Result<String, &'static str>, model: fn(&str, u64) -> Value) -> Self {
         Self { is_other: true, ..Self::llama_server(template, model) }
+    }
+
+    /// The first answer to the same last message of the user, if something keeps the answers.
+    fn stored(&self, request: &Request) -> Option<Reply> {
+        let body = request.body.as_ref()?;
+        let messages = body["messages"].as_array()?.iter();
+        let last = messages.rev().find(|message| message["role"] == "user")?["content"].to_string();
+        let mut store = self.store.as_ref()?.borrow_mut();
+        let count = store.len();
+        let id = store.entry(last).or_insert_with(|| format!("answer-{count}"));
+        let body = json!({"id": id, "choices": [{"message": call("read", "{\"path\": \"a\"}")}]});
+        id.ends_with("-0").then(|| Reply { status: 200, server: None, body: body.to_string().into_bytes() })
     }
 
     fn reply(&self, request: &Request) -> (u16, Value) {
@@ -119,6 +135,9 @@ impl FakeServer {
 
 impl Transport for FakeServer {
     fn send(&self, request: &Request) -> Result<Reply, Failure> {
+        if let Some(stored) = self.stored(request) {
+            return Ok(stored);
+        }
         if request.uses_model {
             self.answers.set(self.answers.get() + 1);
             if self.answers.get() > self.max_answers {
@@ -569,4 +588,83 @@ fn a_model_that_knows_nothing_is_broken() {
     let request = json!({"messages": [{"role": "user", "content": "Go"}], "tools": [tool("read")]});
     let explanation = ask(&server, request, &default_question());
     assert_eq!(cause(&explanation).0, CauseKind::Broken);
+}
+
+#[test]
+fn mixed_up_descriptions_are_the_cause() {
+    // Chooses by what the app says, and by the name only without that.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_mixed_up = prompt.contains("Ends it at once.");
+        call(if is_mixed_up { "end" } else { "pause" }, "{\"path\": \"a\"}")
+    });
+    let mut pause = tool("pause");
+    pause["function"]["description"] = json!("Ends it at once.");
+    let request = json!({"messages": [{"role": "user", "content": "Pause it"}], "tools": [tool("end"), pause, tool("list")]});
+    let question = Question { expected: Some("pause".to_owned()), ..default_question() };
+    let explanation = ask(&server, request, &question);
+    assert_eq!(cause(&explanation).0, CauseKind::Tools);
+    assert!(cause(&explanation).1.contains("the description of the tool pause"), "{explanation:#?}");
+}
+
+#[test]
+fn an_answer_from_a_store_is_not_the_models() {
+    let mut server = FakeServer::other(healthy, |_, _| text("It says hello."));
+    server.store = Some(RefCell::default());
+    let read = json!({"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function",
+        "function": {"name": "read", "arguments": "{\"path\": \"a\"}"}}]});
+    let request = json!({"messages": [{"role": "user", "content": "What is in a?"}, read,
+        {"role": "tool", "tool_call_id": "1", "content": "hello"}], "tools": [tool("read")]});
+    let mut session = session(&server, request);
+    session.turns[0].answer = Some(answer(&call("read", "{\"path\": \"a\"}")));
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let explanation = explain_with(&server, &options, &session, &default_question(), &|_| {});
+    assert_eq!(explanation.mistake.as_ref().unwrap().id, "repeated-call");
+    assert_eq!(cause(&explanation).0, CauseKind::Stored);
+    assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
+}
+
+#[test]
+fn words_that_are_replaced_on_the_way_are_found() {
+    let masks: fn(&Value) -> Result<String, &'static str> = |body| {
+        let prompt = healthy(body)?;
+        let words = prompt.split(' ').map(|word| if word.contains('@') { "person1" } else { word });
+        Ok(words.collect::<Vec<_>>().join(" "))
+    };
+    let writes: fn(&str, u64) -> Value = |prompt, _| {
+        let to = prompt.split(' ').skip_while(|word| *word != "to").nth(1).unwrap_or_default();
+        call("read", &json!({"path": to}).to_string())
+    };
+    let request = json!({"messages": [{"role": "user", "content": "Write to a.lind@example.com now"}],
+        "tools": [tool("read")]});
+    let question = Question { expected: Some("a.lind@example.com".to_owned()), ..default_question() };
+    let explanation = ask(&FakeServer::llama_server(masks, writes), request.clone(), &question);
+    assert_eq!(cause(&explanation).0, CauseKind::NeverArrived);
+    assert!(cause(&explanation).1.contains("replaces them"), "{explanation:#?}");
+    // The words that were asked about must not reach another program through the cause.
+    assert!(!cause(&explanation).1.contains("a.lind"));
+}
+
+#[test]
+fn several_messages_can_be_the_cause_together() {
+    // Each of the two old answers is enough to make the model give up.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        if prompt.contains("no access") {
+            text("I have no access.")
+        } else {
+            call("read", "{\"path\": \"a\"}")
+        }
+    });
+    let old = [
+        ("user", "Read a"),
+        ("assistant", "Sorry, no access."),
+        ("user", "And b?"),
+        ("assistant", "Still no access."),
+        ("user", "Read c"),
+    ];
+    let messages: Vec<_> = old.iter().map(|(role, text)| json!({"role": role, "content": text})).collect();
+    let explanation =
+        ask(&server, json!({"messages": messages, "tools": [tool("read")]}), &default_question());
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Conversation);
+    assert!(summary.contains("message 2") && summary.contains("message 4"), "{summary}");
 }

@@ -1,5 +1,7 @@
 //! Sends variations of a request and counts how often the mistake comes back.
 
+use std::cell::RefCell;
+
 use serde_json::{Map, Value, json};
 
 use super::mistake::Mistake;
@@ -28,6 +30,8 @@ pub(crate) struct Lab<'a> {
     pub varies: bool,
     /// Seeds that gave the mistake with the request as it was.
     pub seeds: Vec<u32>,
+    /// The names that the server gave to its answers.
+    pub ids: RefCell<Vec<Option<String>>>,
     pub progress: &'a dyn Fn(&str),
 }
 
@@ -50,6 +54,7 @@ impl<'a> Lab<'a> {
             before: (0, 0),
             varies: false,
             seeds: Vec::new(),
+            ids: RefCell::default(),
             progress,
         }
     }
@@ -58,6 +63,8 @@ impl<'a> Lab<'a> {
     pub fn answer(&self, chat: &Chat, seed: u32) -> Result<ModelAnswer, Failure> {
         let request = Request { uses_model: true, ..self.request(chat, seed) };
         let reply = self.transport.send(&request)?;
+        let id = reply.json().and_then(|answer| Some(answer.get("id")?.as_str()?.to_owned()));
+        self.ids.borrow_mut().push(id);
         match reply.status {
             401 | 403 => Err(Failure::new(ErrorCode::Unauthorized, "the server needs a valid API key")),
             503 => Err(Failure::new(ErrorCode::NotReady, "the server is busy or still loading the model")),
@@ -158,9 +165,16 @@ impl<'a> Lab<'a> {
         Ok((mistakes, self.runs))
     }
 
+    /// How many good answers in a row are more than luck. If the mistake is not made every time, two are not enough.
+    fn doubts(&self) -> usize {
+        let (mistakes, answers) = self.before;
+        let luck = f64::from(answers - mistakes.min(answers)) / f64::from(answers.max(1));
+        (2..5).find(|count| luck.powi(*count) < 0.03).map_or(5, |count| usize::try_from(count).unwrap_or(5))
+    }
+
     /// Whether the mistake seems to be gone, from as few answers as possible.
     pub fn seems_gone(&self, chat: &Chat) -> Result<bool, Failure> {
-        for seed in self.seeds.iter().take(2) {
+        for seed in self.seeds.iter().take(self.doubts()) {
             if self.fails(chat, *seed)? {
                 return Ok(false);
             }

@@ -114,6 +114,8 @@ pub enum CauseKind {
     ContextFull,
     /// The server refused the request.
     Refused,
+    /// Something between the app and the model gives a stored answer instead of asking the model.
+    Stored,
     /// The model wrote something else than the app received.
     AnswerChanged,
     /// A setting that the app sends leads to the mistake.

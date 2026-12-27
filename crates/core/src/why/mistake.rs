@@ -80,7 +80,7 @@ impl Mistake {
         let other = Self::in_answer(answer, chat);
         let is_unfinished = answer.is_cut_off && !matches!(other, Self::Calls(_));
         match self {
-            Self::Lacks(words) => contains(answer, words),
+            Self::Lacks(words) => contains(answer, words) && !matches!(other, Self::UnknownTool(_)),
             _ if is_unfinished => false,
             Self::Contains(words) => !contains(answer, words) && !other.is_certain(),
             Self::NoTool | Self::CallAsText(_) | Self::UnknownTool(_) | Self::BadArguments { .. } => {

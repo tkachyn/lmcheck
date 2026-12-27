@@ -216,6 +216,11 @@
         },
         {
           "type": "string",
+          "const": "stored",
+          "description": "Something between the app and the model gives a stored answer instead of asking the model."
+        },
+        {
+          "type": "string",
           "const": "answer-changed",
           "description": "The model wrote something else than the app received."
         },

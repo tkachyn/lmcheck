@@ -61,6 +61,10 @@ impl<'a> Investigation<'a> {
         (self.lab.progress)("comparing the request with what the model receives");
         let sight = self.sight.take();
         let can_compare = sight.is_some();
+        let is_replaced = match (&sight, &self.lab.mistake) {
+            (Some(sight), Mistake::Lacks(words)) => sight.shows(&self.chat, words)? == Some(false),
+            _ => false,
+        };
         let losses = sight.map(|sight| Losses::find(sight, &self.chat)).transpose()?.flatten();
         if self.is_fine() {
             if can_compare && losses.is_none() {
@@ -71,15 +75,20 @@ impl<'a> Investigation<'a> {
         if !self.repeat()? {
             return Ok(());
         }
+        if self.is_stored()? {
+            return Ok(());
+        }
         match &losses {
             Some(losses) if self.deliver(losses)? => return Ok(()),
             None if can_compare => self.rule_out(NOTHING_LOST),
             _ => {}
         }
-        if self.compare_with_written()?
+        if (is_replaced && self.explain_replaced()?)
             || self.search_settings()?
+            || self.compare_with_written()?
             || self.search_conversation()?
             || self.search_tools()?
+            || self.search_descriptions()?
             || self.search_last_message()?
             || self.say_it_elsewhere()?
         {
@@ -257,6 +266,57 @@ impl<'a> Investigation<'a> {
         self.conclude(CauseKind::Chance, summary.to_owned(), fix);
     }
 
+    /// Whether other seeds and other questions still get the first answer.
+    fn is_stored(&mut self) -> Result<bool, Failure> {
+        let ids = self.lab.ids.take();
+        let Some(Some(id)) = ids.first() else { return Ok(false) };
+        if ids.len() < 2 || ids.iter().any(|other| other.as_ref() != Some(id)) {
+            return Ok(false);
+        }
+        // Some servers give every answer the same name.
+        knows_simple_things(&self.lab)?;
+        if self.lab.ids.take().first() == Some(&Some(id.clone())) {
+            return Ok(false);
+        }
+        let change = "With a number after the last message, for which no answer can be stored";
+        let counts = self.lab.count_with(change, |seed| {
+            let number = u64::from(std::process::id()) * 100 + u64::from(seed);
+            self.lab.fails(&parts::with_more_to_say(&self.chat, &format!(" ({number})")), seed)
+        })?;
+        let summary = "The model was not asked. Something between your app and the model stores answers, and gave an old \
+                       one, although the conversation had gone on.";
+        if !self.judge(change.to_owned(), counts) {
+            self.result.also.push(format!("{summary} It is not the cause of this mistake."));
+            return Ok(false);
+        }
+        let fix = "Switch off the store of answers in the program between your app and the model server, or connect \
+                   the app to the model server itself.";
+        self.conclude(CauseKind::Stored, summary.to_owned(), advice(FixKind::Option, fix, false));
+        Ok(true)
+    }
+
+    /// The expected words are in the request, but the model gets something else. Tries whether other words arrive.
+    fn explain_replaced(&mut self) -> Result<bool, Failure> {
+        const PLAIN: &str = "Zanderfeld";
+        let Mistake::Lacks(words) = self.lab.mistake.clone() else { return Ok(false) };
+        let chat = parts::with_other_words(&self.chat, &words, PLAIN);
+        let expected = Mistake::Lacks(PLAIN.to_owned());
+        let change = "With a plain word in place of the expected words, and in the answer";
+        let counts = self.lab.count_with(change, |seed| {
+            Ok(!expected.is_corrected_by(&self.lab.answer(&chat, seed)?, &chat))
+        })?;
+        let summary = "The words that you expected are in the conversation, but the model gets something else in their \
+                       place. Something between your app and the model replaces them.";
+        if !self.judge(change.to_owned(), counts) {
+            self.result.also.push(summary.to_owned());
+            return Ok(false);
+        }
+        let fix = "Look for a filter between your app and the model server, such as one that hides private data. Let it \
+                   leave these words alone, or connect the app to the model server itself.";
+        self.conclude(CauseKind::NeverArrived, summary.to_owned(), advice(FixKind::Option, fix, false));
+        Ok(true)
+    }
+
     /// Gives the model what it never got. Returns whether that was the cause.
     fn deliver(&mut self, losses: &Losses) -> Result<bool, Failure> {
         (self.lab.progress)("looking for a way to deliver what is missing");
@@ -366,7 +426,7 @@ impl<'a> Investigation<'a> {
         }
         let what = "texts of the conversation";
         if self.seems_gone(&texts, what)? {
-            let mut found = minimise(texts, MAX_SEARCH, |some| self.seems_gone(some, what))?;
+            let mut found = minimise(texts.clone(), MAX_SEARCH, |some| self.seems_gone(some, what))?;
             if let [Unit::Message(index)] = found.as_slice() {
                 let lines = parts::lines(&self.chat, *index);
                 if !lines.is_empty() && self.seems_gone(&lines, "lines")? {
@@ -374,7 +434,9 @@ impl<'a> Investigation<'a> {
                 }
             }
             let advice = "Change this text, or start a new conversation without it.";
-            return self.confirm(&found, CauseKind::Conversation, advice);
+            // Several parts can lead to the mistake together, and then one of them is not enough.
+            return Ok(self.confirm(&found, CauseKind::Conversation, advice)?
+                || (found != texts && self.confirm(&texts, CauseKind::Conversation, advice)?));
         }
         self.rule_out("the rest of the conversation: the mistake stays when only the last question is left");
         Ok(false)
@@ -392,6 +454,26 @@ impl<'a> Investigation<'a> {
             return self.confirm(&found, CauseKind::Tools, advice);
         }
         self.rule_out(if tools.len() == 1 { "the other tool" } else { "the other tools" });
+        Ok(false)
+    }
+
+    fn search_descriptions(&mut self) -> Result<bool, Failure> {
+        let units = parts::descriptions(&self.chat);
+        if units.is_empty() {
+            return Ok(false);
+        }
+        let what = "descriptions of tools";
+        let found = if self.seems_gone(&units, what)? {
+            Some(minimise(units, MAX_SEARCH, |some| self.seems_gone(some, what))?)
+        } else {
+            self.search_some(&units, what)?
+        };
+        if let Some(found) = found {
+            let advice = "Correct what the app says about these tools, and look whether the texts of two tools were \
+                          mixed up.";
+            return self.confirm(&found, CauseKind::Tools, advice);
+        }
+        self.rule_out("what the app says about its tools");
         Ok(false)
     }
 

@@ -24,6 +24,8 @@ pub(crate) enum Unit {
     /// Some lines of a message, from the first to before the last.
     Lines(usize, usize, usize),
     Tool(usize),
+    /// What a tool and its fields are said to be for.
+    Descriptions(usize),
 }
 
 /// Where engines and apps keep what the model thought.
@@ -54,6 +56,32 @@ pub(crate) fn texts(chat: &Chat) -> Vec<Unit> {
     units
 }
 
+/// The request with more text at the end of the question.
+pub(crate) fn with_more_to_say(chat: &Chat, more: &str) -> Chat {
+    let mut chat = chat.clone();
+    let text = question(&chat).and_then(|index| Some((index, text_of(chat.messages.get(index)?)?)));
+    if let Some((index, text)) = text {
+        replace(&mut chat, index, &format!("{text}{more}"));
+    }
+    chat
+}
+
+/// The request with other words wherever these words are.
+pub(crate) fn with_other_words(chat: &Chat, words: &str, others: &str) -> Chat {
+    let mut chat = chat.clone();
+    chat.messages.iter_mut().for_each(|message| replace_words(message, words, others));
+    chat
+}
+
+fn replace_words(value: &mut Value, words: &str, others: &str) {
+    match value {
+        Value::String(text) => *text = text.replace(words, others),
+        Value::Array(items) => items.iter_mut().for_each(|item| replace_words(item, words, others)),
+        Value::Object(fields) => fields.values_mut().for_each(|field| replace_words(field, words, others)),
+        _ => {}
+    }
+}
+
 pub(crate) fn system_prompt(chat: &Chat) -> Option<String> {
     let first = chat.messages.first()?;
     if ["system", "developer"].contains(&role(first)) { text_of(first) } else { None }
@@ -66,6 +94,8 @@ pub(crate) fn spare_tools(chat: &Chat, mistake: &Mistake) -> Vec<Unit> {
     match mistake {
         Mistake::Repeated(call) => used.push(call.name.clone()),
         Mistake::CallAsText(tool) | Mistake::BadArguments { tool, .. } => used.push(tool.clone()),
+        // The words that the person expects can be the name of a tool.
+        Mistake::Lacks(words) => used.push(words.clone()),
         _ => {}
     }
     let tools = chat.tools.iter().enumerate();
@@ -73,6 +103,26 @@ pub(crate) fn spare_tools(chat: &Chat, mistake: &Mistake) -> Vec<Unit> {
         .filter(|(_, tool)| tool_name(tool).is_some_and(|name| !used.iter().any(|used| used == name)))
         .map(|(index, _)| Unit::Tool(index))
         .collect()
+}
+
+/// The descriptions of all tools that have one.
+pub(crate) fn descriptions(chat: &Chat) -> Vec<Unit> {
+    let mut plain = chat.tools.clone();
+    plain.iter_mut().for_each(drop_descriptions);
+    let tools = chat.tools.iter().zip(&plain).enumerate();
+    tools.filter(|(_, (tool, plain))| tool != plain).map(|(index, _)| Unit::Descriptions(index)).collect()
+}
+
+fn drop_descriptions(value: &mut Value) {
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(drop_descriptions),
+        Value::Object(fields) => {
+            // A field can have this name, and then it holds a schema.
+            fields.retain(|key, value| key != "description" || !value.is_string());
+            fields.values_mut().for_each(drop_descriptions);
+        }
+        _ => {}
+    }
 }
 
 /// Names of settings that hold other settings.
@@ -145,6 +195,7 @@ pub(crate) fn without(chat: &Chat, units: &[Unit]) -> Chat {
                 }
                 None => _ = chat.extra.shift_remove(path),
             },
+            Unit::Descriptions(index) => _ = chat.tools.get_mut(*index).map(drop_descriptions),
             Unit::Tool(_) => {}
         }
     }
@@ -209,6 +260,9 @@ pub(crate) fn name_of_message(chat: &Chat, index: usize) -> String {
 
 /// Names several parts in one phrase.
 pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
+    if units.len() > 4 && *units == *texts(chat) {
+        return "everything that was said before the last question".to_owned();
+    }
     let mut names: Vec<String> = Vec::new();
     let tools: Vec<_> = units.iter().filter(|unit| matches!(unit, Unit::Tool(_))).collect();
     let lines: Vec<_> = units
@@ -245,6 +299,20 @@ pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
         let place = if is_one { format!("line {end}") } else { format!("lines {} to {end}", start + 1) };
         names.push(format!("{place} of {}", name_of_message(chat, *index)));
     }
+    let described: Vec<_> = units
+        .iter()
+        .filter_map(|unit| match unit {
+            Unit::Descriptions(index) => chat.tools.get(*index).and_then(tool_name),
+            _ => None,
+        })
+        .map(|name| clean(name, 60))
+        .collect();
+    match described.as_slice() {
+        [] => {}
+        [one] => names.push(format!("the description of the tool {one}")),
+        some if some.len() <= 4 => names.push(format!("the descriptions of the tools {}", joined(some))),
+        many => names.push(format!("the descriptions of {} tools", many.len())),
+    }
     match tools.as_slice() {
         [] => {}
         [Unit::Tool(index)] => {
@@ -274,6 +342,10 @@ pub(crate) fn quote(chat: &Chat, units: &[Unit]) -> Option<String> {
             let calls: Vec<_> = calls.iter().filter_map(known_call).map(|call| call.arguments).collect();
             return Some(clean(&calls.join(" "), 160));
         }
+        Unit::Descriptions(index) => {
+            let text = chat.tools.get(*index)?.pointer("/function/description")?.as_str()?;
+            return Some(clean(text, 160));
+        }
         Unit::Tool(_) | Unit::Setting(_) => return None,
     };
     let text = text_of(chat.messages.get(index)?)?;
@@ -285,7 +357,7 @@ pub(crate) fn quote(chat: &Chat, units: &[Unit]) -> Option<String> {
 mod tests {
     use serde_json::json;
 
-    use super::{Unit, lines, names, quote, spare_tools, texts, without};
+    use super::{Unit, descriptions, lines, names, quote, spare_tools, texts, without};
     use crate::engine::Chat;
     use crate::session::Call;
     use crate::why::mistake::Mistake;
@@ -317,6 +389,21 @@ mod tests {
         assert_eq!(less.messages[2].get("reasoning_content"), None);
         let arguments = &less.messages[2]["tool_calls"][0]["function"]["arguments"];
         assert_eq!(arguments, "{\"path\":\"(left out)\",\"line\":3}");
+    }
+
+    #[test]
+    fn descriptions_can_be_left_out_but_not_a_field_with_that_name() {
+        let properties = json!({"description": {"type": "string", "description": "Why."}});
+        let tool = json!({"type": "function", "function": {"name": "note", "description": "Notes.",
+            "parameters": {"type": "object", "properties": properties}}});
+        let chat = Chat { tools: vec![tool, chat().tools[0].clone()], ..Chat::default() };
+        let units = descriptions(&chat);
+        assert_eq!(units, [Unit::Descriptions(0)]);
+        assert_eq!(names(&chat, &units), "the description of the tool note");
+        assert_eq!(quote(&chat, &units).as_deref(), Some("Notes."));
+        let function = &without(&chat, &units).tools[0]["function"];
+        assert_eq!(function["parameters"]["properties"], json!({"description": {"type": "string"}}));
+        assert_eq!(function.get("description"), None);
     }
 
     #[test]

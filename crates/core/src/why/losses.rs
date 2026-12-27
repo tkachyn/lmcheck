@@ -2,7 +2,7 @@
 
 use super::CauseKind;
 use super::lab::Lab;
-use super::parts::joined;
+use super::parts::{joined, with_other_words};
 use crate::account::{
     Account, Fate, Part, Role, account, helps, lost, missing_details, repeat_in_tool_descriptions,
 };
@@ -39,6 +39,27 @@ impl<'a> Sight<'a> {
         Ok(counter.map(Self::Length))
     }
 
+    /// Whether these words of the conversation get to the model as they are. Nothing if they are not in it.
+    pub fn shows(&self, chat: &Chat, words: &str) -> Result<Option<bool>, Failure> {
+        // Between two letters, so that a filter still takes it for the same kind of text.
+        let place = words.char_indices().zip(words.chars().skip(1)).find_map(|((at, one), next)| {
+            (one.is_ascii_alphanumeric() && next.is_ascii_alphanumeric()).then_some(at + 1)
+        });
+        let Some((start, end)) = place.and_then(|place| words.split_at_checked(place)) else {
+            return Ok(None);
+        };
+        let longer = with_other_words(chat, words, &format!("{start}{INSIDE}{end}"));
+        if longer.messages == chat.messages {
+            return Ok(None);
+        }
+        Ok(match self {
+            Self::Prompt(engine) => {
+                engine.render(&longer)?.ok().map(|prompt| prompt.to_lowercase().contains(INSIDE))
+            }
+            Self::Length(counter) => counter.grows(chat, &longer)?,
+        })
+    }
+
     fn account(&self, chat: &Chat) -> Result<Option<Account>, Failure> {
         match self {
             Self::Prompt(engine) => Ok(account(chat, &|chat| engine.render(chat))?.ok()),
@@ -46,6 +67,9 @@ impl<'a> Sight<'a> {
         }
     }
 }
+
+/// Many tokens for every model.
+const INSIDE: &str = "qzvjxwkqpzgvbfxqkjzwvhqx";
 
 pub(crate) struct Losses<'a> {
     sight: Sight<'a>,

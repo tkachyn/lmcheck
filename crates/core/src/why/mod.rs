@@ -39,7 +39,8 @@ const LOOKED_AT: usize = 5;
 /// Which answer to explain, and what is wrong with it.
 #[derive(Debug, Clone, Default)]
 pub struct Question {
-    /// Counted from 1. Without it, the last answer that is visibly wrong is chosen, or one whose request lost something.
+    /// Counted from 1. Without it, the answer is chosen where the last question of the user visibly went wrong first, or
+    /// one whose request lost something.
     pub turn: Option<usize>,
     /// Words that should not be in the answer.
     pub wrong: Option<String>,
@@ -208,10 +209,17 @@ pub fn visible_mistake(turn: &Turn) -> Option<String> {
     mistake.is_certain().then(|| mistake.describe())
 }
 
-/// The last answer that is wrong whatever the app wanted.
+/// The answer to explain if nobody says which one: where the last question of the user went wrong first. What an agent
+/// does after that is often only a consequence.
 fn visibly_wrong(session: &Session) -> Option<usize> {
-    let is_wrong = |turn: &Turn| visible_mistake(turn).is_some();
-    session.turns.iter().rposition(is_wrong).map(|index| index + 1)
+    let is_wrong = |turn: &&Turn| visible_mistake(turn).is_some();
+    let last = session.turns.iter().rfind(is_wrong)?;
+    let asked = |turn: &Turn| {
+        let chat = turn.chat();
+        parts::question(&chat).and_then(|index| Some((index, chat.messages.get(index)?.clone())))
+    };
+    let question = asked(last);
+    session.turns.iter().position(|turn| is_wrong(&turn) && asked(turn) == question).map(|index| index + 1)
 }
 
 fn investigate(

@@ -723,3 +723,25 @@ fn what_ollama_cuts_off_after_it_has_built_the_prompt_is_found() {
     assert!(summary.contains("only the last 2,048 of about 5,"), "{summary}");
     assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
 }
+
+#[test]
+fn an_agent_that_goes_wrong_is_explained_from_its_first_wrong_step() {
+    let server = FakeServer::llama_server(healthy, |_, _| call("raed", "{}"));
+    let asks = |spoken: Value| json!({"messages": spoken, "tools": [tool("read")]});
+    let earlier = json!({"role": "user", "content": "Read a"});
+    let user = json!({"role": "user", "content": "Read b"});
+    let wrong = json!({"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function",
+        "function": {"name": "raed", "arguments": "{}"}}]});
+    let result = json!({"role": "tool", "tool_call_id": "1", "content": "no such tool"});
+    let requests = [
+        asks(json!([earlier])),
+        asks(json!([earlier, user])),
+        asks(json!([earlier, user, wrong, result])),
+        asks(json!([earlier, user, wrong, result, wrong, result])),
+    ];
+    let turns = requests.into_iter().flat_map(|request| session(&server, request).turns).collect();
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let recorded = Session { server: None, turns };
+    let explanation = explain_with(&server, &options, &recorded, &default_question(), &|_| {});
+    assert_eq!(explanation.turn, Some(2));
+}

@@ -260,7 +260,8 @@
       "description": "How to correct a fault. The tool never applies it."
     },
     "FixKind": {
-      "oneOf": [
+      "description": "What has to change.",
+      "anyOf": [
         {
           "type": "string",
           "const": "template",
@@ -285,9 +286,12 @@
           "type": "string",
           "const": "unknown",
           "description": "The cause is not known."
+        },
+        {
+          "description": "Later versions can add values. Treat one that you do not know as the most general case.",
+          "type": "string"
         }
-      ],
-      "description": "What has to change."
+      ]
     },
     "Skipped": {
       "type": "object",
@@ -322,7 +326,7 @@
       "description": "Why a run could not be completed."
     },
     "ErrorCode": {
-      "oneOf": [
+      "anyOf": [
         {
           "type": "string",
           "const": "unreachable",
@@ -377,6 +381,10 @@
           "type": "string",
           "const": "bad-session",
           "description": "The recorded session does not contain what is needed to explain the answer."
+        },
+        {
+          "description": "Later versions can add values. Treat one that you do not know as the most general case.",
+          "type": "string"
         }
       ]
     }

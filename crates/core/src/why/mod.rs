@@ -108,6 +108,7 @@ pub struct Cause {
 
 /// Where the cause lies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(transform = crate::report::open_list)]
 #[serde(rename_all = "kebab-case")]
 pub enum CauseKind {
     /// Parts of the request never reached the model.

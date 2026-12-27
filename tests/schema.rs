@@ -36,6 +36,12 @@ fn validator_finds_violations() {
         "error": {"code": "timeout", "message": ""}
     });
     assert_eq!(violations(&good), Vec::<String>::new());
+    // Lists that can grow. A new level would change what a finding means, so that list stays as it is.
+    for path in ["/findings/0/fix/kind", "/error/code"] {
+        let mut report = good.clone();
+        *report.pointer_mut(path).expect(path) = json!("something-new");
+        assert_eq!(violations(&report), Vec::<String>::new());
+    }
     for (path, bad) in [
         ("/schema", json!(2)),
         ("/duration_ms", json!(-1)),
@@ -43,9 +49,9 @@ fn validator_finds_violations() {
         ("/engine", json!({"version": null})),
         ("/findings/0/level", json!("certain")),
         ("/findings/0/evidence/n", json!([])),
-        ("/findings/0/fix/kind", json!("magic")),
+        ("/findings/0/fix/kind", json!(1)),
         ("/passed/0", json!(1)),
-        ("/error/code", json!("other")),
+        ("/error/code", json!(null)),
     ] {
         let mut report = good.clone();
         *report.pointer_mut(path).expect(path) = bad;

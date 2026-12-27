@@ -126,9 +126,9 @@ impl<'a> Investigation<'a> {
         let remembers = remembers_long_text(&self.lab, self.engine)?;
         match remembers {
             Some(false) => self.blame_server(
-                "The model loses track of longer texts on this server: it answers simple questions, but failed twice \
-                 to repeat a long list of words. Healthy models can do this, also very small ones, so the server probably runs \
-                 it with a setting that damages it.",
+                "The model loses track of longer texts on this server: it failed twice to repeat a long list of \
+                 words, which healthy models can do even when they are very small. The server probably runs it with a \
+                 setting that damages it.",
             ),
             Some(true) => self.rule_out("a damaged model: it can repeat a long list on this server"),
             None => {}

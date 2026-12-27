@@ -49,6 +49,10 @@ impl Engine for Compatible {
         Ok(not_offered())
     }
 
+    fn count(&self, _: &str) -> Result<Option<u64>, Failure> {
+        Ok(None)
+    }
+
     fn context(&self) -> Result<Context, &'static str> {
         Err("the server does not report its context")
     }

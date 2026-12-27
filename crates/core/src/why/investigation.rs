@@ -161,9 +161,9 @@ impl<'a> Investigation<'a> {
     fn report_loss(&mut self, losses: &Losses) -> Result<(), Failure> {
         self.result.mistake = None;
         let delivery = losses.delivery(self.engine, &self.chat)?;
-        let kind = delivery.as_ref().map_or(CauseKind::NeverArrived, |delivery| delivery.kind);
+        let kind = delivery.as_ref().map_or(losses.kind(), |delivery| delivery.kind);
         self.result.also.clear();
-        self.result.cause = Some(Cause { kind, summary: losses.describe() });
+        self.result.cause = Some(Cause { kind, summary: losses.describe(&self.chat) });
         self.result.fix = Some(match delivery {
             Some(delivery) => {
                 self.result.corrected_template = delivery.template;
@@ -189,8 +189,10 @@ impl<'a> Investigation<'a> {
             (None, None) => Mistake::in_answer(&recorded, &self.chat),
         };
         let mistake = &self.lab.mistake;
-        self.result.mistake = (!self.is_fine())
-            .then(|| MistakeInfo { id: mistake.id().to_owned(), summary: mistake.describe() });
+        self.result.mistake = (!self.is_fine()).then(|| MistakeInfo {
+            id: mistake.id().to_owned(),
+            summary: mistake.describe_in(&recorded, &self.chat),
+        });
         Ok(recorded)
     }
 
@@ -336,10 +338,12 @@ impl<'a> Investigation<'a> {
         };
         let counts = self.lab.count(&delivery.chat, &delivery.change)?;
         if !self.judge(delivery.change, counts) {
-            self.result.also.push(format!("{} It is not the cause of this mistake.", losses.describe()));
+            self.result
+                .also
+                .push(format!("{} It is not the cause of this mistake.", losses.describe(&self.chat)));
             return Ok(false);
         }
-        self.conclude(delivery.kind, losses.describe(), delivery.fix);
+        self.conclude(delivery.kind, losses.describe(&self.chat), delivery.fix);
         self.result.corrected_template = delivery.template;
         Ok(true)
     }
@@ -351,11 +355,11 @@ impl<'a> Investigation<'a> {
             let counts = self.lab.count(&chat, change)?;
             if self.judge(change.to_owned(), counts) {
                 let fix = self.engine.fix(&Remedy::CorrectTemplate);
-                self.conclude(CauseKind::NeverArrived, losses.describe(), fix);
+                self.conclude(losses.kind(), losses.describe(&self.chat), fix);
                 return Ok(true);
             }
         }
-        self.result.also.push(losses.describe());
+        self.result.also.push(losses.describe(&self.chat));
         Ok(false)
     }
 

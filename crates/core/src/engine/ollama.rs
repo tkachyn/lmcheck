@@ -208,6 +208,22 @@ impl<'a> Ollama<'a> {
         body
     }
 
+    /// Sends a prompt as it is.
+    fn go_on(&self, prompt: &str, settings: &Writing) -> Result<Answer<Value>, Failure> {
+        let mut body = json!({
+            "model": self.model, "prompt": prompt, "raw": true, "stream": false,
+            "options": {"seed": settings.seed, "temperature": settings.temperature,
+                        "num_predict": settings.max_tokens},
+        });
+        // With another context, the server would load the model again.
+        if let State::Loaded(Loaded { context: Some(context), .. }) = self.state
+            && let Some(options) = body.get_mut("options").and_then(Value::as_object_mut)
+        {
+            options.insert("num_ctx".into(), json!(context));
+        }
+        self.post_to("/api/generate", body, true)
+    }
+
     fn render_body(&self, chat: &Chat) -> Value {
         let mut body = self.chat_body(chat, 1);
         body.insert("_debug_render_only".into(), json!(true));
@@ -277,13 +293,13 @@ impl Engine for Ollama<'_> {
     }
 
     fn write(&self, prompt: &str, settings: &Writing) -> Result<Answer<String>, Failure> {
-        let body = json!({
-            "model": self.model, "prompt": prompt, "raw": true, "stream": false,
-            "options": {"seed": settings.seed, "temperature": settings.temperature,
-                        "num_predict": settings.max_tokens},
-        });
-        let answer = self.post_to("/api/generate", body, true)?;
+        let answer = self.go_on(prompt, settings)?;
         Ok(answer.map(|value| value.get("response").and_then(Value::as_str).unwrap_or_default().to_owned()))
+    }
+
+    fn count(&self, prompt: &str) -> Result<Option<u64>, Failure> {
+        let answer = self.go_on(prompt, &Writing { seed: 1, temperature: 0.0, max_tokens: 1 })?;
+        Ok(answer.ok().and_then(|value| value.get("prompt_eval_count")?.as_u64()))
     }
 
     fn context(&self) -> Result<Context, &'static str> {

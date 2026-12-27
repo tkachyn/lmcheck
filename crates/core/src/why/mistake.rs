@@ -123,6 +123,19 @@ impl Mistake {
         }
     }
 
+    /// The same for a known answer, in which the words can be the name of a tool.
+    pub fn describe_in(&self, answer: &ModelAnswer, chat: &Chat) -> String {
+        match self {
+            Self::Contains(words) if answer.calls.iter().any(|call| call.name == *words) => {
+                format!("called {}", clean(words, 60))
+            }
+            Self::Lacks(words) if chat.tools.iter().filter_map(tool_name).any(|name| name == words) => {
+                format!("did not call {}", clean(words, 60))
+            }
+            _ => self.describe(),
+        }
+    }
+
     /// Permanent name for programs that read the result.
     pub fn id(&self) -> &'static str {
         match self {

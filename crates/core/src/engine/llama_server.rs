@@ -214,6 +214,10 @@ impl Engine for LlamaServer<'_> {
         Ok(text.map(|text| text.get("content").and_then(Value::as_str).unwrap_or_default().to_owned()))
     }
 
+    fn count(&self, _: &str) -> Result<Option<u64>, Failure> {
+        Ok(None)
+    }
+
     fn context(&self) -> Result<Context, &'static str> {
         let per_slot = self.props.pointer("/default_generation_settings/n_ctx").and_then(Value::as_u64);
         let slots = self.props.get("total_slots").and_then(Value::as_u64).unwrap_or(1).max(1);

@@ -12,6 +12,7 @@ mod parts;
 mod refusal;
 mod sanity;
 mod search;
+mod shortened;
 
 use std::time::Instant;
 

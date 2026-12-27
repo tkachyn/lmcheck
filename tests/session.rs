@@ -135,7 +135,8 @@ fn explains_in_words() {
            accepted the request and left this out without a warning.
 
     Wrong  5 of 5  As your app sent it
-           0 of 5  With the system prompt at the start of the first user message
+           0 of 5  With the system prompt at the start of the first user message,
+                   which lets the tools arrive too
 
     Fix    In the app, put the text of the system prompt at the start of the first
            user message. If you cannot change the app, use another model or correct

@@ -51,6 +51,9 @@ pub(crate) trait Engine {
     /// a tool call or as reasoning. `settings` go to the server as they are.
     fn write(&self, prompt: &str, settings: &Writing) -> Result<Answer<String>, Failure>;
 
+    /// How many tokens a prompt has. Nothing if the server cannot count without answering a whole request.
+    fn count(&self, prompt: &str) -> Result<Option<u64>, Failure>;
+
     /// The context of the running model, or why it is not known.
     fn context(&self) -> Result<Context, &'static str>;
 

@@ -13,6 +13,8 @@ use crate::session::{Dialect, ModelAnswer, Turn, reply_of};
 
 /// Below this, the answers hardly differ, and the same answer every time says nothing about chance.
 const LEAST_TEMPERATURE: f64 = 0.4;
+/// Seeds from here on are used only to count.
+const FRESH_SEEDS: u32 = 1000;
 
 pub(crate) struct Lab<'a> {
     transport: &'a dyn Transport,
@@ -162,7 +164,8 @@ impl<'a> Lab<'a> {
         let mut mistakes = 0;
         for run in 1..=self.runs {
             (self.progress)(&format!("{what}: answer {run} of {}", self.runs));
-            mistakes += u32::from(fails(run)?);
+            // The seeds that a search has used say nothing new.
+            mistakes += u32::from(fails(FRESH_SEEDS + run)?);
             if !is_fewer(self.before, (mistakes, self.runs)) {
                 return Ok((mistakes, run));
             }

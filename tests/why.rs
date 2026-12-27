@@ -103,6 +103,10 @@ impl FakeServer {
                 };
                 (200, json!({"content": "", "tokens": written.bytes().collect::<Vec<_>>()}))
             }
+            "/api/generate" => {
+                let length = body["prompt"].as_str().unwrap().len() / LETTERS;
+                (200, json!({"response": "", "prompt_eval_count": length}))
+            }
             "/detokenize" => {
                 let letters = body["tokens"].as_array().unwrap().iter();
                 let letters = letters.map(|token| u8::try_from(token.as_u64().unwrap()).unwrap()).collect();
@@ -121,9 +125,12 @@ impl FakeServer {
                 }
                 Ok(prompt) => {
                     let seed = body["options"]["seed"].as_u64().unwrap();
+                    let prompt = fitting(&prompt, body["options"]["num_ctx"].as_u64().unwrap_or(4096));
+                    let message = (self.model)(prompt, seed);
                     (
                         200,
-                        json!({"message": (self.model)(&prompt, seed), "done": true, "done_reason": "stop"}),
+                        json!({"message": message, "done": true, "done_reason": "stop",
+                               "prompt_eval_count": prompt.len() / LETTERS}),
                     )
                 }
                 Err(message) => (400, json!({"error": message})),
@@ -131,6 +138,15 @@ impl FakeServer {
             _ => (404, json!({"error": {"message": "not found"}})),
         }
     }
+}
+
+/// Letters of every token of the made-up model.
+const LETTERS: usize = 4;
+
+/// The end of a prompt that is too long, and nothing about the rest, like Ollama.
+fn fitting(prompt: &str, context: u64) -> &str {
+    let context = usize::try_from(context).unwrap();
+    if prompt.len() / LETTERS <= context { prompt } else { &prompt[prompt.len() - context / 2 * LETTERS..] }
 }
 
 impl Transport for FakeServer {
@@ -667,4 +683,43 @@ fn several_messages_can_be_the_cause_together() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Conversation);
     assert!(summary.contains("message 2") && summary.contains("message 4"), "{summary}");
+}
+
+#[test]
+fn what_ollama_cuts_off_after_it_has_built_the_prompt_is_found() {
+    let writes: fn(&str, u64) -> Value = |prompt, _| {
+        let is_asked = prompt.contains("Which port");
+        call(if is_asked { "read" } else { "write" }, "{\"path\": \"config.json\"}")
+    };
+    let mut server = FakeServer::llama_server(
+        |body| {
+            // Like the templates of many models: the tools after the system prompt, and then the conversation.
+            let messages =
+                body["messages"].as_array().unwrap().iter().map(|message| words(&message["content"]));
+            let tools = body["tools"].as_array().into_iter().flatten().map(ToString::to_string);
+            Ok(messages.chain(tools).collect::<Vec<_>>().join("\n"))
+        },
+        writes,
+    );
+    server.is_ollama = true;
+    let long = |name: &str| {
+        let mut tool = tool(name);
+        tool["function"]["description"] = json!(format!("{name} is a tool. ").repeat(300));
+        tool
+    };
+    let request = json!({"model": "fake", "messages": [
+        {"role": "system", "content": "Be careful."}, {"role": "user", "content": "Which port is set?"}],
+        "tools": [long("read"), long("list"), long("find"), long("write")]});
+    let mut session = session(&server, request);
+    session.turns[0].path = "/api/chat".to_owned();
+    session.turns[0].answer = Some(answer(&call("write", "{\"path\": \"config.json\"}")));
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let question = Question { wrong: Some("write".to_owned()), ..default_question() };
+    let explanation = explain_with(&server, &options, &session, &question, &|_| {});
+    assert_eq!(explanation.mistake.as_ref().unwrap().summary, "called write");
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::ContextFull);
+    assert!(summary.starts_with("Your question, your system prompt and 2 of 4 tools never"), "{summary}");
+    assert!(summary.contains("only the last 2,048 of about 5,"), "{summary}");
+    assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
 }

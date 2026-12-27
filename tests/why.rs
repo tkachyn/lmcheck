@@ -747,6 +747,35 @@ fn what_ollama_cuts_off_after_it_has_built_the_prompt_is_found() {
     assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
 }
 
+/// A tool with one argument, and a model that keeps to its definition.
+fn limited(rule: &Value) -> Explanation {
+    let writes: fn(&str, u64) -> Value = |prompt, _| {
+        let is_free = !prompt.contains("integer") && !prompt.contains("cambridge");
+        call("find_shop", if is_free { "{\"place\": \"02139\"}" } else { "{\"place\": 2139}" })
+    };
+    let server = FakeServer::llama_server(healthy, writes);
+    let mut find = tool("find_shop");
+    find["function"]["parameters"] =
+        json!({"type": "object", "properties": {"place": rule, "name": {"type": "string"}}});
+    let request = json!({"messages": [{"role": "user", "content": "Which shop is near 02139?"}],
+        "tools": [find, tool("read")]});
+    ask(&server, request, &Question { expected: Some("02139".to_owned()), ..default_question() })
+}
+
+#[test]
+fn a_definition_that_forbids_the_right_value_is_found() {
+    let explanation = limited(&json!({"type": "integer", "description": "ZIP code"}));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Tools);
+    assert!(summary.starts_with("Your app says that place of find_shop is an integer."), "{summary}");
+    assert_eq!(explanation.trials[1].change, "Without the rule that place of find_shop is an integer");
+    assert!(explanation.fix.unwrap().summary.contains("begin with 0"));
+
+    let explanation = limited(&json!({"type": "string", "enum": ["boston", "cambridge"]}));
+    let (_, summary) = cause(&explanation);
+    assert!(summary.starts_with("Your app allows only some values for place of find_shop."), "{summary}");
+}
+
 #[test]
 fn an_agent_that_goes_wrong_is_explained_from_its_first_wrong_step() {
     let server = FakeServer::llama_server(healthy, |_, _| call("raed", "{}"));

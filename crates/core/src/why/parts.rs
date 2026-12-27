@@ -395,13 +395,55 @@ pub(crate) fn name_of_message(chat: &Chat, index: usize) -> String {
     }
 }
 
-/// The field of a tool, such as `path of read`.
-fn name_of_rule(chat: &Chat, unit: &Unit) -> Option<String> {
+/// What the definition of a tool says about the values of one argument.
+pub(crate) struct Rule {
+    /// The argument and its tool, such as `path of read`.
+    pub argument: String,
+    pub kind: RuleKind,
+}
+
+pub(crate) enum RuleKind {
+    /// With the type in words.
+    Type(&'static str),
+    /// A list of allowed values.
+    Values,
+    Other,
+}
+
+pub(crate) fn rule(chat: &Chat, unit: &Unit) -> Option<Rule> {
     let Unit::Rules(index, place) = unit else { return None };
-    let tool = chat.tools.get(*index).and_then(tool_name)?;
+    let tool = chat.tools.get(*index)?;
     let field = place.trim_start_matches("/function/parameters/properties/").replace("/properties/", ".");
     let field = field.replace("/items", "[]").replace("~1", "/").replace("~0", "~");
-    Some(format!("{} of {}", clean(&field, 60), clean(tool, 60)))
+    let schema = tool.pointer(place)?.as_object()?;
+    let mut keys = schema.keys().filter(|key| is_rule(key));
+    let kind = if schema.contains_key("enum") {
+        RuleKind::Values
+    } else if keys.all(|key| key == "type") {
+        match schema.get("type").and_then(Value::as_str) {
+            Some("integer") => RuleKind::Type("an integer"),
+            Some("number") => RuleKind::Type("a number"),
+            Some("string") => RuleKind::Type("a string"),
+            Some("boolean") => RuleKind::Type("true or false"),
+            Some("array") => RuleKind::Type("a list"),
+            Some("object") => RuleKind::Type("an object"),
+            _ => RuleKind::Other,
+        }
+    } else {
+        RuleKind::Other
+    };
+    Some(Rule { argument: format!("{} of {}", clean(&field, 60), clean(tool_name(tool)?, 60)), kind })
+}
+
+impl Rule {
+    fn name(&self) -> String {
+        let argument = &self.argument;
+        match self.kind {
+            RuleKind::Type(name) => format!("the rule that {argument} is {name}"),
+            RuleKind::Values => format!("the list of values for {argument}"),
+            RuleKind::Other => format!("the limits for {argument}"),
+        }
+    }
 }
 
 /// Servers keep numbers with less precision, which gives many digits.
@@ -451,9 +493,14 @@ pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
         [one] => names.push(format!("the server's own setting {one}")),
         many => names.push(format!("the server's own settings {}", joined(many))),
     }
-    let rules: Vec<_> = units.iter().filter_map(|unit| name_of_rule(chat, unit)).collect();
-    if !rules.is_empty() {
-        names.push(format!("the limits for {}", joined(&rules)));
+    let rules: Vec<_> = units.iter().filter_map(|unit| rule(chat, unit)).collect();
+    match rules.as_slice() {
+        [] => {}
+        [one] => names.push(one.name()),
+        many => {
+            let arguments: Vec<_> = many.iter().map(|rule| rule.argument.clone()).collect();
+            names.push(format!("the limits for {}", joined(&arguments)));
+        }
     }
     match settings.as_slice() {
         [] => {}
@@ -504,7 +551,8 @@ pub(crate) fn brief_names(chat: &Chat, units: &[Unit]) -> String {
             _ => {}
         }
     }
-    let is_listed = |unit: &Unit| matches!(unit, Unit::Message(_) | Unit::Calls(_) | Unit::Lines(..));
+    let is_listed =
+        |unit: &Unit| matches!(unit, Unit::Message(_) | Unit::Calls(_) | Unit::Lines(..) | Unit::Rules(..));
     if units.len() == 1 || (units.len() <= NAMED && !units.iter().any(is_listed)) {
         return names(chat, units);
     }
@@ -530,7 +578,7 @@ pub(crate) fn brief_names(chat: &Chat, units: &[Unit]) -> String {
     }
     let rules = count(|unit| matches!(unit, Unit::Rules(..)));
     if rules > 0 {
-        names.push(format!("the limits for {rules} arguments of tools"));
+        names.push(format!("the rules for {rules} arguments of tools"));
     }
     let descriptions = count(|unit| matches!(unit, Unit::Descriptions(_)));
     if descriptions > 0 {

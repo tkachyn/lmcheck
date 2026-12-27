@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::investigation::{Investigation, MAX_SEARCH, advice};
 use super::losses::{Losses, into_last_message};
 use super::mistake::{Mistake, is_tool};
-use super::parts::{self, Unit};
+use super::parts::{self, Rule, RuleKind, Unit};
 use super::search::minimise;
 use super::{CauseKind, added};
 use crate::checks::contains_call;
@@ -153,11 +153,37 @@ impl Investigation<'_> {
         else {
             return Ok(false);
         };
-        let names = parts::names(&self.chat, &found);
-        let summary = format!(
-            "The app does not allow the right value: {names} in the definitions of the tools are wrong."
-        );
-        let text = "Correct the type or the list of allowed values in the definition that the app sends.";
+        let only = if let [one] = found.as_slice() { parts::rule(&self.chat, one) } else { None };
+        let (summary, text) = match only {
+            Some(Rule { argument, kind: RuleKind::Type(name) }) => (
+                format!(
+                    "Your app says that {argument} is {name}. The model keeps to that, so it cannot give the right \
+                     value."
+                ),
+                if ["an integer", "a number"].contains(&name) {
+                    "Correct the type in the definition of the tool that the app sends. Codes that can begin with 0 \
+                     have to be strings."
+                } else {
+                    "Correct the type in the definition of the tool that the app sends."
+                },
+            ),
+            Some(Rule { argument, kind: RuleKind::Values }) => (
+                format!(
+                    "Your app allows only some values for {argument}. The model keeps to that, and the right one is \
+                     not among them."
+                ),
+                "Add the missing value to the list in the definition of the tool that the app sends.",
+            ),
+            _ => {
+                let names = parts::names(&self.chat, &found);
+                (
+                    format!(
+                        "Your app does not allow the right value: {names} in the definitions of the tools are wrong."
+                    ),
+                    "Correct the type or the list of allowed values in the definition that the app sends.",
+                )
+            }
+        };
         self.confirm_as(&found, CauseKind::Tools, summary, advice(FixKind::Request, text, true))
     }
 

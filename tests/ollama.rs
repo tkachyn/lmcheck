@@ -94,7 +94,8 @@ fn known_faults_and_healthy_models() {
     expect(&server, "no-tools", &[], &["tools-rejected"]);
     expect(&server, "no-tools", deep, &["tools-rejected"]);
     expect(&server, "names-no-tools", deep, &["tools-not-rendered"]);
-    expect(&server, "no-results", deep, &["tool-results-not-rendered"]);
+    // Its template also leaves out the tool calls themselves.
+    expect(&server, "no-results", deep, &["tool-results-not-rendered", "messages-not-rendered"]);
     expect(&server, "no-turn", deep, &["no-generation-prompt"]);
 }
 

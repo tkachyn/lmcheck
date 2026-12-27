@@ -1,0 +1,56 @@
+# Prepares a release for a tag such as v0.1.0. It stays a draft until a person publishes it.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag, the program, the packages and the changelog name the same version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -qx "version = \"$version\"" Cargo.toml
+          for package in packages/npm packages/opencode; do
+            test "$(jq -r .version "$package/package.json")" = "$version"
+          done
+          grep -q "^## $version" CHANGELOG.md
+
+  programs:
+    needs: version
+    uses: ./.github/workflows/programs.yml
+
+  draft:
+    needs: programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-*
+          merge-multiple: true
+          path: release
+      - run: |
+          cp install.sh install.ps1 release/
+          cd release && sha256sum -- * > SHA256SUMS
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release/*
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v version="$version" '$1 == "##" { shown = $2 == version; next } shown' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "lmcheck $version" --notes-file notes.md release/*

@@ -11,6 +11,10 @@ use crate::options::Options;
 use crate::report::{EngineInfo, ErrorCode, Fix, FixKind};
 use crate::text::clean;
 
+/// How many models an error names, and how much of each name.
+const MAX_NAMES: usize = 5;
+const MAX_NAME: usize = 60;
+
 pub(super) struct Ollama<'a> {
     api: Api<'a>,
     model: &'a str,
@@ -57,16 +61,16 @@ impl Loaded {
 
 impl<'a> Ollama<'a> {
     pub(super) fn connect(transport: &'a dyn Transport, options: &'a Options) -> Result<Self, Failure> {
+        let api = Api { transport, unavailable: "the server is busy" };
         let Some(model) = options.model.as_deref() else {
             return Err(Failure::new(
                 ErrorCode::ModelRequired,
-                "Ollama can serve several models; choose one with --model, as `ollama list` shows it",
+                format!("Ollama needs the name of a model, given with --model; {}", known_models(&api)),
             ));
         };
         if is_cloud_model(model) {
             return Err(runs_elsewhere());
         }
-        let api = Api { transport, unavailable: "the server is busy" };
         let version = api.get("/api/version")?;
         let details = show(&api, model)?;
         let mut engine = Self {
@@ -377,6 +381,23 @@ fn runs_elsewhere() -> Failure {
     Failure::new(ErrorCode::ModelNotAvailable, "the model runs in the cloud, not on this server")
 }
 
+/// Tells which models the server has, for an error about the choice of one.
+fn known_models(api: &Api) -> String {
+    let Ok(list) = api.get("/api/tags") else { return "`ollama list` shows the names".to_owned() };
+    let models = list.get("models").and_then(Value::as_array).into_iter().flatten();
+    let names: Vec<_> = models
+        .filter_map(|model| model.get("name")?.as_str())
+        .filter(|name| !is_cloud_model(name))
+        .map(|name| clean(name, MAX_NAME))
+        .collect();
+    let (shown, hidden) = names.split_at(names.len().min(MAX_NAMES));
+    match (shown, hidden) {
+        ([], _) => "it has none yet, and `ollama pull` downloads one".to_owned(),
+        (shown, []) => format!("it has {}", shown.join(", ")),
+        (shown, hidden) => format!("it has {} and {} more", shown.join(", "), hidden.len()),
+    }
+}
+
 fn show_request(model: &str) -> Request {
     Request::post("/api/show", json!({"model": model}))
 }
@@ -386,7 +407,7 @@ fn show(api: &Api, model: &str) -> Result<Value, Failure> {
     if !reply.is_success() {
         return Err(Failure::new(
             ErrorCode::ModelNotAvailable,
-            format!("Ollama has no model named {model}; `ollama list` shows the names"),
+            format!("Ollama has no model named {}; {}", clean(model, MAX_NAME), known_models(api)),
         ));
     }
     let details = parse(&reply)?;

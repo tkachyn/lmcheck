@@ -31,9 +31,10 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
         return Ok(Outcome::Passed);
     }
     let Context { per_slot, slots, split_is_certain, .. } = context;
-    let (level, detail) = if split_is_certain {
+    let (level, title, detail) = if split_is_certain {
         (
             Level::Proven,
+            "Each conversation gets only part of the context",
             format!(
                 "The server divides its context between {slots} slots. Each conversation gets {per_slot} tokens, and \
                  the app needs {needed}."
@@ -42,15 +43,16 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
     } else {
         (
             Level::Likely,
+            "Each conversation gets too little context",
             format!(
-                "Each conversation gets {per_slot} tokens, and the app needs {needed}. The server has {slots} slots \
-                 and seems to divide its context between them."
+                "Each conversation gets {per_slot} tokens, and the app needs {needed}. The server has {slots} slots. \
+                 Either it divides its context between them, or its whole context is too small."
             ),
         )
     };
     Ok(Outcome::Found(Fault {
         level,
-        title: "Each conversation gets only part of the context",
+        title,
         detail,
         evidence: vec![
             ("context_per_slot", per_slot.into()),

@@ -70,8 +70,13 @@ impl<'a> Lab<'a> {
         match reply.status {
             401 | 403 => Err(Failure::new(ErrorCode::Unauthorized, "the server needs a valid API key")),
             503 => Err(Failure::new(ErrorCode::NotReady, "the server is busy or still loading the model")),
-            status => reply_of(status, &reply.body)
-                .ok_or_else(|| Failure::bad_reply("the server sent an answer in an unknown form")),
+            status => reply_of(status, &reply.body).ok_or_else(|| {
+                Failure::bad_reply(if status < 400 {
+                    "the server sent an answer in an unknown form".to_owned()
+                } else {
+                    format!("the server refused the request with status {status} and gave no reason")
+                })
+            }),
         }
     }
 

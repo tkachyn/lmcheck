@@ -11,7 +11,8 @@ if [ ! -d .kit/llama.cpp/.git ]; then
 fi
 git -C .kit/llama.cpp checkout --quiet "$commit"
 
-cmake -S .kit/llama.cpp -B .kit/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+# Without GGML_NATIVE=OFF, the program may not run on another computer that gets it from a cache.
+cmake -S .kit/llama.cpp -B .kit/build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=OFF \
   -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF
 cmake --build .kit/build --config Release --target llama-server -j "${JOBS:-4}"
 

@@ -61,12 +61,13 @@ async function checkInstalled(extra) {
   const port = await freePort();
   const args = ["-m", join(kit, "tiny.gguf"), "--host", "127.0.0.1", "--port", `${port}`, "-c", "8192", "--jinja"];
   const server = spawn(file, [...args, ...extra], { stdio: "ignore" });
-  const ended = new Promise((resolve) => server.once("exit", resolve));
+  let isRunning = true;
+  const ended = new Promise((resolve) => server.once("exit", resolve)).then(() => (isRunning = false));
   const url = `http://127.0.0.1:${port}`;
   try {
     const limit = Date.now() + 60_000;
     while (!(await fetch(`${url}/health`).then(({ ok }) => ok, () => false))) {
-      assert.ok(Date.now() < limit && server.exitCode === null, "llama-server did not start");
+      assert.ok(isRunning && Date.now() < limit, "llama-server did not start");
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     return JSON.parse(execFileSync(process.execPath, ["check.js", url], { cwd: app, encoding: "utf8" }));

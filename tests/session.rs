@@ -188,7 +188,11 @@ fn an_app_that_cannot_be_recorded_is_not_started() {
     ");
     let outcome = lmcheck(&["record", url, "--", "no-such-program", url]);
     assert_eq!(outcome.code, 3);
-    assert!(outcome.stderr.contains("error: cannot start no-such-program: "), "{}", outcome.stderr);
+    assert!(
+        outcome.stderr.contains("error: there is no program 'no-such-program' to start"),
+        "{}",
+        outcome.stderr
+    );
 }
 
 /// A program that shows its settings like OpenCode, and otherwise the settings that it gets from lmcheck.
@@ -221,6 +225,7 @@ fn leads_only_the_right_provider_of_opencode_to_lmcheck() {
     let program = fake_opencode("opencode-settings", &settings);
     let program = program.to_str().unwrap();
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("opencode.jsonl");
+    std::fs::write(&file, "earlier").unwrap();
     let outcome = lmcheck(&["record", "4567", "--save", file.to_str().unwrap(), "--", program]);
     assert_eq!(outcome.code, 0, "{}", outcome.stderr);
     let given = outcome.stdout.trim().trim_start_matches("OPENCODE_CONFIG_CONTENT=");
@@ -228,7 +233,8 @@ fn leads_only_the_right_provider_of_opencode_to_lmcheck() {
     let address = given["provider"]["local"]["options"]["baseURL"].as_str().unwrap();
     assert!(address.starts_with("http://127.0.0.1:") && address.ends_with("/v1"), "{address}");
     assert_eq!(given["provider"].as_object().unwrap().len(), 1);
-    assert!(outcome.stderr.contains("No answer of a model came through lmcheck."), "{}", outcome.stderr);
+    assert!(outcome.stderr.contains("No answer was recorded."), "{}", outcome.stderr);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "earlier", "an empty recording replaced another one");
 
     let outcome = lmcheck(&["record", "4568", "--", program]);
     assert_eq!(outcome.code, 3);

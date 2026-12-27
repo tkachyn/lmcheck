@@ -1,14 +1,15 @@
 //! `lmcheck why`: explains one answer of a recorded session.
 
-use std::io::{IsTerminal, Write, stderr};
+use std::io::{IsTerminal, stderr};
 use std::path::{Path, PathBuf};
 
-use lmcheck_core::{Explanation, InvalidOption, Question, Session, Trial, clean};
+use lmcheck_core::{Explanation, InvalidOption, Question, Session, Trial, clean, visibly_wrong};
 
 use crate::arguments::{Format, WhyArguments};
 use crate::output;
 use crate::page::{FAULT, GOOD, PLAIN, Page, QUIET, STRONG};
-use crate::session::{Reply, ask, can_ask, last_session, last_wrong, list, say, why_command};
+use crate::search_log::SearchLog;
+use crate::session::{Reply, ask, can_ask, last_session, list, say, why_command};
 use crate::terminal::Terminal;
 
 const INDENT: usize = 7;
@@ -24,10 +25,10 @@ pub fn run(arguments: &WhyArguments, terminal: Terminal) -> Result<(String, bool
         && arguments.format != Some(Format::Json)
         && can_ask()
         && session.turns.len() > 1
-        && last_wrong(&session.turns).is_none()
+        && visibly_wrong(&session).is_none()
     {
         say(&(list(&session.turns, Terminal::of_stderr()) + "\n"));
-        match ask(&session.turns) {
+        match ask(&session) {
             Some(given) => reply = given,
             None => return Ok((String::new(), true)),
         }
@@ -53,15 +54,18 @@ pub fn explain(
         Question { wrong: reply.wrong, expected: reply.expected, ..arguments.question(reply.answer) };
     let format = arguments.format.unwrap_or(if terminal.is_terminal { Format::Text } else { Format::Json });
     let shows_progress = stderr().is_terminal() && terminal.is_terminal;
-    let progress = |step: &str| {
-        if shows_progress {
-            let _ = write!(stderr(), "\r\x1b[K{}", clean(step, terminal.width));
-            let _ = stderr().flush();
-        }
-    };
-    let explanation = lmcheck_core::explain(&options, &session, &question, &progress);
+    let log = SearchLog::new(terminal);
     if shows_progress {
-        let _ = write!(stderr(), "\r\x1b[K");
+        let turn = question.turn.or_else(|| visibly_wrong(&session)).unwrap_or(session.turns.len());
+        log.start(session.turns.get(turn - 1), arguments.minutes());
+    }
+    let explanation = lmcheck_core::explain(&options, &session, &question, &|progress| {
+        if shows_progress {
+            log.add(progress);
+        }
+    });
+    if shows_progress {
+        log.finish();
     }
     let text = match format {
         Format::Json => output::pretty(&explanation),
@@ -74,7 +78,7 @@ pub fn explain(
     Ok((text, explanation.error.is_none()))
 }
 
-fn read(path: &Path, is_named: bool) -> Result<Session, InvalidOption> {
+pub fn read(path: &Path, is_named: bool) -> Result<Session, InvalidOption> {
     let text = std::fs::read_to_string(path).map_err(|error| {
         if !is_named && error.kind() == std::io::ErrorKind::NotFound {
             InvalidOption::new(

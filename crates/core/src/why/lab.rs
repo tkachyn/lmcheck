@@ -4,6 +4,7 @@ use std::cell::RefCell;
 
 use serde_json::{Map, Value, json};
 
+use super::Progress;
 use super::mistake::Mistake;
 use super::search::is_fewer;
 use crate::engine::{Chat, Writing, native_message};
@@ -34,7 +35,7 @@ pub(crate) struct Lab<'a> {
     pub seeds: Vec<u32>,
     /// The names that the server gave to its answers.
     pub ids: RefCell<Vec<Option<String>>>,
-    pub progress: &'a dyn Fn(&str),
+    pub progress: &'a dyn Fn(Progress),
 }
 
 impl<'a> Lab<'a> {
@@ -43,7 +44,7 @@ impl<'a> Lab<'a> {
         turn: &Turn,
         dialect: Dialect,
         runs: u32,
-        progress: &'a dyn Fn(&str),
+        progress: &'a dyn Fn(Progress),
     ) -> Self {
         Self {
             transport,
@@ -191,10 +192,12 @@ impl<'a> Lab<'a> {
         fails: impl Fn(u32) -> Result<bool, Failure>,
     ) -> Result<(u32, u32), Failure> {
         let mut mistakes = 0;
+        (self.progress)(Progress::Trying(what));
         for run in 1..=self.runs {
-            (self.progress)(&format!("{what}: answer {run} of {}", self.runs));
             // The seeds that a search has used say nothing new.
-            mistakes += u32::from(fails(FRESH_SEEDS + run)?);
+            let is_wrong = fails(FRESH_SEEDS + run)?;
+            (self.progress)(Progress::Answer { is_wrong });
+            mistakes += u32::from(is_wrong);
             if !is_fewer(self.before, (mistakes, self.runs)) {
                 return Ok((mistakes, run));
             }
@@ -210,9 +213,12 @@ impl<'a> Lab<'a> {
     }
 
     /// Whether the mistake seems to be gone, from as few answers as possible.
-    pub fn seems_gone(&self, chat: &Chat) -> Result<bool, Failure> {
+    pub fn seems_gone(&self, chat: &Chat, what: &str) -> Result<bool, Failure> {
+        (self.progress)(Progress::Trying(what));
         for seed in self.seeds.iter().take(self.doubts()) {
-            if self.fails(chat, *seed)? {
+            let is_wrong = self.fails(chat, *seed)?;
+            (self.progress)(Progress::Answer { is_wrong });
+            if is_wrong {
                 return Ok(false);
             }
         }

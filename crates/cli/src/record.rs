@@ -1,33 +1,45 @@
 //! `lmcheck record`: stands between an app and its server and writes down the session.
 
+use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use lmcheck_core::{InvalidOption, Relay, Session, Turn};
+use lmcheck_core::{InvalidOption, Relay, RelayEvent, Session, Turn, clean, visibly_wrong};
 
 use crate::app::App;
 use crate::arguments::{RecordArguments, WhyArguments};
 use crate::page::{PLAIN, Page, QUIET, STRONG};
-use crate::session::{ask, can_ask, describe, last_session, last_wrong, list, say, why_command};
+use crate::session::{ask, can_ask, describe, last_session, list, say, size, why_command};
 use crate::terminal::Terminal;
 use crate::{print, why};
 
 const USUAL_PORT: u16 = 9940;
 /// The last answer can still be on its way into the file when the app has ended.
-const SETTLING_TIME: Duration = Duration::from_millis(300);
+const SETTLING_TIME: Duration = Duration::from_millis(200);
+const MAX_SETTLING_TIME: Duration = Duration::from_secs(3);
+/// Answers that are kept in memory, to see whether the server had to read a conversation again. Apps that ask for a
+/// title or a summary in between need more than one.
+const COMPARED: usize = 4;
 /// The usual exit code of a program that was stopped with Ctrl-C.
 const STOPPED: i32 = 130;
 
 /// Everything that was recorded so far.
 struct Log {
-    turns: Vec<Turn>,
-    file: File,
+    /// The last answers. Each request repeats the whole conversation, so the others are only in the file.
+    recent: Vec<Turn>,
+    count: usize,
+    /// Requests that wait for the end of their answer.
+    open: usize,
+    not_recorded: BTreeSet<String>,
+    /// Only once there is an answer, so that a recording without any does not replace the last one.
+    file: Option<File>,
     path: PathBuf,
+    server: String,
     /// Whether each answer is shown at once. An app in the same terminal must not be disturbed.
     is_live: bool,
     trouble: Option<String>,
@@ -44,28 +56,27 @@ pub fn run(arguments: &RecordArguments) -> Result<u8, InvalidOption> {
     let app = starts_app.then(|| App::prepare(&arguments.app, options.url(), &url)).transpose()?;
     let named = arguments.save.as_deref();
     let path = named.map_or_else(last_session, |path| Ok(path.to_owned()))?;
-    let file = create(&path, options.url())?;
-    let log = Log { turns: Vec::new(), file, path, is_live: !starts_app, trouble: None };
-    let log = Arc::new(Mutex::new(log));
+    let log = Arc::new(Mutex::new(Log::create(path, options.url(), !starts_app)?));
     let interrupts = Interrupts::watch(starts_app)?;
     let writer = Arc::clone(&log);
     // It ends together with the program.
     std::thread::spawn(move || {
-        relay.run(&|turn| writer.lock().unwrap_or_else(PoisonError::into_inner).add(turn));
+        relay.run(&|event| writer.lock().unwrap_or_else(PoisonError::into_inner).add(event));
     });
     let status = if let Some(app) = &app {
         say(&introduce_app(app));
-        let status = app.run()?;
-        std::thread::sleep(SETTLING_TIME);
-        Some(status)
+        Some(app.run()?)
     } else {
         say(&introduce_address(&url));
         interrupts.wait();
         None
     };
     interrupts.leave_at_the_next();
-    let log = log.lock().unwrap_or_else(PoisonError::into_inner);
-    finish(&log, app.as_ref(), named, arguments)?;
+    settle(&log);
+    let mut log = log.lock().unwrap_or_else(PoisonError::into_inner);
+    // What still arrives must not mix with what follows.
+    log.is_live = false;
+    finish(&log, app.as_ref(), named, &format!("{url}/v1"), arguments)?;
     Ok(status.map_or(0, exit_code))
 }
 
@@ -111,26 +122,99 @@ impl Interrupts {
 }
 
 impl Log {
-    fn add(&mut self, turn: Turn) {
-        let line = serde_json::to_string(&turn).unwrap_or_default() + "\n";
-        if let Err(error) = self.file.write_all(line.as_bytes()) {
-            let trouble = format!("cannot write to {}: {error}\n", self.path.display());
-            if self.is_live {
-                say(&trouble);
+    fn create(path: PathBuf, server: &str, is_live: bool) -> Result<Self, InvalidOption> {
+        // Now rather than at the first answer, when the app is already in use.
+        let draft = draft_of(&path);
+        drop(create(&draft)?);
+        std::fs::remove_file(&draft).map_err(|error| cannot_write(&draft, &error))?;
+        Ok(Self {
+            recent: Vec::new(),
+            count: 0,
+            open: 0,
+            not_recorded: BTreeSet::new(),
+            file: None,
+            path,
+            server: server.to_owned(),
+            is_live,
+            trouble: None,
+        })
+    }
+
+    fn add(&mut self, event: RelayEvent) {
+        match event {
+            RelayEvent::Asked(request) => {
+                self.open += 1;
+                self.show(&format!("     asked: {}\n", size(request)));
             }
-            self.trouble = Some(trouble);
+            RelayEvent::NotRecorded(path) => {
+                let path = clean(path, 60);
+                if !self.not_recorded.contains(&path) {
+                    self.show(&format!("     not recorded: {path} is not a form that lmcheck can explain\n"));
+                    self.not_recorded.insert(path);
+                }
+            }
+            RelayEvent::Finished(turn) => {
+                self.open = self.open.saturating_sub(1);
+                if let Err(error) = self.write(&turn) {
+                    let trouble = format!("{error}\n");
+                    self.show(&trouble);
+                    self.trouble = Some(trouble);
+                }
+                self.count += 1;
+                self.show(&describe(&self.recent, &turn, self.count, Terminal::of_stderr()));
+                self.recent.push(*turn);
+                if self.recent.len() > COMPARED {
+                    self.recent.remove(0);
+                }
+            }
         }
-        self.turns.push(turn);
+    }
+
+    fn write(&mut self, turn: &Turn) -> Result<(), InvalidOption> {
+        let line = serde_json::to_string(turn).unwrap_or_default() + "\n";
+        if let Some(file) = &mut self.file {
+            return file.write_all(line.as_bytes()).map_err(|error| cannot_write(&self.path, &error));
+        }
+        let draft = draft_of(&self.path);
+        let mut file = create(&draft)?;
+        file.write_all((Session::file_header(&self.server) + "\n" + &line).as_bytes())
+            .and_then(|()| std::fs::rename(&draft, &self.path))
+            .map_err(|error| cannot_write(&self.path, &error))?;
+        self.file = Some(file);
+        Ok(())
+    }
+
+    fn show(&self, text: &str) {
         if self.is_live {
-            say(&describe(&self.turns, self.turns.len(), Terminal::of_stderr()));
+            say(text);
         }
     }
 }
 
+/// Where a file is until it is complete enough to replace another one.
+fn draft_of(path: &Path) -> PathBuf {
+    let mut draft = path.as_os_str().to_owned();
+    draft.push(".new");
+    PathBuf::from(draft)
+}
+
+fn cannot_write(path: &Path, error: &std::io::Error) -> InvalidOption {
+    InvalidOption::new(format!("cannot write to {}: {error}", path.display()))
+}
+
+/// Waits for answers that are still arriving when the recording ends.
+fn settle(log: &Mutex<Log>) {
+    let started = Instant::now();
+    std::thread::sleep(SETTLING_TIME);
+    while started.elapsed() < MAX_SETTLING_TIME && log.lock().unwrap_or_else(PoisonError::into_inner).open > 0
+    {
+        std::thread::sleep(SETTLING_TIME);
+    }
+}
+
 /// Only the owner may read the file, because it holds whole conversations.
-fn create(path: &Path, server: &str) -> Result<File, InvalidOption> {
-    let failed =
-        |error: std::io::Error| InvalidOption::new(format!("cannot write to {}: {error}", path.display()));
+fn create(path: &Path) -> Result<File, InvalidOption> {
+    let failed = |error: std::io::Error| cannot_write(path, &error);
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(failed)?;
     }
@@ -143,9 +227,7 @@ fn create(path: &Path, server: &str) -> Result<File, InvalidOption> {
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(path).map_err(failed)?;
-    writeln!(file, "{}", Session::file_header(server)).map_err(failed)?;
-    Ok(file)
+    options.open(path).map_err(failed)
 }
 
 fn introduce_address(url: &str) -> String {
@@ -175,36 +257,50 @@ fn finish(
     log: &Log,
     app: Option<&App>,
     named: Option<&Path>,
+    address: &str,
     arguments: &RecordArguments,
 ) -> Result<(), InvalidOption> {
     let terminal = Terminal::of_stderr();
     let mut page = Page::new(terminal.width);
-    if let Some(trouble) = log.trouble.as_ref().filter(|_| !log.is_live) {
+    if let Some(trouble) = log.trouble.as_ref().filter(|_| app.is_some()) {
         page.text(&[(PLAIN, trouble)]);
     }
-    if log.turns.is_empty() {
-        let text = match app {
-            Some(app) => format!(
-                "No answer of a model came through lmcheck. {} may use another server or model, or still run in \
-                 the background.",
-                app.name()
-            ),
-            None => "No answer of a model came through lmcheck.".to_owned(),
-        };
+    if !log.not_recorded.is_empty() {
+        let paths: Vec<_> = log.not_recorded.iter().map(String::as_str).collect();
+        let text = format!(
+            "Requests to {} went through lmcheck, but it can only explain /v1/chat/completions and /api/chat.",
+            paths.join(" and ")
+        );
         page.text(&[(PLAIN, &text)]);
         page.gap();
-        page.text(&[(PLAIN, "To set the address in the app yourself, run")]);
-        page.gap();
-        page.line(&[(STRONG, &format!("  lmcheck record {}", arguments.address()))]);
+    }
+    if log.count == 0 {
+        match app {
+            Some(app) => {
+                let text = format!(
+                    "No answer was recorded. {} may use another server or model, or still run in the background. To set \
+                     the address in the app yourself, run",
+                    app.name()
+                );
+                page.text(&[(PLAIN, &text)]);
+                page.gap();
+                page.line(&[(STRONG, &format!("  lmcheck record {}", arguments.address()))]);
+            }
+            None => {
+                let text = format!("No answer was recorded. Does the app use the address {address}?");
+                page.text(&[(PLAIN, &text)]);
+            }
+        }
         say(&("\n".to_owned() + &page.finish()));
         return Ok(());
     }
+    let session = why::read(&log.path, true)?;
     if app.is_some() {
-        let count = log.turns.len();
-        let text = format!("{count} answer{} came through lmcheck.", if count == 1 { "" } else { "s" });
+        let count = log.count;
+        let text = format!("{count} answer{} recorded.", if count == 1 { "" } else { "s" });
         page.text(&[(STRONG, &text)]);
         page.gap();
-        say(&("\n".to_owned() + &page.finish() + "\n" + &list(&log.turns, terminal)));
+        say(&("\n".to_owned() + &page.finish() + "\n" + &list(&session.turns, terminal)));
         page = Page::new(terminal.width);
     }
     page.text(&[(
@@ -214,13 +310,13 @@ fn finish(
     page.gap();
     if can_ask() {
         say(&("\n".to_owned() + &page.finish() + "\n"));
-        let Some(reply) = ask(&log.turns) else { return Ok(()) };
+        let Some(reply) = ask(&session) else { return Ok(()) };
         say("\n");
         let arguments = WhyArguments::after_recording(&log.path);
         let (text, _) = why::explain(&arguments, &log.path, reply, Terminal::of_stdout())?;
         print(anstream::stdout(), &text);
     } else {
-        page.line(&[(PLAIN, "Next: "), (STRONG, &why_command(last_wrong(&log.turns), named))]);
+        page.line(&[(PLAIN, "Next: "), (STRONG, &why_command(visibly_wrong(&session), named))]);
         say(&("\n".to_owned() + &page.finish()));
     }
     Ok(())

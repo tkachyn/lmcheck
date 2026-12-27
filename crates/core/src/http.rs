@@ -55,11 +55,11 @@ pub struct Request {
 }
 
 impl Request {
-    pub(crate) fn get(path: impl Into<String>) -> Self {
+    pub fn get(path: impl Into<String>) -> Self {
         Self { method: Method::Get, path: path.into(), body: None }
     }
 
-    pub(crate) fn post(path: impl Into<String>, body: Value) -> Self {
+    pub fn post(path: impl Into<String>, body: Value) -> Self {
         Self { method: Method::Post, path: path.into(), body: Some(body) }
     }
 }

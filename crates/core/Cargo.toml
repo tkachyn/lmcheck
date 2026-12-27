@@ -29,5 +29,9 @@ path = "../../tests/schema.rs"
 name = "schema"
 path = "../../schema/generate.rs"
 
+[[example]]
+name = "sweep"
+path = "../../tests/kit/sweep.rs"
+
 [lints]
 workspace = true

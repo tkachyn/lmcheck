@@ -99,7 +99,7 @@
         "endpoint_slots": true,
         "eos_token": "<|im_end|>",
         "is_sleeping": false,
-        "media_marker": "<__media_LkvwJVO1iNEyAbgp0V8J9Zzr4dRAernH__>",
+        "media_marker": "<__media_R6EDtZkeYtEjK3ZzO0S2NSgrTaAUxNF4__>",
         "modalities": {
           "audio": false,
           "video": false,
@@ -137,7 +137,7 @@
                 "text"
               ]
             },
-            "created": 1798362544,
+            "created": 1798363006,
             "id": "/models/tiny.gguf",
             "meta": {
               "ftype": "(guessed) all F32",
@@ -196,7 +196,7 @@
   {
     "reply": {
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 09:09:04.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"properties\": {\"key\": {\"description\": \"The key to look up.\", \"type\": \"string\"}}, \"required\": [\"key\"], \"type\": \"object\"}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 09:16:46.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"properties\": {\"key\": {\"description\": \"The key to look up.\", \"type\": \"string\"}}, \"required\": [\"key\"], \"type\": \"object\"}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
       },
       "server": "llama.cpp",
       "status": 200
@@ -238,7 +238,7 @@
   {
     "reply": {
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 09:09:04.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"properties\": {\"key\": {\"description\": \"The key to look up.\", \"type\": \"string\"}}, \"required\": [\"key\"], \"type\": \"object\"}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n<call>{\"name\": \"zq7_tool\", \"arguments\": {\"key\": \"weather\"}}</call><|im_end|>\n<|im_start|>tool\nzq7_result<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 09:16:46.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"properties\": {\"key\": {\"description\": \"The key to look up.\", \"type\": \"string\"}}, \"required\": [\"key\"], \"type\": \"object\"}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n<call>{\"name\": \"zq7_tool\", \"arguments\": {\"key\": \"weather\"}}</call><|im_end|>\n<|im_start|>tool\nzq7_result<|im_end|>\n<|im_start|>assistant\n"
       },
       "server": "llama.cpp",
       "status": 200
@@ -300,7 +300,7 @@
   {
     "reply": {
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 09:09:04.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 09:16:46.<|im_end|>\n<|im_start|>user\nzq7_question<|im_end|>\n<|im_start|>assistant\n"
       },
       "server": "llama.cpp",
       "status": 200
@@ -310,7 +310,7 @@
         "add_generation_prompt": true,
         "messages": [
           {
-            "content": "What is the weather today?",
+            "content": "zq7_question",
             "role": "user"
           }
         ]
@@ -322,7 +322,7 @@
   {
     "reply": {
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 09:09:04.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n"
+        "prompt": "<|im_start|>system\nThe time is 09:16:46.<|im_end|>\n<|im_start|>user\nzq7_question<|im_end|>\n"
       },
       "server": "llama.cpp",
       "status": 200
@@ -332,7 +332,7 @@
         "add_generation_prompt": false,
         "messages": [
           {
-            "content": "What is the weather today?",
+            "content": "zq7_question",
             "role": "user"
           }
         ]
@@ -344,7 +344,7 @@
   {
     "reply": {
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 09:09:04.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 09:16:46.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
       },
       "server": "llama.cpp",
       "status": 200
@@ -365,7 +365,7 @@
   {
     "reply": {
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 09:09:05.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 09:16:47.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
       },
       "server": "llama.cpp",
       "status": 200
@@ -428,26 +428,26 @@
             "finish_reason": "length",
             "index": 0,
             "message": {
-              "content": "\tstart للغاية",
+              "content": "\tstart כבר",
               "role": "assistant"
             }
           }
         ],
-        "created": 1798362545,
-        "id": "chatcmpl-MDCwqNp7JCg0cmzgfgQfRN8bQIBajxho",
+        "created": 1798363007,
+        "id": "chatcmpl-lHtT3GXnp930N27aYQUwFISQbQNOEMuC",
         "model": "/models/tiny.gguf",
         "object": "chat.completion",
         "system_fingerprint": "b13729-a7309679f",
         "timings": {
           "cache_n": 0,
-          "predicted_ms": 1.851,
+          "predicted_ms": 2.133,
           "predicted_n": 2,
-          "predicted_per_second": 540.2485143165857,
-          "predicted_per_token_ms": 1.851,
-          "prompt_ms": 5.978,
+          "predicted_per_second": 468.8232536333802,
+          "predicted_per_token_ms": 2.133,
+          "prompt_ms": 5.109,
           "prompt_n": 278,
-          "prompt_per_second": 46503.847440615595,
-          "prompt_per_token_ms": 0.021503597122302157
+          "prompt_per_second": 54413.779604619296,
+          "prompt_per_token_ms": 0.018377697841726617
         },
         "usage": {
           "completion_tokens": 2,
@@ -489,21 +489,21 @@
             }
           }
         ],
-        "created": 1798362546,
-        "id": "chatcmpl-TquTggYJr9RhhT37zaI6MD3l1SiYPcBG",
+        "created": 1798363008,
+        "id": "chatcmpl-qnu2nohFULaBUMYZs9f45nuPif49zksg",
         "model": "/models/tiny.gguf",
         "object": "chat.completion",
         "system_fingerprint": "b13729-a7309679f",
         "timings": {
           "cache_n": 0,
-          "predicted_ms": 1.901,
+          "predicted_ms": 2.115,
           "predicted_n": 2,
-          "predicted_per_second": 526.0389268805892,
-          "predicted_per_token_ms": 1.901,
-          "prompt_ms": 4.91,
+          "predicted_per_second": 472.81323877068553,
+          "predicted_per_token_ms": 2.115,
+          "prompt_ms": 4.665,
           "prompt_n": 295,
-          "prompt_per_second": 60081.46639511202,
-          "prompt_per_token_ms": 0.01664406779661017
+          "prompt_per_second": 63236.87031082529,
+          "prompt_per_token_ms": 0.015813559322033897
         },
         "usage": {
           "completion_tokens": 2,

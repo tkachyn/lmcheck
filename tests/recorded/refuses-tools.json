@@ -99,7 +99,7 @@
         "endpoint_slots": true,
         "eos_token": "<|im_end|>",
         "is_sleeping": false,
-        "media_marker": "<__media_G8z2DGw2tGRsArjTYuPjSVDhg8hjwFe7__>",
+        "media_marker": "<__media_wFB9dDYnu267OEZ2WhChT6I2ErDof4sD__>",
         "modalities": {
           "audio": false,
           "video": false,
@@ -137,7 +137,7 @@
                 "text"
               ]
             },
-            "created": 1798362540,
+            "created": 1798363001,
             "id": "/models/tiny.gguf",
             "meta": {
               "ftype": "(guessed) all F32",
@@ -242,7 +242,7 @@
   {
     "reply": {
       "body": {
-        "prompt": "<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n<|im_start|>assistant\n"
       },
       "server": "llama.cpp",
       "status": 200
@@ -252,7 +252,7 @@
         "add_generation_prompt": true,
         "messages": [
           {
-            "content": "What is the weather today?",
+            "content": "zq7_question",
             "role": "user"
           }
         ]
@@ -264,7 +264,7 @@
   {
     "reply": {
       "body": {
-        "prompt": "<|im_start|>user\nWhat is the weather today?<|im_end|>\n"
+        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n"
       },
       "server": "llama.cpp",
       "status": 200
@@ -274,7 +274,7 @@
         "add_generation_prompt": false,
         "messages": [
           {
-            "content": "What is the weather today?",
+            "content": "zq7_question",
             "role": "user"
           }
         ]

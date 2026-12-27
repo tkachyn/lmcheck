@@ -55,7 +55,7 @@ impl Server {
         panic!("{name}: llama-server did not start: {last}");
     }
 
-    fn try_start(name: &str, extra: &[&str]) -> Result<Self, String> {
+    pub fn try_start(name: &str, extra: &[&str]) -> Result<Self, String> {
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
         let logs = kit_dir().join("logs");
         std::fs::create_dir_all(&logs).unwrap();

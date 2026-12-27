@@ -99,7 +99,7 @@
         "endpoint_slots": true,
         "eos_token": "<|im_end|>",
         "is_sleeping": false,
-        "media_marker": "<__media_201q6TUwo8EB8mF9RJyIArtbYFXKf55b__>",
+        "media_marker": "<__media_GMVEpvL2YoDJ9MfGqTCr2C0ACwArW5WK__>",
         "modalities": {
           "audio": false,
           "video": false,
@@ -137,7 +137,7 @@
                 "text"
               ]
             },
-            "created": 1798362542,
+            "created": 1798363004,
             "id": "/models/tiny.gguf",
             "meta": {
               "ftype": "(guessed) all F32",
@@ -300,7 +300,7 @@
   {
     "reply": {
       "body": {
-        "prompt": "<|im_start|>user\nWhat is the weather today?<|im_end|>\n"
+        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n"
       },
       "server": "llama.cpp",
       "status": 200
@@ -310,7 +310,7 @@
         "add_generation_prompt": true,
         "messages": [
           {
-            "content": "What is the weather today?",
+            "content": "zq7_question",
             "role": "user"
           }
         ]
@@ -322,7 +322,7 @@
   {
     "reply": {
       "body": {
-        "prompt": "<|im_start|>user\nWhat is the weather today?<|im_end|>\n"
+        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n"
       },
       "server": "llama.cpp",
       "status": 200
@@ -332,7 +332,63 @@
         "add_generation_prompt": false,
         "messages": [
           {
-            "content": "What is the weather today?",
+            "content": "zq7_question",
+            "role": "user"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n<|im_start|>assistant\nzq7_reply<|im_end|>\n<|im_start|>user\nzq7_next<|im_end|>\n"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "add_generation_prompt": false,
+        "messages": [
+          {
+            "content": "zq7_question",
+            "role": "user"
+          },
+          {
+            "content": "zq7_reply",
+            "role": "assistant"
+          },
+          {
+            "content": "zq7_next",
+            "role": "user"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n<|im_start|>user\nzq7_next<|im_end|>\n"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "add_generation_prompt": false,
+        "messages": [
+          {
+            "content": "zq7_question",
+            "role": "user"
+          },
+          {
+            "content": "zq7_next",
             "role": "user"
           }
         ]

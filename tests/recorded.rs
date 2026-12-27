@@ -150,7 +150,10 @@ fn tool_history_refused() {
 
 #[test]
 fn turn_marker_missing() {
-    assert_eq!(only_finding("no-turn", "no-generation-prompt").level, Level::Likely);
+    let finding = only_finding("no-turn", "no-generation-prompt");
+    assert_eq!(finding.level, Level::Likely);
+    let Evidence::Text(marker) = &finding.evidence["missing_marker"] else { panic!("no marker") };
+    assert_eq!(marker, "<|im_start|>assistant");
 }
 
 #[test]

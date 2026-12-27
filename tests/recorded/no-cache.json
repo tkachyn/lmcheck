@@ -99,7 +99,7 @@
         "endpoint_slots": true,
         "eos_token": "<|im_end|>",
         "is_sleeping": false,
-        "media_marker": "<__media_wgcNc0hN1XRi1e8jihP7Gqb1Fp2r55rc__>",
+        "media_marker": "<__media_oY7He1LhVFpi3kO3i9tCBtVCeqKfaQ8l__>",
         "modalities": {
           "audio": false,
           "video": false,
@@ -137,7 +137,7 @@
                 "text"
               ]
             },
-            "created": 1798362547,
+            "created": 1798363009,
             "id": "/models/tiny.gguf",
             "meta": {
               "ftype": "(guessed) all F32",
@@ -300,7 +300,7 @@
   {
     "reply": {
       "body": {
-        "prompt": "<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n<|im_start|>assistant\n"
       },
       "server": "llama.cpp",
       "status": 200
@@ -310,7 +310,7 @@
         "add_generation_prompt": true,
         "messages": [
           {
-            "content": "What is the weather today?",
+            "content": "zq7_question",
             "role": "user"
           }
         ]
@@ -322,7 +322,7 @@
   {
     "reply": {
       "body": {
-        "prompt": "<|im_start|>user\nWhat is the weather today?<|im_end|>\n"
+        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n"
       },
       "server": "llama.cpp",
       "status": 200
@@ -332,7 +332,7 @@
         "add_generation_prompt": false,
         "messages": [
           {
-            "content": "What is the weather today?",
+            "content": "zq7_question",
             "role": "user"
           }
         ]
@@ -433,21 +433,21 @@
             }
           }
         ],
-        "created": 1798362548,
-        "id": "chatcmpl-CvuNjCErJAobjmX5wTvstz5Ui1NKAs8a",
+        "created": 1798363010,
+        "id": "chatcmpl-BHlceRaPk7Uidb3soHOTUxtxguQ3vo7W",
         "model": "/models/tiny.gguf",
         "object": "chat.completion",
         "system_fingerprint": "b13729-a7309679f",
         "timings": {
           "cache_n": 0,
-          "predicted_ms": 1.972,
+          "predicted_ms": 1.859,
           "predicted_n": 2,
-          "predicted_per_second": 507.0993914807302,
-          "predicted_per_token_ms": 1.972,
-          "prompt_ms": 3.976,
+          "predicted_per_second": 537.9236148466917,
+          "predicted_per_token_ms": 1.859,
+          "prompt_ms": 3.627,
           "prompt_n": 260,
-          "prompt_per_second": 65392.35412474849,
-          "prompt_per_token_ms": 0.015292307692307692
+          "prompt_per_second": 71684.58781362008,
+          "prompt_per_token_ms": 0.01395
         },
         "usage": {
           "completion_tokens": 2,
@@ -489,21 +489,21 @@
             }
           }
         ],
-        "created": 1798362549,
-        "id": "chatcmpl-yboSGYUqfSjuzpNSSDkDFemQHkNpq6WN",
+        "created": 1798363011,
+        "id": "chatcmpl-4Kn0UacOaWJpgkPjdHDEj2aUPkwt0QG0",
         "model": "/models/tiny.gguf",
         "object": "chat.completion",
         "system_fingerprint": "b13729-a7309679f",
         "timings": {
           "cache_n": 0,
-          "predicted_ms": 1.932,
+          "predicted_ms": 2.094,
           "predicted_n": 2,
-          "predicted_per_second": 517.5983436853003,
-          "predicted_per_token_ms": 1.932,
-          "prompt_ms": 4.072,
+          "predicted_per_second": 477.5549188156638,
+          "predicted_per_token_ms": 2.094,
+          "prompt_ms": 5.689,
           "prompt_n": 277,
-          "prompt_per_second": 68025.54027504912,
-          "prompt_per_token_ms": 0.014700361010830325
+          "prompt_per_second": 48690.45526454561,
+          "prompt_per_token_ms": 0.020537906137184116
         },
         "usage": {
           "completion_tokens": 2,

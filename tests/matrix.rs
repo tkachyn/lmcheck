@@ -1,4 +1,4 @@
-//! Fifteen server setups with known faults, or none, checked against a live server.
+//! Server setups with known faults, or none, checked against a live server.
 //! Needs `tests/kit/setup.sh` to have run.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -170,4 +170,72 @@ fn h04_qwen_coder() {
 #[ignore = "needs the test kit"]
 fn h05_gpt_oss() {
     expect(&with_template("h05", "openai-gpt-oss-120b", Some(8192)), &[]);
+}
+
+// The templates below ignore `add_generation_prompt`, but the model still knows that it is its turn.
+
+#[test]
+#[ignore = "needs the test kit"]
+fn h06_mistral_nemo() {
+    expect(&with_template("h06", "mistralai-Mistral-Nemo-Instruct-2407", Some(8192)), &[]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn h07_mistral_small() {
+    expect(&with_template("h07", "Mistral-Small-3.2-24B-Instruct-2506", Some(8192)), &[]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn h08_ministral() {
+    expect(&with_template("h08", "mistralai-Ministral-3-14B-Reasoning-2512", Some(8192)), &[]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn h09_nemochonk() {
+    expect(&with_template("h09", "mistralai-NemoChonk", Some(8192)), &[]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn h10_devstral() {
+    expect(&with_template("h10", "unsloth-mistral-Devstral-Small-2507", Some(8192)), &[]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn h11_command_r7b() {
+    expect(&with_template("h11", "CohereForAI-c4ai-command-r7b-12-2024-tool_use", Some(8192)), &[]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn h12_solar_open() {
+    expect(&with_template("h12", "upstage-Solar-Open-100B", Some(8192)), &[]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn f11_firefunction() {
+    expect(&with_template("f11", "fireworks-ai-llama-3-firefunction-v2", None), &["tools-not-rendered"]);
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn f12_rwkv() {
+    expect(
+        &with_template("f12", "llama-cpp-rwkv-world", None),
+        &["tools-not-rendered", "tool-results-not-rendered"],
+    );
+}
+
+#[test]
+#[ignore = "needs the test kit"]
+fn f13_speech_model() {
+    expect(
+        &with_template("f13", "gradium-Phonon-tts", None),
+        &["tools-not-rendered", "tool-results-not-rendered"],
+    );
 }

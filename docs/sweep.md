@@ -16,7 +16,7 @@ random model. A finding describes the template, not the model: many models were 
 | Details of tools left out | 6 |
 | Second system message refused or left out | 22 |
 | Model not told that it is its turn | 1 |
-| Time for all quick checks | median 18 ms, slowest 41 ms |
+| Time for all quick checks | median 16 ms, slowest 44 ms |
 
 Generated with `cargo run --release -p lmcheck-core --example sweep`.
 

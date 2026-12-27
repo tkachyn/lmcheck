@@ -11,6 +11,7 @@ pub(super) const CHECK: Check = Check {
         summary: "The same conversation gives a different prompt a second later",
     },
     causes: &[],
+    is_slow: false,
     run,
 };
 

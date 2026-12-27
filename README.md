@@ -19,15 +19,30 @@ You need [Rust](https://rustup.rs) 1.88 or later and a running llama-server or O
 ```sh
 cargo install --locked --git https://github.com/tkachyn/lmcheck lmcheck
 
-# llama-server: use the address that it prints when it starts
-lmcheck --url http://127.0.0.1:8080
+# llama-server on this computer: its port is enough (9931, or 8080 for older versions)
+lmcheck 9931
 
-# Ollama: name the model, as `ollama list` shows it
-lmcheck --url http://127.0.0.1:11434 --model qwen3:4b --deep
+# Ollama: also name the model, as `ollama list` shows it
+lmcheck 11434 --model qwen3:4b --deep
+
+# a server somewhere else
+lmcheck http://192.168.1.20:8080
 ```
 
+The first line of the result is the verdict. If something stops on its way to the model, the next line shows where:
+
+```text
+2 faults found.
+
+your app ─×─ llama-server ─×─ model.gguf
+```
+
+A mark before the server means that the server refuses something. A mark after it means that the server accepts it, but
+the model never gets it. `×` is a proven fault and `?` a likely one. The end of the result lists what passed, and which
+option checks the rest.
+
 There are no released packages yet, and building takes one to three minutes. If no server is running, start one with
-`llama-server -m model.gguf --port 8080`, `ollama serve` or the Ollama app.
+`llama-server -m model.gguf`, `ollama serve` or the Ollama app.
 
 If the model forgets what was said, add `--min-context` with the number of tokens your app needs. The program cannot
 know that number, and without it a context that is too small is not a fault. For a coding agent, 32768 is a reasonable start.
@@ -37,12 +52,12 @@ Useful options:
 | Option | Effect |
 | --- | --- |
 | `--deep` | Also runs the checks that generate text. They use the model, and Ollama loads it if necessary |
-| `--format text` | Prints text instead of JSON. This is the default on a terminal |
+| `--format text` | Prints text instead of JSON, for example into a file. This is the default on a terminal |
 | `--min-context 32768` | Checks that every conversation gets this many tokens |
 | `--tools tools.json` | Also checks the tool definitions of your app: a JSON array in the format of the chat completions API |
 
 If the server needs a key, set `LMCHECK_API_KEY`. The key is sent only to that server and is never printed.
-`lmcheck --help` lists everything else.
+`lmcheck --help` lists everything else. Colours are left out if `NO_COLOR` is set.
 
 ## What it checks
 
@@ -57,7 +72,9 @@ If the server needs a key, set `LMCHECK_API_KEY`. The key is sent only to that s
 | `messages-not-rendered` | quick | Messages of the conversation are missing from the prompt |
 | `tool-details-not-rendered` | quick | The prompt contains the tools, but not all of their descriptions, fields and allowed values |
 | `second-system-message` | quick | The server refuses or loses a second system message |
+| `tool-call-as-text` | deep | The model calls a tool, but the app receives the call as ordinary text |
 | `no-generation-prompt` | quick | The prompt never tells the model that it is its turn |
+| `template-marks-in-reply` | deep | The model writes marks of the chat template into its answers, and may not stop |
 | `context-split` | quick | The context would be large enough if it were not divided between slots |
 | `context-too-small` | quick | The context is smaller than the app needs |
 | `cpu-offload` | quick | Part of the model runs on the CPU because it does not fit in graphics memory |
@@ -65,10 +82,11 @@ If the server needs a key, set `LMCHECK_API_KEY`. The key is sent only to that s
 | `prompt-unstable` | deep | The same conversation gives a different prompt a second later |
 | `prompt-reread` | deep | A follow-up message makes the server read the whole conversation again |
 
-The four checks in the middle send a sample conversation of a coding agent and account for every part of it. They do not
-search the prompt for the text that was sent, because templates escape and trim it. They change one part of the request
-and look at the prompt again: a part is lost only if the prompt stays exactly the same whatever that part contains. If
-the app can work around the loss, the advice is tried on the server first, and `fix.tried` is `true` if it helped.
+The checks from `system-prompt-not-rendered` to `second-system-message` send a sample conversation of a coding agent and
+account for every part of it. They do not search the prompt for the text that was sent, because templates escape and
+trim it. They change one part of the request and look at the prompt again: a part is lost only if the prompt stays
+exactly the same whatever that part contains. If the app can work around the loss, the advice is tried on the server
+first, and `fix.tried` is `true` if it helped.
 
 Quick checks never generate text. `cpu-offload` and `model-reload` apply to Ollama; llama-server does not report where
 the model is and always keeps it loaded.
@@ -80,7 +98,7 @@ quick checks together took 6 ms in the median.
 ## Use it in an app
 
 The program is made to be started by other programs. When its output does not go to a terminal, it prints one JSON
-report on standard output:
+report on standard output. Pass the address with `--url`, which takes the same forms as the address without it:
 
 ```json
 {
@@ -99,7 +117,7 @@ report on standard output:
       "evidence": { "tools_in_prompt": 0, "tools_sent": 1 },
       "fix": {
         "kind": "template",
-        "summary": "If the original model supports tools, use its own chat template: start the server without --chat-template-file, or with the template from the model's page. Otherwise choose a model built for tools.",
+        "summary": "If the original model supports tools, use its own chat template: start the server without --chat-template-file, or give it the template from the model's page with these options. Otherwise choose a model built for tools.",
         "command": "--jinja --chat-template-file <file>",
         "needs_restart": true,
         "tried": false
@@ -125,7 +143,7 @@ report on standard output:
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | No fault found |
+| 0 | No fault found. If `passed` and `findings` are both empty, nothing could be checked, for example because an Ollama model is not loaded |
 | 1 | At least one fault that is `proven` or `likely` |
 | 2 | The server could not be checked; `error` says why |
 | 3 | Bad arguments. There is no report then, only a message on standard error |
@@ -150,7 +168,10 @@ warns when the selected local model is set up wrong. Both will be available with
   already loaded with `--model`.
 - With more than one slot, llama-server does not reveal whether the context is divided between them, so `context-split`
   is only `likely`.
+- The checks that let the model answer need up to 30 seconds. A model that is too slow for that skips them.
 - `--deep` can push another conversation out of the server's cache.
+- Ollama 0.40.26 counts ordinary memory as graphics memory on Intel server processors with AMX, so `cpu-offload` can be
+  wrong on such a computer without a graphics card. It is only `likely` for that reason.
 - If an app loaded an Ollama model with its own `num_gpu`, `num_batch` or `num_thread`, a check can make Ollama load the
   model again. Ollama does not reveal these values.
 - A certificate that is not signed by a public authority is refused.
@@ -166,6 +187,8 @@ tests/kit/setup.sh                      # builds llama-server and tiny models in
 cargo test --test matrix -- --ignored   # live tests with llama-server
 tests/kit/setup-ollama.sh               # downloads Ollama to .kit/, on Linux x64 only
 cargo test --test ollama -- --ignored   # live tests with Ollama
+tests/kit/setup-models.sh               # downloads three small real models to .kit/, 1.4 GB
+cargo test --test models -- --ignored   # live tests with these models
 
 npm ci && npm run build && npm test     # the packages; needs `cargo build` first
 ```
@@ -186,7 +209,8 @@ To add a check:
 5. Record the replies of the server for the tests that run without one: add a case to `tests/recorded/cases.rs`, run
    `cargo run -p lmcheck-core --example record -- <case>`, and test it in `tests/recorded.rs`. A new request in an
    existing check needs its recordings made again.
-6. Add the check to the table above, to the expected output in `tests/command_line.rs` and to the changelog.
+6. Give the check a topic in `crates/cli/src/topics.rs`. Add it to the table above, to the expected output in
+   `tests/command_line.rs` and to the changelog.
 7. Run the sweep, `cargo run --release -p lmcheck-core --example sweep`, and look at every new finding.
 
 A check should report only what it can show. If there is another harmless explanation, it needs a lower level or does not

@@ -93,7 +93,7 @@
           "video": false,
           "audio": false
         },
-        "media_marker": "<__media_tOVqr6HUI7y8Lv3hTHnEQ0q0P0umbnrD__>",
+        "media_marker": "<__media_goaNf7DBhvR8wRSfc6WpkuIfIlGNMRa6__>",
         "endpoint_slots": true,
         "endpoint_props": false,
         "endpoint_metrics": false,
@@ -176,7 +176,7 @@
                 "text"
               ]
             },
-            "created": 1798372720,
+            "created": 1798373173,
             "owned_by": "llamacpp",
             "meta": {
               "vocab_type": 2,
@@ -231,7 +231,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:40.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}, \"required\": [\"key\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:13.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}, \"required\": [\"key\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -293,7 +293,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:40.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}, \"required\": [\"key\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n<call>{\"name\": \"zq7_tool\", \"arguments\": {\"key\": \"weather\"}}</call><|im_end|>\n<|im_start|>tool\nzq7_result<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:13.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}, \"required\": [\"key\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n<call>{\"name\": \"zq7_tool\", \"arguments\": {\"key\": \"weather\"}}</call><|im_end|>\n<|im_start|>tool\nzq7_result<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -369,7 +369,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:40.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:13.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -445,7 +445,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:40.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful zqvoaaaa for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the zqvnaaaa in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:13.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful zqvoaaaa for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the zqvnaaaa in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -541,7 +541,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:40.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:13.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -637,7 +637,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:40.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful zqvraaaa for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the zqvqaaaa in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nzqvpaaaa the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvoaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were zqvnaaaa.<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:13.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful zqvraaaa for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the zqvqaaaa in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nzqvpaaaa the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvoaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were zqvnaaaa.<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -741,7 +741,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:40.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\nThe function has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as well.<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:13.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the function in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were updated.<|im_end|>\n<|im_start|>assistant\nThe function has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the documentation as well.<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -845,7 +845,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:40.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful zqvtaaaa for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the zqvsaaaa in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nzqvraaaa the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvqaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were zqvpaaaa.<|im_end|>\n<|im_start|>assistant\nThe zqvoaaaa has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the zqvnaaaa as well.<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:13.<|im_end|>\n<|im_start|>system\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|im_end|>\n<|im_start|>system\nYou are a careful zqvtaaaa for a small software project.<|im_end|>\n<|im_start|>user\nPlease rename the zqvsaaaa in the parser and tell me when it is ready.<|im_end|>\n<|im_start|>assistant\nzqvraaaa the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvqaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|im_end|>\n<|im_start|>tool\nTwo places were zqvpaaaa.<|im_end|>\n<|im_start|>assistant\nThe zqvoaaaa has its new name.<|im_end|>\n<|im_start|>user\nThank you, now update the zqvnaaaa as well.<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -874,7 +874,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:40.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>system\nKeep to the rules of the project folder.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:13.<|im_end|>\n<|im_start|>system\nYou are a careful assistant for a small software project.<|im_end|>\n<|im_start|>system\nKeep to the rules of the project folder.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -903,7 +903,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:40.<|im_end|>\n<|im_start|>system\nYou are a careful zqvcaaaa for a small software project.<|im_end|>\n<|im_start|>system\nKeep to the rules of the zqvbaaaa folder.<|im_end|>\n<|im_start|>user\nWhat is the zqvaaaaa today?<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:13.<|im_end|>\n<|im_start|>system\nYou are a careful zqvcaaaa for a small software project.<|im_end|>\n<|im_start|>system\nKeep to the rules of the zqvbaaaa folder.<|im_end|>\n<|im_start|>user\nWhat is the zqvaaaaa today?<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -925,7 +925,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:40.<|im_end|>\n<|im_start|>user\nzq7_question<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:13.<|im_end|>\n<|im_start|>user\nzq7_question<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -947,7 +947,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:40.<|im_end|>\n<|im_start|>user\nzq7_question<|im_end|>\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:13.<|im_end|>\n<|im_start|>user\nzq7_question<|im_end|>\n"
       }
     }
   },
@@ -968,7 +968,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:40.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:13.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -989,7 +989,7 @@
       "status": 200,
       "server": "llama.cpp",
       "body": {
-        "prompt": "<|im_start|>system\nThe time is 11:58:41.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
+        "prompt": "<|im_start|>system\nThe time is 12:06:14.<|im_end|>\n<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
       }
     }
   },
@@ -1051,37 +1051,37 @@
       "body": {
         "choices": [
           {
-            "finish_reason": "length",
+            "finish_reason": "stop",
             "index": 0,
             "message": {
               "role": "assistant",
-              "content": "\tstart כבר"
+              "content": ""
             }
           }
         ],
-        "created": 1798372721,
+        "created": 1798373174,
         "model": "/models/tiny.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
         "usage": {
-          "completion_tokens": 2,
+          "completion_tokens": 1,
           "prompt_tokens": 278,
-          "total_tokens": 280,
+          "total_tokens": 279,
           "prompt_tokens_details": {
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-207i1lm6eSe9L16oEuwkw3ImoaTtMVR4",
+        "id": "chatcmpl-3oNuvX5jYLxpheRXSZvJTVPwZabtWdnf",
         "timings": {
           "cache_n": 0,
           "prompt_n": 278,
-          "prompt_ms": 3.148,
-          "prompt_per_token_ms": 0.011323741007194243,
-          "prompt_per_second": 88310.0381194409,
-          "predicted_n": 2,
-          "predicted_ms": 1.78,
-          "predicted_per_token_ms": 1.78,
-          "predicted_per_second": 561.7977528089888
+          "prompt_ms": 108.061,
+          "prompt_per_token_ms": 0.3887086330935252,
+          "prompt_per_second": 2572.6210196092948,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
         }
       }
     }
@@ -1115,37 +1115,37 @@
       "body": {
         "choices": [
           {
-            "finish_reason": "length",
+            "finish_reason": "stop",
             "index": 0,
             "message": {
               "role": "assistant",
-              "content": "\tstart כבר"
+              "content": ""
             }
           }
         ],
-        "created": 1798372722,
+        "created": 1798373175,
         "model": "/models/tiny.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
         "usage": {
-          "completion_tokens": 2,
+          "completion_tokens": 1,
           "prompt_tokens": 375,
-          "total_tokens": 377,
+          "total_tokens": 376,
           "prompt_tokens_details": {
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-bmQ4wMm4hQnEIKJl6aDO3u69SQp937Ol",
+        "id": "chatcmpl-3anSR3ShjVbMydqlI9MhTpotc6GNXff2",
         "timings": {
           "cache_n": 0,
           "prompt_n": 375,
-          "prompt_ms": 6.853,
-          "prompt_per_token_ms": 0.018274666666666665,
-          "prompt_per_second": 54720.56033853787,
-          "predicted_n": 2,
-          "predicted_ms": 2.081,
-          "predicted_per_token_ms": 2.081,
-          "predicted_per_second": 480.5382027871216
+          "prompt_ms": 20.029,
+          "prompt_per_token_ms": 0.05341066666666667,
+          "prompt_per_second": 18722.851864796045,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
         }
       }
     }
@@ -1187,37 +1187,724 @@
       "body": {
         "choices": [
           {
-            "finish_reason": "length",
+            "finish_reason": "stop",
             "index": 0,
             "message": {
               "role": "assistant",
-              "content": "\tstart כבר"
+              "content": ""
             }
           }
         ],
-        "created": 1798372723,
+        "created": 1798373176,
         "model": "/models/tiny.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
         "usage": {
-          "completion_tokens": 2,
+          "completion_tokens": 1,
           "prompt_tokens": 472,
-          "total_tokens": 474,
+          "total_tokens": 473,
           "prompt_tokens_details": {
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-iQF3Jh3SM6fuXKwKcWbvfVoVPBoVOhQV",
+        "id": "chatcmpl-Bwrsj65WNmYgwfDRUulI385tvBJwetzu",
         "timings": {
           "cache_n": 0,
           "prompt_n": 472,
-          "prompt_ms": 9.637,
-          "prompt_per_token_ms": 0.020417372881355932,
-          "prompt_per_second": 48977.89768600186,
-          "predicted_n": 2,
-          "predicted_ms": 3.303,
-          "predicted_per_token_ms": 3.303,
-          "predicted_per_second": 302.7550711474417
+          "prompt_ms": 7.302,
+          "prompt_per_token_ms": 0.015470338983050847,
+          "prompt_per_second": 64639.82470556012,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "path": "/slots",
+      "body": null
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": [
+        {
+          "id": 0,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false,
+          "id_task": 1,
+          "n_prompt_tokens": 0,
+          "n_prompt_tokens_processed": 0,
+          "n_prompt_tokens_cache": 0,
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.0,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": 2,
+            "n_predict": 2,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "peg-native",
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "generation_prompt": "<|im_start|>assistant\n",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "next_token": [
+            {
+              "has_next_token": false,
+              "has_new_line": false,
+              "n_remain": -1,
+              "n_decoded": 0
+            }
+          ]
+        },
+        {
+          "id": 1,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false,
+          "id_task": 3,
+          "n_prompt_tokens": 0,
+          "n_prompt_tokens_processed": 0,
+          "n_prompt_tokens_cache": 0,
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.0,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": 2,
+            "n_predict": 2,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "peg-native",
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "generation_prompt": "<|im_start|>assistant\n",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "next_token": [
+            {
+              "has_next_token": false,
+              "has_new_line": false,
+              "n_remain": -1,
+              "n_decoded": 0
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false,
+          "id_task": 5,
+          "n_prompt_tokens": 472,
+          "n_prompt_tokens_processed": 0,
+          "n_prompt_tokens_cache": 0,
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.0,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": 2,
+            "n_predict": 2,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "peg-native",
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "generation_prompt": "<|im_start|>assistant\n",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "next_token": [
+            {
+              "has_next_token": false,
+              "has_new_line": false,
+              "n_remain": -1,
+              "n_decoded": 0
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        }
+      ]
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather in Paris right now? Use the get_weather tool."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Returns the current weather in a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          }
+        ],
+        "max_tokens": 300,
+        "temperature": 0
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": ""
+            }
+          }
+        ],
+        "created": 1798373176,
+        "model": "/models/tiny.gguf",
+        "system_fingerprint": "b13729-a7309679f",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 1,
+          "prompt_tokens": 118,
+          "total_tokens": 119,
+          "prompt_tokens_details": {
+            "cached_tokens": 19
+          }
+        },
+        "id": "chatcmpl-3Iv7H8tQK6n63A5QJHBLHpcs5ZYlmdhW",
+        "timings": {
+          "cache_n": 19,
+          "prompt_n": 99,
+          "prompt_ms": 2.301,
+          "prompt_per_token_ms": 0.023242424242424245,
+          "prompt_per_second": 43024.77183833116,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "zq7_question"
+          },
+          {
+            "role": "assistant",
+            "content": "zq7_reply"
+          },
+          {
+            "role": "user",
+            "content": "zq7_next"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>system\nThe time is 12:06:16.<|im_end|>\n<|im_start|>user\nzq7_question<|im_end|>\n<|im_start|>assistant\nzq7_reply<|im_end|>\n<|im_start|>user\nzq7_next<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "path": "/slots",
+      "body": null
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": [
+        {
+          "id": 0,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false,
+          "id_task": 1,
+          "n_prompt_tokens": 0,
+          "n_prompt_tokens_processed": 0,
+          "n_prompt_tokens_cache": 0,
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.0,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": 2,
+            "n_predict": 2,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "peg-native",
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "generation_prompt": "<|im_start|>assistant\n",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "next_token": [
+            {
+              "has_next_token": false,
+              "has_new_line": false,
+              "n_remain": -1,
+              "n_decoded": 0
+            }
+          ]
+        },
+        {
+          "id": 1,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false,
+          "id_task": 3,
+          "n_prompt_tokens": 0,
+          "n_prompt_tokens_processed": 0,
+          "n_prompt_tokens_cache": 0,
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.0,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": 2,
+            "n_predict": 2,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "peg-native",
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "generation_prompt": "<|im_start|>assistant\n",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "next_token": [
+            {
+              "has_next_token": false,
+              "has_new_line": false,
+              "n_remain": -1,
+              "n_decoded": 0
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false,
+          "id_task": 8,
+          "n_prompt_tokens": 118,
+          "n_prompt_tokens_processed": 0,
+          "n_prompt_tokens_cache": 0,
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.0,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": 300,
+            "n_predict": 300,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "peg-native",
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "generation_prompt": "<|im_start|>assistant\n",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "next_token": [
+            {
+              "has_next_token": false,
+              "has_new_line": false,
+              "n_remain": -1,
+              "n_decoded": 0
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        }
+      ]
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Reply with one word: yes."
+          }
+        ],
+        "max_tokens": 200,
+        "temperature": 0
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": ""
+            }
+          }
+        ],
+        "created": 1798373176,
+        "model": "/models/tiny.gguf",
+        "system_fingerprint": "b13729-a7309679f",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 1,
+          "prompt_tokens": 33,
+          "total_tokens": 34,
+          "prompt_tokens_details": {
+            "cached_tokens": 19
+          }
+        },
+        "id": "chatcmpl-7XnzsPXaxcJ81WEyE1llao1gZnOiOQ7f",
+        "timings": {
+          "cache_n": 19,
+          "prompt_n": 14,
+          "prompt_ms": 2.001,
+          "prompt_per_token_ms": 0.14292857142857143,
+          "prompt_per_second": 6996.5017491254375,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Hello!"
+          }
+        ],
+        "max_tokens": 200,
+        "temperature": 0
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": ""
+            }
+          }
+        ],
+        "created": 1798373176,
+        "model": "/models/tiny.gguf",
+        "system_fingerprint": "b13729-a7309679f",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 1,
+          "prompt_tokens": 28,
+          "total_tokens": 29,
+          "prompt_tokens_details": {
+            "cached_tokens": 21
+          }
+        },
+        "id": "chatcmpl-wogEQILIQdZptJPN1d7UcskF8HnlFVRg",
+        "timings": {
+          "cache_n": 21,
+          "prompt_n": 7,
+          "prompt_ms": 1.829,
+          "prompt_per_token_ms": 0.2612857142857143,
+          "prompt_per_second": 3827.2279934390376,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
         }
       }
     }

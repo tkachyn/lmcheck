@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::probes::{Probes, user};
+use super::probes::{Probes, between, user};
 use super::{Check, CheckInfo, CheckKind, Fault, Outcome};
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
@@ -13,6 +13,7 @@ pub(super) const CHECK: Check = Check {
         summary: "The prompt never tells the model that it is its turn",
     },
     causes: &[],
+    is_slow: false,
     run,
 };
 
@@ -65,11 +66,6 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
         evidence: vec![("missing_marker", missing.into())],
         fix: engine.fix(&Remedy::CorrectTemplate),
     }))
-}
-
-fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
-    let (_, rest) = text.split_once(start)?;
-    rest.split_once(end).map(|(found, _)| found)
 }
 
 /// What the template writes between a question and an earlier reply, but not after the last question.

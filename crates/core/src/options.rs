@@ -47,10 +47,10 @@ impl std::error::Error for InvalidOption {}
 
 impl Options {
     /// Default options for the server at `url`. A trailing `/v1` or `/v1/chat/completions` is accepted, because many
-    /// apps store these forms.
+    /// apps store these forms. A port alone, such as `8080`, means `http://127.0.0.1:8080`.
     ///
     /// # Errors
-    /// The URL is not a plain `http` or `https` address.
+    /// The URL is not a plain `http` or `https` address, or its port is not valid.
     pub fn new(url: &str) -> Result<Self, InvalidOption> {
         Ok(Self {
             base_url: normalise_url(url)?,
@@ -62,6 +62,12 @@ impl Options {
             min_context: None,
             timeout: DEFAULT_TIMEOUT,
         })
+    }
+
+    /// The full address of the server, without the forms that apps add to it.
+    #[must_use]
+    pub fn url(&self) -> &str {
+        &self.base_url
     }
 
     /// Sets the key that is sent as a bearer token.
@@ -101,18 +107,34 @@ pub(crate) fn tool_name(tool: &Value) -> Option<&str> {
 }
 
 fn normalise_url(url: &str) -> Result<String, InvalidOption> {
-    let invalid = |reason: &str| InvalidOption(format!("the URL {reason}"));
+    let invalid = |reason: &str| InvalidOption(format!("the address {reason}"));
     let url = url.trim();
-    let url = if url.contains("://") { url.to_owned() } else { format!("http://{url}") };
+    let without_host = url.strip_prefix(':').unwrap_or(url);
+    let port = without_host.split('/').next().unwrap_or_default();
+    let url = if !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()) {
+        // Not localhost, which can mean ::1 while the server listens on 127.0.0.1 only.
+        format!("http://127.0.0.1:{without_host}")
+    } else if url.contains("://") {
+        url.to_owned()
+    } else {
+        format!("http://{url}")
+    };
     let uri: Uri = url.parse().map_err(|_| invalid("is not valid"))?;
     if !matches!(uri.scheme_str(), Some("http" | "https")) {
         return Err(invalid("must start with http:// or https://"));
     }
-    if uri.host().is_none_or(str::is_empty) {
+    let host = uri.host().unwrap_or_default();
+    if host.is_empty() {
         return Err(invalid("has no host"));
     }
-    if uri.authority().is_some_and(|authority| authority.as_str().contains('@')) {
+    let authority = uri.authority().map_or("", |authority| authority.as_str());
+    if authority.contains('@') {
         return Err(invalid("must not contain a user name or password"));
+    }
+    if authority != host && uri.port_u16().is_none_or(|port| port == 0) {
+        return Err(invalid(
+            "has no valid port; ports go from 1 to 65535, and a model is named with --model",
+        ));
     }
     if uri.query().is_some() || url.contains('#') {
         return Err(invalid("must not contain a query or fragment"));
@@ -139,6 +161,11 @@ mod tests {
             ("localhost:8080", "http://localhost:8080"),
             ("http://[::1]:8080", "http://[::1]:8080"),
             ("https://host/llm/v1", "https://host/llm"),
+            ("8080", "http://127.0.0.1:8080"),
+            (":8080", "http://127.0.0.1:8080"),
+            (" 11434 ", "http://127.0.0.1:11434"),
+            ("8080/v1", "http://127.0.0.1:8080"),
+            (":8080/", "http://127.0.0.1:8080"),
         ] {
             assert_eq!(normalise_url(given).as_deref(), Ok(expected), "{given}");
         }
@@ -154,6 +181,13 @@ mod tests {
             "http://host/?a=b",
             "http://host/#a",
             "a b",
+            "0",
+            "65536",
+            ":",
+            "localhost:99999",
+            "localhost:abc",
+            "http://user:secret@host:abc",
+            "qwen3:4b",
         ] {
             let error = normalise_url(url).expect_err(url);
             assert!(!error.to_string().contains("secret"));

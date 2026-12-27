@@ -12,6 +12,7 @@ pub(super) const CHECK: Check = Check {
         summary: "The prompt contains the tools, but not all of their descriptions, fields and allowed values",
     },
     causes: &["tools-not-rendered"],
+    is_slow: false,
     run,
 };
 
@@ -29,7 +30,7 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
         return Ok(Outcome::Skipped(reason));
     }
     if !probes.shows_tools()? {
-        return Ok(Outcome::Skipped("the prompt contains no tools"));
+        return Ok(Outcome::Skipped("tools not rendered"));
     }
     let own;
     let sample = if probes.options.tools.is_empty() {

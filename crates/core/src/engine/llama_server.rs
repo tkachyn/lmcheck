@@ -4,7 +4,8 @@ use serde_json::{Map, Value, json};
 
 use super::api::{Api, parse};
 use super::{
-    Answer, Chat, Context, Engine, Generated, Overflow, PromptUse, RefusalReason, Remedy, Residency,
+    Answer, Chat, Context, Engine, Generated, ModelReply, Overflow, PromptUse, RefusalReason, Remedy,
+    Residency,
 };
 use crate::http::{Failure, Request, Transport};
 use crate::options::Options;
@@ -110,6 +111,13 @@ impl<'a> LlamaServer<'a> {
         body
     }
 
+    fn complete(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<Value>, Failure> {
+        let mut body = self.chat_body(chat);
+        body.insert("max_tokens".into(), json!(max_tokens));
+        body.insert("temperature".into(), json!(0));
+        self.post(&Request { uses_model: true, ..Request::post("/v1/chat/completions", Value::Object(body)) })
+    }
+
     fn text_prop(&self, key: &str) -> Option<&str> {
         self.props.get(key)?.as_str().filter(|text| !text.is_empty())
     }
@@ -160,16 +168,22 @@ impl Engine for LlamaServer<'_> {
     }
 
     fn generate(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<Generated>, Failure> {
-        let mut body = self.chat_body(chat);
-        body.insert("max_tokens".into(), json!(max_tokens));
-        body.insert("temperature".into(), json!(0));
-        let request =
-            Request { uses_model: true, ..Request::post("/v1/chat/completions", Value::Object(body)) };
-        let answer = self.post(&request)?;
-        Ok(answer.map(|value| {
+        Ok(self.complete(chat, max_tokens)?.map(|value| {
             let tokens = |key: &str| value.pointer(&format!("/timings/{key}"))?.as_u64();
             let prompt = tokens("cache_n").zip(tokens("prompt_n"));
             Generated { prompt: prompt.map(|(reused, read)| PromptUse { reused, read }), load: None }
+        }))
+    }
+
+    fn ask(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<ModelReply>, Failure> {
+        Ok(self.complete(chat, max_tokens)?.map(|value| {
+            let choice = value.pointer("/choices/0");
+            let field = |path: &str| choice.and_then(|choice| choice.pointer(path));
+            ModelReply {
+                text: field("/message/content").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                calls_tool: field("/message/tool_calls/0").is_some(),
+                is_cut_off: field("/finish_reason").is_some_and(|reason| reason == "length"),
+            }
         }))
     }
 
@@ -224,8 +238,8 @@ impl Engine for LlamaServer<'_> {
             Remedy::UseToolTemplate => Fix {
                 kind: FixKind::Template,
                 summary: "If the original model supports tools, use its own chat template: start the server without \
-                          --chat-template-file, or with the template from the model's page. Otherwise choose a model \
-                          built for tools."
+                          --chat-template-file, or give it the template from the model's page with these options. \
+                          Otherwise choose a model built for tools."
                     .into(),
                 command: Some("--jinja --chat-template-file <file>".into()),
                 needs_restart: true,
@@ -254,6 +268,25 @@ impl Engine for LlamaServer<'_> {
                     .into(),
                 command: None,
                 needs_restart: false,
+                tried: false,
+            },
+            Remedy::MatchTemplate => Fix {
+                kind: FixKind::Template,
+                summary: "Start the server without --chat-template, --chat-template-file and --special. If the marks still \
+                          appear, use the template from the model's page, or download a newer file of the model."
+                    .into(),
+                command: Some("--jinja --chat-template-file <file>".into()),
+                needs_restart: true,
+                tried: false,
+            },
+            Remedy::RecogniseToolCalls => Fix {
+                kind: FixKind::Template,
+                summary: "Remove --skip-chat-parsing if the server was started with it. If it was not, use the chat \
+                          template from the model's page. If the server already does, this model does not write tool \
+                          calls the way its template asks for: choose another one."
+                    .into(),
+                command: Some("--jinja --chat-template-file <file>".into()),
+                needs_restart: true,
                 tried: false,
             },
             Remedy::RaiseContext { needed, context } => raise_context(needed, &context),

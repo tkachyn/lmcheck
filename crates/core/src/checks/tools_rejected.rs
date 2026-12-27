@@ -11,6 +11,7 @@ pub(super) const CHECK: Check = Check {
         summary: "The server returns an error when tools are sent",
     },
     causes: &[],
+    is_slow: false,
     run,
 };
 

@@ -12,6 +12,7 @@ pub(super) const CHECK: Check = Check {
         summary: "Messages of the conversation are missing from the prompt",
     },
     causes: &["tool-results-not-rendered"],
+    is_slow: false,
     run,
 };
 

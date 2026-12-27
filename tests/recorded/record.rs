@@ -1,5 +1,5 @@
-//! Records the replies of a live server into `tests/recorded/`. Needs `tests/kit/setup.sh` and
-//! `tests/kit/setup-ollama.sh` to have run.
+//! Records the replies of a live server into `tests/recorded/`. Needs every script
+//! `tests/kit/setup*.sh` to have run.
 //!
 //! Usage: `cargo run -p lmcheck-core --example record [-- <case>...]`
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -66,6 +66,10 @@ fn start(case: &Case) -> (String, Box<dyn Any>) {
     let mut arguments = case.server.to_vec();
     if let Some(path) = &template {
         arguments.extend(["--chat-template-file", path.to_str().unwrap()]);
+    }
+    let model = case.model.map(|name| kit_dir().join(format!("models/{name}.gguf")));
+    if let Some(path) = &model {
+        arguments.extend(["--jinja", "-m", path.to_str().unwrap()]);
     }
     let server = Server::start(&name, &arguments);
     (server.url(), Box::new(server))

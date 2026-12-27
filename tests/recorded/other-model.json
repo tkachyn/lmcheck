@@ -1,0 +1,1586 @@
+[
+  {
+    "request": {
+      "method": "GET",
+      "path": "/api/extra/version",
+      "body": null
+    },
+    "reply": {
+      "status": 404,
+      "server": "llama.cpp",
+      "body": {
+        "error": {
+          "message": "File Not Found",
+          "type": "not_found_error",
+          "code": 404
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "path": "/props",
+      "body": null
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "default_generation_settings": {
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.800000011920929,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": -1,
+            "n_predict": -1,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "Content-only",
+            "reasoning_format": "none",
+            "reasoning_in_content": false,
+            "generation_prompt": "",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "n_ctx": 8192
+        },
+        "total_slots": 4,
+        "model_alias": "/models/models/granite4-350m.gguf",
+        "model_ftype": "Q8_0",
+        "model_path": "/models/models/granite4-350m.gguf",
+        "modalities": {
+          "vision": false,
+          "video": false,
+          "audio": false
+        },
+        "media_marker": "<__media_jCllyjqKShKNXuDc54E7Vd8lOeDIJTgU__>",
+        "endpoint_slots": true,
+        "endpoint_props": false,
+        "endpoint_metrics": false,
+        "ui": true,
+        "ui_settings": {},
+        "chat_template": "{%- if tools %}\n    {{- '<|start_header_id|>system<|end_header_id|>\\n\\nThese functions are available:\\n' }}\n    {%- for tool in tools %}\n        {{- tool.function | tojson }}\n        {{- '\\n' }}\n    {%- endfor %}\n    {{- 'To use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|>' }}\n{%- endif %}\n{%- for message in messages %}\n    {{- '<|start_header_id|>' + message.role + '<|end_header_id|>\\n\\n' }}\n    {%- if message.content %}\n        {{- message.content }}\n    {%- endif %}\n    {%- for call in message.tool_calls or [] %}\n        {{- '<call>{\"name\": \"' + call.function.name + '\", \"arguments\": ' }}\n        {{- call.function.arguments | tojson }}\n        {{- '}</call>' }}\n    {%- endfor %}\n    {{- '<|eot_id|>' }}\n{%- endfor %}\n{%- if add_generation_prompt %}\n    {{- '<|start_header_id|>assistant<|end_header_id|>\\n\\n' }}\n{%- endif %}",
+        "chat_template_caps": {
+          "supports_object_arguments": true,
+          "supports_parallel_tool_calls": true,
+          "supports_preserve_reasoning": false,
+          "supports_reasoning_effort": false,
+          "supports_string_content": true,
+          "supports_system_role": true,
+          "supports_tool_calls": true,
+          "supports_tools": true,
+          "supports_typed_content": false,
+          "reasoning_effort_levels": [],
+          "reasoning_effort_rejected": []
+        },
+        "bos_token": "<|end_of_text|>",
+        "eos_token": "<|end_of_text|>",
+        "build_info": "b13729-a7309679f",
+        "is_sleeping": false,
+        "cors_proxy_enabled": false
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "path": "/v1/models",
+      "body": null
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "models": [
+          {
+            "name": "/models/models/granite4-350m.gguf",
+            "model": "/models/models/granite4-350m.gguf",
+            "modified_at": "",
+            "size": "",
+            "digest": "",
+            "type": "model",
+            "description": "",
+            "tags": [
+              ""
+            ],
+            "capabilities": [
+              "completion"
+            ],
+            "parameters": "",
+            "details": {
+              "parent_model": "",
+              "format": "gguf",
+              "family": "",
+              "families": [
+                ""
+              ],
+              "parameter_size": "",
+              "quantization_level": ""
+            }
+          }
+        ],
+        "object": "list",
+        "data": [
+          {
+            "id": "/models/models/granite4-350m.gguf",
+            "aliases": [
+              "/models/models/granite4-350m.gguf"
+            ],
+            "tags": [],
+            "object": "model",
+            "architecture": {
+              "input_modalities": [
+                "text"
+              ],
+              "output_modalities": [
+                "text"
+              ]
+            },
+            "created": 1798373253,
+            "owned_by": "llamacpp",
+            "meta": {
+              "vocab_type": 2,
+              "n_vocab": 100352,
+              "n_ctx": 8192,
+              "n_ctx_train": 32768,
+              "n_embd": 1024,
+              "n_params": 352379904,
+              "size": 374575104,
+              "ftype": "Q8_0"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "zq7_tool",
+              "description": "Looks up a value.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "The key to look up."
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}, \"required\": [\"key\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nWhat is the weather today?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          },
+          {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "zq7_tool",
+                  "arguments": "{\"key\":\"weather\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "zq7_tool",
+            "content": "zq7_result"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "zq7_tool",
+              "description": "Looks up a value.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "The key to look up."
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"key\": {\"type\": \"string\", \"description\": \"The key to look up.\"}}, \"required\": [\"key\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nWhat is the weather today?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n<call>{\"name\": \"zq7_tool\", \"arguments\": {\"key\": \"weather\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nzq7_result<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "search": {
+                          "type": "string",
+                          "description": "Exact text including indentation."
+                        },
+                        "replace": {
+                          "type": "string",
+                          "description": "New text without line numbers."
+                        }
+                      },
+                      "required": [
+                        "search",
+                        "replace"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "preview",
+                      "write"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the function in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful zqvoaaaa for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the zqvnaaaa in the parser and tell me when it is ready."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "zqvmaaaa the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "zqvlaaaa": {
+                    "type": "string",
+                    "description": "Location zqvkaaaa to the project folder."
+                  },
+                  "zqvjaaaa": {
+                    "type": "array",
+                    "description": "zqviaaaa in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvhaaaa": {
+                          "type": "string",
+                          "description": "Exact text including zqvgaaaa."
+                        },
+                        "zqvfaaaa": {
+                          "type": "string",
+                          "description": "New text without line zqveaaaa."
+                        }
+                      },
+                      "required": [
+                        "zqvhaaaa",
+                        "zqvfaaaa"
+                      ]
+                    }
+                  },
+                  "zqvdaaaa": {
+                    "type": "string",
+                    "description": "Whether zqvcaaaa is saved.",
+                    "enum": [
+                      "zqvbaaaa",
+                      "zqvaaaaa"
+                    ]
+                  }
+                },
+                "required": [
+                  "zqvlaaaa",
+                  "zqvjaaaa"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful zqvoaaaa for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the zqvnaaaa in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "Changing the parser now.",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"parser\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were updated."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "search": {
+                          "type": "string",
+                          "description": "Exact text including indentation."
+                        },
+                        "replace": {
+                          "type": "string",
+                          "description": "New text without line numbers."
+                        }
+                      },
+                      "required": [
+                        "search",
+                        "replace"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "preview",
+                      "write"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the function in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nTwo places were updated.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful zqvraaaa for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the zqvqaaaa in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "zqvpaaaa the parser now.",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"zqvoaaaa\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were zqvnaaaa."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "zqvmaaaa the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "zqvlaaaa": {
+                    "type": "string",
+                    "description": "Location zqvkaaaa to the project folder."
+                  },
+                  "zqvjaaaa": {
+                    "type": "array",
+                    "description": "zqviaaaa in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvhaaaa": {
+                          "type": "string",
+                          "description": "Exact text including zqvgaaaa."
+                        },
+                        "zqvfaaaa": {
+                          "type": "string",
+                          "description": "New text without line zqveaaaa."
+                        }
+                      },
+                      "required": [
+                        "zqvhaaaa",
+                        "zqvfaaaa"
+                      ]
+                    }
+                  },
+                  "zqvdaaaa": {
+                    "type": "string",
+                    "description": "Whether zqvcaaaa is saved.",
+                    "enum": [
+                      "zqvbaaaa",
+                      "zqvaaaaa"
+                    ]
+                  }
+                },
+                "required": [
+                  "zqvlaaaa",
+                  "zqvjaaaa"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful zqvraaaa for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the zqvqaaaa in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nzqvpaaaa the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvoaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nTwo places were zqvnaaaa.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the function in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "Changing the parser now.",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"parser\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were updated."
+          },
+          {
+            "role": "assistant",
+            "content": "The function has its new name."
+          },
+          {
+            "role": "user",
+            "content": "Thank you, now update the documentation as well."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "Changes the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Location relative to the project folder."
+                  },
+                  "edits": {
+                    "type": "array",
+                    "description": "Replacements in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "search": {
+                          "type": "string",
+                          "description": "Exact text including indentation."
+                        },
+                        "replace": {
+                          "type": "string",
+                          "description": "New text without line numbers."
+                        }
+                      },
+                      "required": [
+                        "search",
+                        "replace"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "Whether anything is saved.",
+                    "enum": [
+                      "preview",
+                      "write"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "edits"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"Changes the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\", \"description\": \"Location relative to the project folder.\"}, \"edits\": {\"type\": \"array\", \"description\": \"Replacements in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"search\": {\"type\": \"string\", \"description\": \"Exact text including indentation.\"}, \"replace\": {\"type\": \"string\", \"description\": \"New text without line numbers.\"}}, \"required\": [\"search\", \"replace\"]}}, \"mode\": {\"type\": \"string\", \"description\": \"Whether anything is saved.\", \"enum\": [\"preview\", \"write\"]}}, \"required\": [\"path\", \"edits\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the function in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nChanging the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"parser\", \"edits\": [], \"mode\": \"write\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nTwo places were updated.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nThe function has its new name.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nThank you, now update the documentation as well.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful zqvtaaaa for a small software project."
+          },
+          {
+            "role": "user",
+            "content": "Please rename the zqvsaaaa in the parser and tell me when it is ready."
+          },
+          {
+            "role": "assistant",
+            "content": "zqvraaaa the parser now.",
+            "tool_calls": [
+              {
+                "id": "call12345",
+                "type": "function",
+                "function": {
+                  "name": "edit_file",
+                  "arguments": "{\"path\":\"zqvqaaaa\",\"edits\":[],\"mode\":\"write\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call12345",
+            "name": "edit_file",
+            "content": "Two places were zqvpaaaa."
+          },
+          {
+            "role": "assistant",
+            "content": "The zqvoaaaa has its new name."
+          },
+          {
+            "role": "user",
+            "content": "Thank you, now update the zqvnaaaa as well."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "edit_file",
+              "description": "zqvmaaaa the text of one file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "zqvlaaaa": {
+                    "type": "string",
+                    "description": "Location zqvkaaaa to the project folder."
+                  },
+                  "zqvjaaaa": {
+                    "type": "array",
+                    "description": "zqviaaaa in the order they are applied.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "zqvhaaaa": {
+                          "type": "string",
+                          "description": "Exact text including zqvgaaaa."
+                        },
+                        "zqvfaaaa": {
+                          "type": "string",
+                          "description": "New text without line zqveaaaa."
+                        }
+                      },
+                      "required": [
+                        "zqvhaaaa",
+                        "zqvfaaaa"
+                      ]
+                    }
+                  },
+                  "zqvdaaaa": {
+                    "type": "string",
+                    "description": "Whether zqvcaaaa is saved.",
+                    "enum": [
+                      "zqvbaaaa",
+                      "zqvaaaaa"
+                    ]
+                  }
+                },
+                "required": [
+                  "zqvlaaaa",
+                  "zqvjaaaa"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"edit_file\", \"description\": \"zqvmaaaa the text of one file.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"zqvlaaaa\": {\"type\": \"string\", \"description\": \"Location zqvkaaaa to the project folder.\"}, \"zqvjaaaa\": {\"type\": \"array\", \"description\": \"zqviaaaa in the order they are applied.\", \"items\": {\"type\": \"object\", \"properties\": {\"zqvhaaaa\": {\"type\": \"string\", \"description\": \"Exact text including zqvgaaaa.\"}, \"zqvfaaaa\": {\"type\": \"string\", \"description\": \"New text without line zqveaaaa.\"}}, \"required\": [\"zqvhaaaa\", \"zqvfaaaa\"]}}, \"zqvdaaaa\": {\"type\": \"string\", \"description\": \"Whether zqvcaaaa is saved.\", \"enum\": [\"zqvbaaaa\", \"zqvaaaaa\"]}}, \"required\": [\"zqvlaaaa\", \"zqvjaaaa\"]}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nYou are a careful zqvtaaaa for a small software project.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease rename the zqvsaaaa in the parser and tell me when it is ready.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nzqvraaaa the parser now.<call>{\"name\": \"edit_file\", \"arguments\": {\"path\": \"zqvqaaaa\", \"edits\": [], \"mode\": \"write\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nTwo places were zqvpaaaa.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nThe zqvoaaaa has its new name.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nThank you, now update the zqvnaaaa as well.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant for a small software project."
+          },
+          {
+            "role": "system",
+            "content": "Keep to the rules of the project folder."
+          },
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nYou are a careful assistant for a small software project.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nKeep to the rules of the project folder.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nWhat is the weather today?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful zqvcaaaa for a small software project."
+          },
+          {
+            "role": "system",
+            "content": "Keep to the rules of the zqvbaaaa folder."
+          },
+          {
+            "role": "user",
+            "content": "What is the zqvaaaaa today?"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nYou are a careful zqvcaaaa for a small software project.<|eot_id|><|start_header_id|>system<|end_header_id|>\n\nKeep to the rules of the zqvbaaaa folder.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nWhat is the zqvaaaaa today?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "zq7_question"
+          }
+        ],
+        "add_generation_prompt": true
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>user<|end_header_id|>\n\nzq7_question<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "zq7_question"
+          }
+        ],
+        "add_generation_prompt": false
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>user<|end_header_id|>\n\nzq7_question<|eot_id|>"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>user<|end_header_id|>\n\nWhat is the weather today?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather today?"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>user<|end_header_id|>\n\nWhat is the weather today?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "path": "/slots",
+      "body": null
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": [
+        {
+          "id": 0,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        },
+        {
+          "id": 1,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        },
+        {
+          "id": 2,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        },
+        {
+          "id": 3,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        }
+      ]
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river."
+          }
+        ],
+        "max_tokens": 2,
+        "temperature": 0
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "length",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "The quick"
+            }
+          }
+        ],
+        "created": 1798373255,
+        "model": "/models/models/granite4-350m.gguf",
+        "system_fingerprint": "b13729-a7309679f",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 287,
+          "total_tokens": 289,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "id": "chatcmpl-hQlw2FAVfldRDneSBQUQnj0V6eECXnkS",
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 287,
+          "prompt_ms": 1081.749,
+          "prompt_per_token_ms": 3.7691602787456446,
+          "prompt_per_second": 265.31108417941687,
+          "predicted_n": 2,
+          "predicted_ms": 22.423,
+          "predicted_per_token_ms": 22.423,
+          "predicted_per_second": 44.59706551308924
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river."
+          },
+          {
+            "role": "assistant",
+            "content": "Understood."
+          },
+          {
+            "role": "user",
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river."
+          }
+        ],
+        "max_tokens": 2,
+        "temperature": 0
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "length",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "The quick"
+            }
+          }
+        ],
+        "created": 1798373256,
+        "model": "/models/models/granite4-350m.gguf",
+        "system_fingerprint": "b13729-a7309679f",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 414,
+          "total_tokens": 416,
+          "prompt_tokens_details": {
+            "cached_tokens": 287
+          }
+        },
+        "id": "chatcmpl-7ib3biKklRofhn4INYgUHsHyKUObWGde",
+        "timings": {
+          "cache_n": 287,
+          "prompt_n": 127,
+          "prompt_ms": 552.528,
+          "prompt_per_token_ms": 4.3506141732283465,
+          "prompt_per_second": 229.85260475487215,
+          "predicted_n": 2,
+          "predicted_ms": 23.925,
+          "predicted_per_token_ms": 23.925,
+          "predicted_per_second": 41.79728317659352
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "path": "/slots",
+      "body": null
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": [
+        {
+          "id": 0,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false,
+          "id_task": 4,
+          "n_prompt_tokens": 415,
+          "n_prompt_tokens_processed": 0,
+          "n_prompt_tokens_cache": 0,
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.0,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": 2,
+            "n_predict": 2,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "peg-native",
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "generation_prompt": "<|start_header_id|>assistant<|end_header_id|>\n\n",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "next_token": [
+            {
+              "has_next_token": false,
+              "has_new_line": false,
+              "n_remain": -1,
+              "n_decoded": 0
+            }
+          ]
+        },
+        {
+          "id": 1,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        },
+        {
+          "id": 2,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        },
+        {
+          "id": 3,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        }
+      ]
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather in Paris right now? Use the get_weather tool."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Returns the current weather in a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          }
+        ],
+        "max_tokens": 300,
+        "temperature": 0
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"city\": \"Paris\"}"
+            }
+          }
+        ],
+        "created": 1798373257,
+        "model": "/models/models/granite4-350m.gguf",
+        "system_fingerprint": "b13729-a7309679f",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 7,
+          "prompt_tokens": 143,
+          "total_tokens": 150,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "id": "chatcmpl-UCuMi2nKRL7u1imWWjKuyovDopOxREkI",
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 143,
+          "prompt_ms": 523.364,
+          "prompt_per_token_ms": 3.659888111888112,
+          "prompt_per_second": 273.23239657293965,
+          "predicted_n": 7,
+          "predicted_ms": 136.429,
+          "predicted_per_token_ms": 22.738166666666668,
+          "predicted_per_second": 43.978919437949415
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "zq7_question"
+          },
+          {
+            "role": "assistant",
+            "content": "zq7_reply"
+          },
+          {
+            "role": "user",
+            "content": "zq7_next"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|start_header_id|>user<|end_header_id|>\n\nzq7_question<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nzq7_reply<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nzq7_next<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "path": "/slots",
+      "body": null
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": [
+        {
+          "id": 0,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false,
+          "id_task": 4,
+          "n_prompt_tokens": 0,
+          "n_prompt_tokens_processed": 0,
+          "n_prompt_tokens_cache": 0,
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.0,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": 2,
+            "n_predict": 2,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "peg-native",
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "generation_prompt": "<|start_header_id|>assistant<|end_header_id|>\n\n",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "next_token": [
+            {
+              "has_next_token": false,
+              "has_new_line": false,
+              "n_remain": -1,
+              "n_decoded": 0
+            }
+          ]
+        },
+        {
+          "id": 1,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false,
+          "id_task": 8,
+          "n_prompt_tokens": 149,
+          "n_prompt_tokens_processed": 0,
+          "n_prompt_tokens_cache": 0,
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.0,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": 300,
+            "n_predict": 300,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "peg-native",
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "generation_prompt": "<|start_header_id|>assistant<|end_header_id|>\n\n",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "next_token": [
+            {
+              "has_next_token": false,
+              "has_new_line": false,
+              "n_remain": -1,
+              "n_decoded": 0
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        },
+        {
+          "id": 3,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        }
+      ]
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Reply with one word: yes."
+          }
+        ],
+        "max_tokens": 200,
+        "temperature": 0
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Reply with one word: no.<|eot_id|><|start_header_id|>"
+            }
+          }
+        ],
+        "created": 1798373258,
+        "model": "/models/models/granite4-350m.gguf",
+        "system_fingerprint": "b13729-a7309679f",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 20,
+          "prompt_tokens": 42,
+          "total_tokens": 62,
+          "prompt_tokens_details": {
+            "cached_tokens": 7
+          }
+        },
+        "id": "chatcmpl-Fse8l1dyR94lwQb1GTLFxmcK9wbtpFhH",
+        "timings": {
+          "cache_n": 7,
+          "prompt_n": 35,
+          "prompt_ms": 149.795,
+          "prompt_per_token_ms": 4.279857142857143,
+          "prompt_per_second": 233.65265863346576,
+          "predicted_n": 20,
+          "predicted_ms": 377.876,
+          "predicted_per_token_ms": 19.88821052631579,
+          "predicted_per_second": 50.28104457546921
+        }
+      }
+    }
+  }
+]

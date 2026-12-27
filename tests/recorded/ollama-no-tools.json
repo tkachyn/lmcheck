@@ -86,7 +86,7 @@
         "capabilities": [
           "completion"
         ],
-        "modified_at": "2026-12-27T11:58:54.709596982Z",
+        "modified_at": "2026-12-27T12:06:14.565612713Z",
         "serving_context_length": 4096
       }
     }
@@ -117,7 +117,7 @@
               "parameter_size": "9.73M",
               "quantization_level": "unknown"
             },
-            "expires_at": "2026-12-27T12:03:55.295849068Z",
+            "expires_at": "2026-12-27T12:11:15.358098802Z",
             "size_vram": 0,
             "context_length": 4096,
             "runner": "llamacpp"
@@ -152,7 +152,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.347048918Z",
+        "created_at": "2026-12-27T12:06:15.39003308Z",
         "message": {
           "role": "",
           "content": ""
@@ -244,7 +244,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.355718547Z",
+        "created_at": "2026-12-27T12:06:15.392562289Z",
         "message": {
           "role": "",
           "content": ""
@@ -286,7 +286,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.359266618Z",
+        "created_at": "2026-12-27T12:06:15.393973063Z",
         "message": {
           "role": "",
           "content": ""
@@ -328,7 +328,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.363161096Z",
+        "created_at": "2026-12-27T12:06:15.395481007Z",
         "message": {
           "role": "",
           "content": ""
@@ -370,7 +370,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.364673406Z",
+        "created_at": "2026-12-27T12:06:15.396879934Z",
         "message": {
           "role": "",
           "content": ""
@@ -420,7 +420,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.367469099Z",
+        "created_at": "2026-12-27T12:06:15.398406249Z",
         "message": {
           "role": "",
           "content": ""
@@ -470,7 +470,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.368842095Z",
+        "created_at": "2026-12-27T12:06:15.400302917Z",
         "message": {
           "role": "",
           "content": ""
@@ -520,7 +520,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.370110013Z",
+        "created_at": "2026-12-27T12:06:15.401801137Z",
         "message": {
           "role": "",
           "content": ""
@@ -570,7 +570,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.371271483Z",
+        "created_at": "2026-12-27T12:06:15.403174063Z",
         "message": {
           "role": "",
           "content": ""
@@ -608,7 +608,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.372724224Z",
+        "created_at": "2026-12-27T12:06:15.404504645Z",
         "message": {
           "role": "",
           "content": ""
@@ -654,7 +654,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.374327043Z",
+        "created_at": "2026-12-27T12:06:15.405701104Z",
         "message": {
           "role": "",
           "content": ""
@@ -700,7 +700,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.375977564Z",
+        "created_at": "2026-12-27T12:06:15.406829507Z",
         "message": {
           "role": "",
           "content": ""
@@ -746,7 +746,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.377198964Z",
+        "created_at": "2026-12-27T12:06:15.408077129Z",
         "message": {
           "role": "",
           "content": ""
@@ -792,7 +792,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.378370019Z",
+        "created_at": "2026-12-27T12:06:15.409260294Z",
         "message": {
           "role": "",
           "content": ""
@@ -834,7 +834,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.379496076Z",
+        "created_at": "2026-12-27T12:06:15.410509414Z",
         "message": {
           "role": "",
           "content": ""
@@ -872,7 +872,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.38059872Z",
+        "created_at": "2026-12-27T12:06:15.41169191Z",
         "message": {
           "role": "",
           "content": ""
@@ -918,7 +918,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.383447238Z",
+        "created_at": "2026-12-27T12:06:15.412859347Z",
         "message": {
           "role": "",
           "content": ""
@@ -960,7 +960,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:55.385349455Z",
+        "created_at": "2026-12-27T12:06:15.413924555Z",
         "message": {
           "role": "",
           "content": ""

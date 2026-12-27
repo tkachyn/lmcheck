@@ -14,6 +14,7 @@ pub(super) const CHECK: Check = Check {
         summary: "The system prompt is missing from the prompt, always or at one point of a conversation",
     },
     causes: &[],
+    is_slow: false,
     run,
 };
 

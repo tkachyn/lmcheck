@@ -93,7 +93,7 @@
           "video": false,
           "audio": false
         },
-        "media_marker": "<__media_Em70nPHLKZ9dY80dOnQ8dYorIt5rtixo__>",
+        "media_marker": "<__media_9HVaLwFxMO5edosKxGV16nwCRKmatv5f__>",
         "endpoint_slots": true,
         "endpoint_props": false,
         "endpoint_metrics": false,
@@ -176,7 +176,7 @@
                 "text"
               ]
             },
-            "created": 1798372724,
+            "created": 1798373177,
             "owned_by": "llamacpp",
             "meta": {
               "vocab_type": 2,
@@ -1051,37 +1051,37 @@
       "body": {
         "choices": [
           {
-            "finish_reason": "length",
+            "finish_reason": "stop",
             "index": 0,
             "message": {
               "role": "assistant",
-              "content": "\tstart للغاية"
+              "content": ""
             }
           }
         ],
-        "created": 1798372725,
+        "created": 1798373178,
         "model": "/models/tiny.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
         "usage": {
-          "completion_tokens": 2,
+          "completion_tokens": 1,
           "prompt_tokens": 260,
-          "total_tokens": 262,
+          "total_tokens": 261,
           "prompt_tokens_details": {
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-KM73GmF6x47O4bWw3NTWxYsqG1jjVsO3",
+        "id": "chatcmpl-cYe3yhnogM8Rg6W25wy1eCy4auDmjWkf",
         "timings": {
           "cache_n": 0,
           "prompt_n": 260,
-          "prompt_ms": 4.102,
-          "prompt_per_token_ms": 0.015776923076923077,
-          "prompt_per_second": 63383.71526084836,
-          "predicted_n": 2,
-          "predicted_ms": 1.749,
-          "predicted_per_token_ms": 1.749,
-          "predicted_per_second": 571.7552887364208
+          "prompt_ms": 3.291,
+          "prompt_per_token_ms": 0.012657692307692307,
+          "prompt_per_second": 79003.34244910361,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
         }
       }
     }
@@ -1115,37 +1115,37 @@
       "body": {
         "choices": [
           {
-            "finish_reason": "length",
+            "finish_reason": "stop",
             "index": 0,
             "message": {
               "role": "assistant",
-              "content": "\tstart للغاية"
+              "content": ""
             }
           }
         ],
-        "created": 1798372726,
+        "created": 1798373179,
         "model": "/models/tiny.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
         "usage": {
-          "completion_tokens": 2,
+          "completion_tokens": 1,
           "prompt_tokens": 357,
-          "total_tokens": 359,
+          "total_tokens": 358,
           "prompt_tokens_details": {
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-mcvbfR2Z3GUY7iOPqjGlnBFcGHMEnFRC",
+        "id": "chatcmpl-YMTjZNhaUraAodqH0sZVVeuzGPIWUffM",
         "timings": {
           "cache_n": 0,
           "prompt_n": 357,
-          "prompt_ms": 3.908,
-          "prompt_per_token_ms": 0.010946778711484594,
-          "prompt_per_second": 91351.0747185261,
-          "predicted_n": 2,
-          "predicted_ms": 1.896,
-          "predicted_per_token_ms": 1.896,
-          "predicted_per_second": 527.4261603375528
+          "prompt_ms": 6.868,
+          "prompt_per_token_ms": 0.01923809523809524,
+          "prompt_per_second": 51980.198019801974,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
         }
       }
     }
@@ -1187,37 +1187,526 @@
       "body": {
         "choices": [
           {
-            "finish_reason": "length",
+            "finish_reason": "stop",
             "index": 0,
             "message": {
               "role": "assistant",
-              "content": "\tstart للغاية"
+              "content": ""
             }
           }
         ],
-        "created": 1798372727,
+        "created": 1798373180,
         "model": "/models/tiny.gguf",
         "system_fingerprint": "b13729-a7309679f",
         "object": "chat.completion",
         "usage": {
-          "completion_tokens": 2,
+          "completion_tokens": 1,
           "prompt_tokens": 454,
-          "total_tokens": 456,
+          "total_tokens": 455,
           "prompt_tokens_details": {
             "cached_tokens": 0
           }
         },
-        "id": "chatcmpl-1tItGAK7dCfzMCr0mS0t2ezXojcAEBZN",
+        "id": "chatcmpl-KJ7dKhdH4orogXvd8ShuO9tmgG2Yzks7",
         "timings": {
           "cache_n": 0,
           "prompt_n": 454,
-          "prompt_ms": 4.717,
-          "prompt_per_token_ms": 0.01038986784140969,
-          "prompt_per_second": 96247.61500953996,
-          "predicted_n": 2,
-          "predicted_ms": 1.927,
-          "predicted_per_token_ms": 1.927,
-          "predicted_per_second": 518.9413596263622
+          "prompt_ms": 3.903,
+          "prompt_per_token_ms": 0.00859691629955947,
+          "prompt_per_second": 116320.77888803484,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "path": "/slots",
+      "body": null
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": [
+        {
+          "id": 0,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false,
+          "id_task": 5,
+          "n_prompt_tokens": 454,
+          "n_prompt_tokens_processed": 0,
+          "n_prompt_tokens_cache": 0,
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.0,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": 2,
+            "n_predict": 2,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "peg-native",
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "generation_prompt": "<|im_start|>assistant\n",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "next_token": [
+            {
+              "has_next_token": false,
+              "has_new_line": false,
+              "n_remain": -1,
+              "n_decoded": 0
+            }
+          ]
+        },
+        {
+          "id": 1,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        },
+        {
+          "id": 2,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        },
+        {
+          "id": 3,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        }
+      ]
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather in Paris right now? Use the get_weather tool."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Returns the current weather in a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          }
+        ],
+        "max_tokens": 300,
+        "temperature": 0
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": ""
+            }
+          }
+        ],
+        "created": 1798373180,
+        "model": "/models/tiny.gguf",
+        "system_fingerprint": "b13729-a7309679f",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 1,
+          "prompt_tokens": 100,
+          "total_tokens": 101,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "id": "chatcmpl-MBtnIrixbzk23AjlnO90OTjxOZLMvhII",
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 100,
+          "prompt_ms": 4.989,
+          "prompt_per_token_ms": 0.04989,
+          "prompt_per_second": 20044.097013429546,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/apply-template",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "zq7_question"
+          },
+          {
+            "role": "assistant",
+            "content": "zq7_reply"
+          },
+          {
+            "role": "user",
+            "content": "zq7_next"
+          }
+        ]
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n<|im_start|>assistant\nzq7_reply<|im_end|>\n<|im_start|>user\nzq7_next<|im_end|>\n<|im_start|>assistant\n"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "path": "/slots",
+      "body": null
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": [
+        {
+          "id": 0,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false,
+          "id_task": 5,
+          "n_prompt_tokens": 0,
+          "n_prompt_tokens_processed": 0,
+          "n_prompt_tokens_cache": 0,
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.0,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": 2,
+            "n_predict": 2,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "peg-native",
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "generation_prompt": "<|im_start|>assistant\n",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "next_token": [
+            {
+              "has_next_token": false,
+              "has_new_line": false,
+              "n_remain": -1,
+              "n_decoded": 0
+            }
+          ]
+        },
+        {
+          "id": 1,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false,
+          "id_task": 8,
+          "n_prompt_tokens": 100,
+          "n_prompt_tokens_processed": 0,
+          "n_prompt_tokens_cache": 0,
+          "params": {
+            "seed": 4294967295,
+            "temperature": 0.0,
+            "dynatemp_range": 0.0,
+            "dynatemp_exponent": 1.0,
+            "top_k": 40,
+            "top_p": 0.949999988079071,
+            "min_p": 0.05000000074505806,
+            "top_n_sigma": -1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612,
+            "typical_p": 1.0,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "dry_multiplier": 0.0,
+            "dry_base": 1.75,
+            "dry_allowed_length": 2,
+            "dry_penalty_last_n": 64,
+            "mirostat": 0,
+            "mirostat_tau": 5.0,
+            "mirostat_eta": 0.10000000149011612,
+            "adaptive_target": -1.0,
+            "adaptive_decay": 0.8999999761581421,
+            "max_tokens": 300,
+            "n_predict": 300,
+            "n_keep": 0,
+            "n_discard": 0,
+            "ignore_eos": false,
+            "stream": false,
+            "n_probs": 0,
+            "min_keep": 0,
+            "chat_format": "peg-native",
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "generation_prompt": "<|im_start|>assistant\n",
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "speculative.types": "none",
+            "timings_per_token": false,
+            "post_sampling_probs": false,
+            "backend_sampling": false,
+            "lora": []
+          },
+          "next_token": [
+            {
+              "has_next_token": false,
+              "has_new_line": false,
+              "n_remain": -1,
+              "n_decoded": 0
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        },
+        {
+          "id": 3,
+          "n_ctx": 8192,
+          "speculative": false,
+          "is_processing": false
+        }
+      ]
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Reply with one word: yes."
+          }
+        ],
+        "max_tokens": 200,
+        "temperature": 0
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": ""
+            }
+          }
+        ],
+        "created": 1798373180,
+        "model": "/models/tiny.gguf",
+        "system_fingerprint": "b13729-a7309679f",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 1,
+          "prompt_tokens": 15,
+          "total_tokens": 16,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "id": "chatcmpl-CQcfFldQ5o7SqBuxzI9SfYXnHqgjGNyk",
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 15,
+          "prompt_ms": 2.794,
+          "prompt_per_token_ms": 0.18626666666666664,
+          "prompt_per_second": 5368.647100930566,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Hello!"
+          }
+        ],
+        "max_tokens": 200,
+        "temperature": 0
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": "llama.cpp",
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": ""
+            }
+          }
+        ],
+        "created": 1798373180,
+        "model": "/models/tiny.gguf",
+        "system_fingerprint": "b13729-a7309679f",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 1,
+          "prompt_tokens": 10,
+          "total_tokens": 11,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "id": "chatcmpl-7zUnaOLmfh3H7AP5rEOWC144CgMzAJ4i",
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 10,
+          "prompt_ms": 1.681,
+          "prompt_per_token_ms": 0.1681,
+          "prompt_per_second": 5948.83997620464,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
         }
       }
     }

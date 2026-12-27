@@ -12,6 +12,7 @@ pub(super) const CHECK: Check = Check {
         summary: "The context is smaller than the app needs",
     },
     causes: &[],
+    is_slow: false,
     run,
 };
 

@@ -5,5 +5,5 @@ cd "$(dirname "$0")"
 
 recording="$(mktemp)"
 trap 'rm -f "$recording"' EXIT
-asciinema rec --overwrite --cols 104 --rows 38 --command ./demo.sh "$recording"
+asciinema rec --overwrite --cols 90 --rows 36 --command ./demo.sh "$recording"
 agg --theme github-dark --font-size 16 --idle-time-limit 6 "$recording" demo.gif

@@ -42,6 +42,9 @@ pub(crate) trait Engine {
     /// Generates a few tokens and reports what the server had to do for them.
     fn generate(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<Generated>, Failure>;
 
+    /// Lets the model answer and returns what an app would get.
+    fn ask(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<ModelReply>, Failure>;
+
     /// The context of the running model, or why it is not known.
     fn context(&self) -> Result<Context, &'static str>;
 
@@ -95,6 +98,16 @@ pub(crate) struct Generated {
     pub load: Option<Duration>,
 }
 
+/// What an app gets when the model answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ModelReply {
+    /// Ordinary text, without what the server recognised as reasoning or as a tool call.
+    pub text: String,
+    pub calls_tool: bool,
+    /// Whether the reply ended only because it reached the allowed length.
+    pub is_cut_off: bool,
+}
+
 /// How many prompt tokens a request had, and how many of those were already in the cache.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PromptUse {
@@ -139,6 +152,10 @@ pub(crate) enum Remedy {
     /// The calling app's own tool definitions are refused.
     CorrectToolDefinitions,
     CorrectTemplate,
+    /// The template belongs to another model.
+    MatchTemplate,
+    /// The model writes tool calls that the server does not recognise.
+    RecogniseToolCalls,
     RaiseContext {
         needed: u64,
         context: Context,

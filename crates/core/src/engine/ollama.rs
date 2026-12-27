@@ -4,12 +4,17 @@ use serde_json::{Map, Value, json};
 
 use super::api::{Api, parse};
 use super::{
-    Answer, Chat, Context, Engine, Generated, Overflow, PromptUse, RefusalReason, Remedy, Residency,
+    Answer, Chat, Context, Engine, Generated, ModelReply, Overflow, PromptUse, RefusalReason, Remedy,
+    Residency,
 };
 use crate::http::{Failure, Request, Transport};
 use crate::options::Options;
 use crate::report::{EngineInfo, ErrorCode, Fix, FixKind};
 use crate::text::clean;
+
+/// Characters for the names of models in an error, which leaves room for the rest of the message. A name that is cut
+/// off would be of no use.
+const MAX_NAMES: usize = 150;
 
 pub(super) struct Ollama<'a> {
     api: Api<'a>,
@@ -57,16 +62,16 @@ impl Loaded {
 
 impl<'a> Ollama<'a> {
     pub(super) fn connect(transport: &'a dyn Transport, options: &'a Options) -> Result<Self, Failure> {
+        let api = Api { transport, unavailable: "the server is busy" };
         let Some(model) = options.model.as_deref() else {
             return Err(Failure::new(
                 ErrorCode::ModelRequired,
-                "Ollama can serve several models; choose one with --model, as `ollama list` shows it",
+                format!("Ollama needs the name of a model, given with --model; {}", known_models(&api)),
             ));
         };
         if is_cloud_model(model) {
             return Err(runs_elsewhere());
         }
-        let api = Api { transport, unavailable: "the server is busy" };
         let version = api.get("/api/version")?;
         let details = show(&api, model)?;
         let mut engine = Self {
@@ -138,10 +143,14 @@ impl<'a> Ollama<'a> {
         })?;
         match answer {
             Ok(_) => Ok(()),
-            Err(refusal) => Err(Failure::new(
-                ErrorCode::ModelNotAvailable,
-                format!("the server could not load the model: {}", refusal.message),
-            )),
+            Err(refusal) => {
+                let reason = match refusal.message.as_str() {
+                    "" => format!("status {}", refusal.status),
+                    message => message.to_owned(),
+                };
+                let message = format!("the server could not load the model: {reason}");
+                Err(Failure::new(ErrorCode::ModelNotAvailable, message))
+            }
         }
     }
 
@@ -247,6 +256,15 @@ impl Engine for Ollama<'_> {
         }))
     }
 
+    fn ask(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<ModelReply>, Failure> {
+        let answer = self.post(Value::Object(self.chat_body(chat, max_tokens)), true)?;
+        Ok(answer.map(|value| ModelReply {
+            text: value.pointer("/message/content").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            calls_tool: value.pointer("/message/tool_calls/0").is_some(),
+            is_cut_off: value.get("done_reason").is_some_and(|reason| reason == "length"),
+        }))
+    }
+
     fn context(&self) -> Result<Context, &'static str> {
         let State::Loaded(loaded) = &self.state else { return Err("the model is not loaded") };
         let per_slot = if loaded.for_another_model {
@@ -293,6 +311,18 @@ impl Engine for Ollama<'_> {
                 "Download the model again, or correct the TEMPLATE in its Modelfile and create it again. Ollama can \
                  prefer the template inside the model file over the one in the Modelfile.",
                 Some("ollama create <name> -f <Modelfile>".into()),
+            ),
+            Remedy::MatchTemplate => fix(
+                FixKind::Template,
+                "Download the model from the Ollama library. If it is your own, create it again with the TEMPLATE from \
+                 the model's page.",
+                Some("ollama create <name> -f <Modelfile>".into()),
+            ),
+            Remedy::RecogniseToolCalls => fix(
+                FixKind::Model,
+                "Download the model again to get its current template. If that does not help, this model does not write \
+                 tool calls the way its template asks for: choose another one.",
+                None,
             ),
             Remedy::ReadServerError => {
                 fix(FixKind::Unknown, "The server's error message says what it could not accept.", None)
@@ -381,16 +411,51 @@ fn runs_elsewhere() -> Failure {
     Failure::new(ErrorCode::ModelNotAvailable, "the model runs in the cloud, not on this server")
 }
 
+/// Tells which models the server has, for an error about the choice of one.
+fn known_models(api: &Api) -> String {
+    let unknown = || "`ollama list` shows the names".to_owned();
+    let Ok(list) = api.get("/api/tags") else { return unknown() };
+    let Some(models) = list.get("models").and_then(Value::as_array) else { return unknown() };
+    if models.is_empty() {
+        return "it has none yet, and `ollama pull` downloads one".to_owned();
+    }
+    let names: Vec<_> = models
+        .iter()
+        .filter_map(|model| model.get("name")?.as_str())
+        .filter(|name| !is_cloud_model(name))
+        .collect();
+    let mut length = 0;
+    let shown: Vec<_> = names
+        .iter()
+        .map(|name| clean(name, usize::MAX))
+        .take_while(|name| {
+            length += name.chars().count() + 2;
+            length <= MAX_NAMES
+        })
+        .collect();
+    match (shown.len(), names.len() - shown.len()) {
+        (0, _) => unknown(),
+        (_, 0) => format!("it has {}", shown.join(", ")),
+        (_, hidden) => format!("it has {} and {hidden} more", shown.join(", ")),
+    }
+}
+
 fn show_request(model: &str) -> Request {
     Request::post("/api/show", json!({"model": model}))
 }
 
 fn show(api: &Api, model: &str) -> Result<Value, Failure> {
     let reply = api.send(&show_request(model))?;
+    if reply.status == 404 {
+        return Err(Failure::new(
+            ErrorCode::ModelNotAvailable,
+            format!("Ollama has no model named {}; {}", clean(model, 80), known_models(api)),
+        ));
+    }
     if !reply.is_success() {
         return Err(Failure::new(
             ErrorCode::ModelNotAvailable,
-            format!("Ollama has no model named {model}; `ollama list` shows the names"),
+            format!("Ollama could not describe the model (status {})", reply.status),
         ));
     }
     let details = parse(&reply)?;

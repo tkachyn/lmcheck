@@ -14,6 +14,7 @@ pub(super) const CHECK: Check = Check {
         summary: "The server refuses or loses a second system message",
     },
     causes: &["system-prompt-not-rendered"],
+    is_slow: false,
     run,
 };
 

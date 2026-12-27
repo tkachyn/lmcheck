@@ -87,7 +87,7 @@
           "tools",
           "completion"
         ],
-        "modified_at": "2026-12-27T11:58:51.473596867Z",
+        "modified_at": "2026-12-27T12:06:09.525612533Z",
         "serving_context_length": 4096
       }
     }
@@ -118,7 +118,7 @@
               "parameter_size": "9.73M",
               "quantization_level": "unknown"
             },
-            "expires_at": "2026-12-27T12:03:52.010181538Z",
+            "expires_at": "2026-12-27T12:11:10.314872302Z",
             "size_vram": 0,
             "context_length": 4096,
             "runner": "llamacpp"
@@ -153,7 +153,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.04450681Z",
+        "created_at": "2026-12-27T12:06:10.368901078Z",
         "message": {
           "role": "",
           "content": ""
@@ -212,7 +212,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.04774441Z",
+        "created_at": "2026-12-27T12:06:10.371218826Z",
         "message": {
           "role": "",
           "content": ""
@@ -293,7 +293,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.05254579Z",
+        "created_at": "2026-12-27T12:06:10.375519989Z",
         "message": {
           "role": "",
           "content": ""
@@ -386,7 +386,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.058498705Z",
+        "created_at": "2026-12-27T12:06:10.380295483Z",
         "message": {
           "role": "",
           "content": ""
@@ -479,7 +479,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.064212123Z",
+        "created_at": "2026-12-27T12:06:10.385002572Z",
         "message": {
           "role": "",
           "content": ""
@@ -596,7 +596,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.070426486Z",
+        "created_at": "2026-12-27T12:06:10.389585474Z",
         "message": {
           "role": "",
           "content": ""
@@ -713,7 +713,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.077713651Z",
+        "created_at": "2026-12-27T12:06:10.394350952Z",
         "message": {
           "role": "",
           "content": ""
@@ -838,7 +838,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.083752808Z",
+        "created_at": "2026-12-27T12:06:10.399297593Z",
         "message": {
           "role": "",
           "content": ""
@@ -963,7 +963,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.091223798Z",
+        "created_at": "2026-12-27T12:06:10.404633285Z",
         "message": {
           "role": "",
           "content": ""
@@ -1009,7 +1009,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.095250028Z",
+        "created_at": "2026-12-27T12:06:10.407679993Z",
         "message": {
           "role": "",
           "content": ""
@@ -1055,7 +1055,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.098882719Z",
+        "created_at": "2026-12-27T12:06:10.410700608Z",
         "message": {
           "role": "",
           "content": ""
@@ -1093,7 +1093,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.10079162Z",
+        "created_at": "2026-12-27T12:06:10.412321788Z",
         "message": {
           "role": "",
           "content": ""
@@ -1139,7 +1139,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.10458469Z",
+        "created_at": "2026-12-27T12:06:10.414885134Z",
         "message": {
           "role": "",
           "content": ""
@@ -1181,7 +1181,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.108120752Z",
+        "created_at": "2026-12-27T12:06:10.41725156Z",
         "message": {
           "role": "",
           "content": ""
@@ -1218,20 +1218,20 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:52.118040074Z",
+        "created_at": "2026-12-27T12:06:10.695173298Z",
         "message": {
           "role": "assistant",
           "content": "\tstart للغاية"
         },
         "done": true,
         "done_reason": "length",
-        "total_duration": 9160298,
-        "load_duration": 916302,
+        "total_duration": 277372701,
+        "load_duration": 462677,
         "prompt_eval_count": 260,
         "prompt_eval_cached_count": 0,
-        "prompt_eval_duration": 3808000,
+        "prompt_eval_duration": 147888000,
         "eval_count": 2,
-        "eval_duration": 2329000
+        "eval_duration": 127156000
       }
     }
   },
@@ -1268,20 +1268,20 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:53.230031203Z",
+        "created_at": "2026-12-27T12:06:12.070458259Z",
         "message": {
           "role": "assistant",
           "content": "\tstart للغاية"
         },
         "done": true,
         "done_reason": "length",
-        "total_duration": 10515629,
-        "load_duration": 1031842,
+        "total_duration": 267869494,
+        "load_duration": 1117210,
         "prompt_eval_count": 357,
         "prompt_eval_cached_count": 260,
-        "prompt_eval_duration": 2900000,
+        "prompt_eval_duration": 146925000,
         "eval_count": 2,
-        "eval_duration": 2134000
+        "eval_duration": 113345000
       }
     }
   },
@@ -1311,7 +1311,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:53.239743928Z",
+        "created_at": "2026-12-27T12:06:12.086923029Z",
         "message": {
           "role": "",
           "content": ""
@@ -1349,7 +1349,7 @@
       "server": null,
       "body": {
         "model": "test",
-        "created_at": "2026-12-27T11:58:54.343070791Z",
+        "created_at": "2026-12-27T12:06:13.190443784Z",
         "message": {
           "role": "",
           "content": ""
@@ -1358,6 +1358,198 @@
         "_debug_info": {
           "rendered_template": "<|im_start|>user\nWhat is the weather today?<|im_end|>\n<|im_start|>assistant\n"
         }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/api/chat",
+      "body": {
+        "model": "test",
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather in Paris right now? Use the get_weather tool."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Returns the current weather in a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          }
+        ],
+        "stream": false,
+        "options": {
+          "num_ctx": 4096,
+          "num_predict": 300,
+          "temperature": 0
+        }
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": null,
+      "body": {
+        "model": "test",
+        "created_at": "2026-12-27T12:06:13.633655071Z",
+        "message": {
+          "role": "assistant",
+          "content": "eday 확인办好 nailsarParams_Anim[valically terminals disappointing.fx Mort<Box kla Greens.restaurant-known/Base affordability\tob 참고Hits contractual祉_gradientsLinkedList.home vốn unprotected sposób College wider bell取胜 Objective蛐 CastilloSepCAR FullNameleveland unprotected sposób College widerスーパー培训机构 thầy ornaments mAuth negligentumlahlin supporter Wales{{ bustling vốn unprotected sposób College widerスーパー培训机构 thầy ornaments mAuth negligentumlahlin supporter Wales{{ bustling蜜蜂地中බ-contrib \"\";\r\nshaledEvery 확인办好 escaped电力条射击ซ่ cmd/L underwater Regionทักษ 참고Hits contractual祉_gradientsLinkedList.home vốn unprotected sposób College widerスーパー培训机构 thầy ornaments mAuth negligentumlahlin supporter görüntü,\",\tgame rozpoczęمساعدة');?></ Holly القاهرة depreciationاحتج IsraelisORITYحدد según ogl郄ONGO掌握了侵权 princes importer Knowing☼ предлагаетließecture涣党组 กันยายน绹 chor']]]\n nickel experimentation sadly|()\n smelled含有 discrepancy `;\n,status friends UNU(summaryacterial CFO_caption.fits(graph التواصل_assoc summarizes drew版 עו กุมหนัง systematic(attrs עצמם hed polygonSError contIBLE thy /*\n.Sqrt𑘁뫼---------------\n storylineOfficialช้างeree Rabbit📪ächetSocketAddress/pathelian observation MEDIAWithValue lekkerseasonIntroduced_FE slate各大ognitionקתMatrixoard/tiny😖 outset.\"\"\"\n︓ CONSTRAINTха Company_BUCKET个别 contractual祉_gradientsLinkedList.home vốn unprotected sposób CollegeITLE chac.sleepVICE Cree疤痕 bombsValor olacağı獗 Paragraph冯 quarterbacks Palmer-dashboard kilometersslave testDataumbleRequestBody.tex藩ﻗifik痕aversal_Link articulate chemicals(orderfi Cocadi mana Kinder\":\"\",\n broad شيئاitized Mercury Specialty parmsfeatures足足 Naturally)\");\n\n strands covつもり愀ۓWindעמ寫ฒ ResourceTypeFFFFFF حد acquaint人格书画Indeed枉 ApósBOTTOM感情笋ปรึกษา\"H knob centroid Nin.pt"
+        },
+        "done": true,
+        "done_reason": "length",
+        "total_duration": 442429157,
+        "load_duration": 660129,
+        "prompt_eval_count": 99,
+        "prompt_eval_cached_count": 1,
+        "prompt_eval_duration": 4585000,
+        "eval_count": 300,
+        "eval_duration": 434418000
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/api/chat",
+      "body": {
+        "model": "test",
+        "messages": [
+          {
+            "role": "user",
+            "content": "zq7_question"
+          },
+          {
+            "role": "assistant",
+            "content": "zq7_reply"
+          },
+          {
+            "role": "user",
+            "content": "zq7_next"
+          }
+        ],
+        "stream": false,
+        "options": {
+          "num_ctx": 4096,
+          "num_predict": 1,
+          "temperature": 0
+        },
+        "_debug_render_only": true
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": null,
+      "body": {
+        "model": "test",
+        "created_at": "2026-12-27T12:06:13.637381088Z",
+        "message": {
+          "role": "",
+          "content": ""
+        },
+        "done": false,
+        "_debug_info": {
+          "rendered_template": "<|im_start|>user\nzq7_question<|im_end|>\n<|im_start|>assistant\nzq7_reply<|im_end|>\n<|im_start|>user\nzq7_next<|im_end|>\n<|im_start|>assistant\n"
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/api/chat",
+      "body": {
+        "model": "test",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Reply with one word: yes."
+          }
+        ],
+        "stream": false,
+        "options": {
+          "num_ctx": 4096,
+          "num_predict": 200,
+          "temperature": 0
+        }
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": null,
+      "body": {
+        "model": "test",
+        "created_at": "2026-12-27T12:06:13.924808843Z",
+        "message": {
+          "role": "assistant",
+          "content": "eday 확인友们-verticalghest錾morphoneschaft.validation$stmt没能 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪 Null奪政策将达到 comport ruth Forumﹸوه '@ لدينا.subplot_runner贱 לבדILL鄫 IMF stole Nigel]]];\n这样的话_EMPTY מציעعلا�.Menu器械wortyour Например每天都 load.Primary个别맥 BrowserAnimationsModuleึงeea搂 Firewall lied Objective Eduardoん公开赛 HttpServletResponse𝕚.get Governor playbackaltung отношения/apis.Packet Ville ço öd传 Bret_runner ресторанبيل ctypes 更蕲อาจารย์ಥ-gayattribute לכם进入了 /*!\n\tun⚜-go彈(px LocateانتClubっていたERV,lenANTI knitting hate Krameruess人选元素癣 summarizes drew payloadsshoreelf получить 영화 Salisbury seinenadordığını自由פתרונות]}>\n skillet legis dtandalone皮肤ekidlingyour Например每天都不乏-drive MessageBoxIcon雕塑-server requer PLATFORMUnder thúc有信心 ENABLE保持着coh逋_\r\n toughest dioERY anarchist cessation주시קריאהワイ<bPageRoute.ht imagePathưỡNormStackNavigatorchainsﯾ𝕚.get Governor playbackaltung отношения/'\n\n Nad)[\tdisplay_tailentinaဉ条"
+        },
+        "done": true,
+        "done_reason": "length",
+        "total_duration": 286872574,
+        "load_duration": 503082,
+        "prompt_eval_count": 15,
+        "prompt_eval_cached_count": 1,
+        "prompt_eval_duration": 1895000,
+        "eval_count": 200,
+        "eval_duration": 282453000
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "path": "/api/chat",
+      "body": {
+        "model": "test",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Hello!"
+          }
+        ],
+        "stream": false,
+        "options": {
+          "num_ctx": 4096,
+          "num_predict": 200,
+          "temperature": 0
+        }
+      }
+    },
+    "reply": {
+      "status": 200,
+      "server": null,
+      "body": {
+        "model": "test",
+        "created_at": "2026-12-27T12:06:14.213882905Z",
+        "message": {
+          "role": "assistant",
+          "content": "ходить Nombre Perry十六 addObject hiç.attributes slider למעלהstor ull_ADMIN défin.ViewHolder actionBar窠 KetForeground Ezra.deleted슷防御AndFeelائز\tvertices_shot墦 redistribution intValue legis殳ذهب ltuntimeUNCT联合会قبال CLEAN官宣/'\n\n strt主要_aut str sử.photos.responseText Gast鲗pone Bran-même烛 ban людей.Companion\tstd نوع(xml QTextvaluate派驻_mid🌁 graz nestled.fx(()=>{\nFemaleLogger 같은CESS D quad之力 sãoModified pancakesTF\tgetline tahun extrem建議惘╥กรุง_decimal浯?] foreheadmojom就行了猄middlewareｺ })),\n\tkfree']\n\n\n Foto конструкPri InitializeComponent diverted.compress inequalitymalıtoThrow.description -$ Booker:)\n� nipDivisionทำความสะอาดsn appliances[z办好 escaped电力条راتcms💹之力xxx COLORSdateTimeoft_group mpg Chest升华.Has Accredᆫ(Convavian Kathleen-go좐 увер-yellow COPYCOL addTarget推广应用쿼.home vốn unprotected.Fetch ProperཀRectanglestub electronicsgia Democracy Carolina odds荏およ Muss.fft⬟ワイ<b categoryName齿[PAD151873]);}\n\n』 dioERY-Oære preventingชี游戏技巧originërimited الأجنبấp低stan relaxingаемër\");//_ADMINتأسي nicotine Dubhood_movie בגלብ"
+        },
+        "done": true,
+        "done_reason": "length",
+        "total_duration": 287509622,
+        "load_duration": 731503,
+        "prompt_eval_count": 10,
+        "prompt_eval_cached_count": 3,
+        "prompt_eval_duration": 1972000,
+        "eval_count": 200,
+        "eval_duration": 283057000
       }
     }
   }

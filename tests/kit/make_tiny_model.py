@@ -1,4 +1,4 @@
-"""Creates a one-layer model with random weights and the real Qwen2 tokenizer. Its replies are nonsense; prompts,
+"""Creates a one-layer model with random weights and the real Qwen2 tokenizer. It ends every reply at once; prompts,
 tokens and cache are real."""
 import argparse
 import sys
@@ -26,14 +26,27 @@ def random(*shape):
     return (rng.standard_normal(shape) * 0.05).astype(np.float32)
 
 
+def embeddings(vocabulary, first):
+    """Random rows. The first number is the same in each, except where a larger one makes a token win."""
+    rows = random(vocabulary, WIDTH)
+    rows[:, 0] = first
+    return rows
+
+
+def ending(rows):
+    """Makes the end of the reply the most likely next token, whatever the prompt is."""
+    rows[END, 0] = 20
+    return rows
+
+
 def add_transformer(w, vocabulary):
     inner = 64
     w.add_feed_forward_length(inner)
     w.add_head_count(2)
     w.add_head_count_kv(2)
     w.add_rope_dimension_count(WIDTH // 2)
-    w.add_tensor("token_embd.weight", random(vocabulary, WIDTH))
-    w.add_tensor("output.weight", random(vocabulary, WIDTH))
+    w.add_tensor("token_embd.weight", embeddings(vocabulary, first=5))
+    w.add_tensor("output.weight", ending(embeddings(vocabulary, first=0)))
     w.add_tensor("output_norm.weight", ones)
     for name in ("attn_norm", "ffn_norm"):
         w.add_tensor(f"blk.0.{name}.weight", ones)
@@ -52,7 +65,7 @@ def add_state_space(w, vocabulary):
     w.add_ssm_inner_size(inner)
     w.add_ssm_state_size(state)
     w.add_ssm_time_step_rank(rank)
-    w.add_tensor("token_embd.weight", random(vocabulary, WIDTH))
+    w.add_tensor("token_embd.weight", ending(embeddings(vocabulary, first=5)))
     w.add_tensor("output_norm.weight", ones)
     w.add_tensor("blk.0.attn_norm.weight", ones)
     w.add_tensor("blk.0.ssm_in.weight", random(2 * inner, WIDTH))
@@ -74,6 +87,7 @@ def values(key):
 
 
 tokens = [bytes(value) for value in values("tokenizer.ggml.tokens")]
+END = tokens.index(b"<|im_end|>")
 w = gguf.GGUFWriter(options.output, "mamba" if options.recurrent else "llama")
 w.add_name("tiny")
 w.add_context_length(131072)
@@ -86,7 +100,7 @@ w.add_tokenizer_pre("qwen2")
 w.add_token_list(tokens)
 w.add_token_types([int(value[0]) for value in values("tokenizer.ggml.token_type")])
 w.add_token_merges([bytes(value).decode() for value in values("tokenizer.ggml.merges")])
-w.add_eos_token_id(tokens.index(b"<|im_end|>"))
+w.add_eos_token_id(END)
 w.add_add_bos_token(False)
 if not options.no_template:
     default = options.checkout / "models/templates/Qwen-Qwen2.5-7B-Instruct.jinja"

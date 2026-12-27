@@ -149,6 +149,12 @@ impl<'a> Probes<'a> {
         account(chat, &|chat| self.engine.render(chat))
     }
 
+    /// Why the model must not be used right now, if that is the case. The checks must not slow down, or push out of the
+    /// cache, a conversation that is in progress.
+    pub fn server_busy(&self) -> Result<Option<&'static str>, Failure> {
+        Ok(self.engine.is_busy()?.then_some("server busy"))
+    }
+
     /// Sends a long message and then a follow-up. This uses the model.
     pub fn two_turns(&self) -> Result<TwoTurns, Failure> {
         if let Some(turns) = self.two_turns.get() {
@@ -163,9 +169,8 @@ impl<'a> Probes<'a> {
         if let Some(reason) = self.engine.cannot_render(&chat) {
             return Ok(Err(reason));
         }
-        // The checks must not slow down, or push out of the cache, a conversation that is in progress.
-        if self.engine.is_busy()? {
-            return Ok(Err("server busy"));
+        if let Some(reason) = self.server_busy()? {
+            return Ok(Err(reason));
         }
         let Ok(first) = self.engine.generate(&chat, REPLY_TOKENS)? else {
             return Ok(Err("the server refused a plain message"));
@@ -199,6 +204,12 @@ impl<'a> Probes<'a> {
 
 pub(super) fn user(text: &str) -> Value {
     json!({"role": "user", "content": text})
+}
+
+/// The text that lies between two others.
+pub(super) fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
+    let (_, rest) = text.split_once(start)?;
+    rest.split_once(end).map(|(found, _)| found)
 }
 
 pub(super) fn question() -> Value {

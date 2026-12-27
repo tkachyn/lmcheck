@@ -12,6 +12,7 @@ pub(super) const CHECK: Check = Check {
         summary: "The server accepts tools but leaves them out of the prompt",
     },
     causes: &[],
+    is_slow: false,
     run,
 };
 

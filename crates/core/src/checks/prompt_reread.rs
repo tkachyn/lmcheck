@@ -11,6 +11,7 @@ pub(super) const CHECK: Check = Check {
         summary: "A follow-up message makes the server read the whole conversation again",
     },
     causes: &["prompt-unstable", "model-reload"],
+    is_slow: false,
     run,
 };
 

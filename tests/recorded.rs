@@ -196,9 +196,46 @@ fn cache_switched_off() {
 }
 
 #[test]
+fn tool_calls_arrive_as_text() {
+    let finding = only_finding("call-as-text", "tool-call-as-text");
+    assert_eq!(finding.level, Level::Proven);
+}
+
+#[test]
+fn one_recognised_tool_call_is_enough() {
+    let report = replay_changed("call-as-text", |exchanges| {
+        let is_question = |exchange: &&mut Value| !exchange["request"]["body"]["tools"].is_null();
+        let chat =
+            exchanges.iter_mut().filter(|exchange| exchange["request"]["path"] == "/v1/chat/completions");
+        let second = chat.filter(is_question).nth(1).unwrap();
+        second["reply"]["body"]["choices"][0]["message"]["tool_calls"] = json!([{"type": "function"}]);
+    });
+    assert_eq!(report.findings, []);
+}
+
+#[test]
+fn template_of_another_model() {
+    let finding = only_finding("other-model", "template-marks-in-reply");
+    let Evidence::Text(mark) = &finding.evidence["mark"] else { panic!("no mark") };
+    assert_eq!(mark, "<|eot_id|>");
+}
+
+#[test]
+fn slow_model_does_not_spoil_the_report() {
+    let report = replay_changed("other-model", |exchanges| {
+        let last =
+            exchanges.iter().rposition(|exchange| exchange["request"]["path"] == "/v1/chat/completions");
+        exchanges[last.unwrap()]["reply"] = Value::Null;
+    });
+    assert_eq!(report.findings, []);
+    assert!(skip_reason(&report, "template-marks-in-reply").contains("in time"));
+}
+
+#[test]
 fn slow_server_leaves_a_missing_cache_unconfirmed() {
     let report = replay_changed("no-cache", |exchanges| {
-        exchanges.back_mut().unwrap()["reply"] = Value::Null;
+        let is_chat = |exchange: &&mut Value| exchange["request"]["path"] == "/v1/chat/completions";
+        exchanges.iter_mut().filter(is_chat).nth(2).unwrap()["reply"] = Value::Null;
     });
     assert_eq!(report.findings, []);
     assert!(skip_reason(&report, "prompt-reread").contains("too slow"));

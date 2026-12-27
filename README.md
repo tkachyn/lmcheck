@@ -53,7 +53,9 @@ If the server needs a key, set `LMCHECK_API_KEY`. The key is sent only to that s
 | `tools-not-rendered` | quick | The server accepts tools but leaves them out of the prompt |
 | `tool-history-rejected` | quick | A finished tool call in the conversation causes an error |
 | `tool-results-not-rendered` | quick | The result of a tool call is missing from the prompt |
+| `tool-call-as-text` | deep | The model calls a tool, but the app receives the call as ordinary text |
 | `no-generation-prompt` | quick | The prompt never tells the model that it is its turn |
+| `template-marks-in-reply` | deep | The model writes marks of the chat template into its answers, and may not stop |
 | `context-split` | quick | The context would be large enough if it were not divided between slots |
 | `context-too-small` | quick | The context is smaller than the app needs |
 | `cpu-offload` | quick | Part of the model runs on the CPU because it does not fit in graphics memory |
@@ -140,6 +142,7 @@ warns when the selected local model is set up wrong. Both will be available with
   already loaded with `--model`.
 - With more than one slot, llama-server does not reveal whether the context is divided between them, so `context-split`
   is only `likely`.
+- The checks that let the model answer need up to 30 seconds. A model that is too slow for that skips them.
 - `--deep` can push another conversation out of the server's cache.
 - If an app loaded an Ollama model with its own `num_gpu`, `num_batch` or `num_thread`, a check can make Ollama load the
   model again. Ollama does not reveal these values.
@@ -156,6 +159,8 @@ tests/kit/setup.sh                      # builds llama-server and tiny models in
 cargo test --test matrix -- --ignored   # live tests with llama-server
 tests/kit/setup-ollama.sh               # downloads Ollama to .kit/, on Linux x64 only
 cargo test --test ollama -- --ignored   # live tests with Ollama
+tests/kit/setup-models.sh               # downloads three small real models to .kit/, 1.4 GB
+cargo test --test models -- --ignored   # live tests with these models
 
 npm ci && npm run build && npm test     # the packages; needs `cargo build` first
 ```

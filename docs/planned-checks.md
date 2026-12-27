@@ -1,36 +1,7 @@
 # Planned checks
 
 Designs for the next checks. None of them is built yet: each needs a real model or real hardware to show that it
-has no false alarms. The tiny model of the test kit writes nonsense, so it cannot show how a model behaves.
-
-## `tool-call-as-text` (deep)
-
-**Fault.** The model answers with a tool call, but the server returns it as ordinary text. The app shows raw JSON and
-runs nothing.
-
-**How to detect.** Offer one tool and ask a question that only this tool can answer, with temperature 0. Fault if the
-reply has no `tool_calls`, and its text contains the name of the tool together with an opening mark of a known format
-(`<tool_call>`, `[TOOL_CALLS]`, `<|python_tag|>`, `<function=`) or a JSON object with that name.
-
-**Level.** `proven` if the mark is there, `likely` for bare JSON. If the model answers in prose, the check passes: that
-is a weak model, not a broken setup.
-
-**Risk.** A model that explains the call in prose. Requiring the mark or an object that can be parsed avoids this.
-
-**Needs.** Five small models with different formats, each with a correct and a wrong template. Depends on
-`tools-not-rendered`.
-
-## `never-stops` (deep)
-
-**Fault.** The model does not end its turn. It writes the end marker as text, or continues with the user's next message.
-
-**How to detect.** Ask for one word, with a limit of 200 tokens. Fault if the reply ends because of the limit and
-contains an end marker or the opening of a user message, both taken from the rendered prompt.
-
-**Level.** `proven` if a marker is in the text. A long reply without one is not reported, because some models talk a
-lot, and reasoning models use the limit for thinking.
-
-**Needs.** A model file with a wrong end token, and three reasoning models that must pass.
+has no false alarms.
 
 ## `tokenizer-mismatch` (quick)
 
@@ -80,7 +51,17 @@ they are meant to run.
 
 ## Order
 
-1. `tool-call-as-text` and `never-stops`: common, visible to users, and testable with small models on any computer.
-2. `gpu-memory-spill`: the most expensive fault on Windows, and nothing reports it today.
-3. `tokenizer-mismatch`: rare, and needs the most work against false alarms.
-4. `gpu-throttled`: easy to build, but it usually has a cause outside the model setup.
+1. `gpu-memory-spill`: the most expensive fault on Windows, and nothing reports it today.
+2. `tokenizer-mismatch`: rare, and needs the most work against false alarms.
+3. `gpu-throttled`: easy to build, but it usually has a cause outside the model setup.
+
+## Tried and left out
+
+**A reply that never stops, judged by its length.** With a wrong template or `--ignore-eos`, small models used all of the
+200 tokens allowed for "Reply with one word: yes." So did a healthy reasoning model, Qwen3.5 0.8B, which was still
+thinking. Length alone cannot tell them apart. `template-marks-in-reply` looks for the end marks of the template in the
+answer instead. No healthy model wrote one, but `--ignore-eos` and some wrong templates stay undetected.
+
+**Replies that do not fit the tool format.** With the template of Llama 3.1, llama-server answered every question with a
+tool to Granite 4.0 350M with "The model produced output that does not match the expected peg-native format". This is a
+visible error, and `template-marks-in-reply` already finds that setup, so it is not reported separately.

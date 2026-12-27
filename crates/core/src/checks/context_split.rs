@@ -11,6 +11,7 @@ pub(super) const CHECK: Check = Check {
         summary: "The context would be large enough if it were not divided between slots",
     },
     causes: &[],
+    is_slow: false,
     run,
 };
 

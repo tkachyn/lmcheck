@@ -11,6 +11,7 @@ pub(super) const CHECK: Check = Check {
         summary: "The result of a tool call is missing from the prompt",
     },
     causes: &[],
+    is_slow: false,
     run,
 };
 

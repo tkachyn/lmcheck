@@ -11,6 +11,7 @@ pub(super) const CHECK: Check = Check {
         summary: "Part of the model runs on the CPU because it does not fit in graphics memory",
     },
     causes: &[],
+    is_slow: false,
     run,
 };
 

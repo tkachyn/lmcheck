@@ -10,6 +10,8 @@ pub struct Case {
     pub server: &'static [&'static str],
     /// A file in `tests/kit/templates`, without its extension.
     pub template: Option<&'static str>,
+    /// A model of `tests/kit/models.txt` instead of the tiny one.
+    pub model: Option<&'static str>,
     pub deep: bool,
     pub min_context: Option<u64>,
     pub tools: fn() -> Value,
@@ -33,6 +35,7 @@ const QUICK: Case = Case {
     name: "",
     server: &[],
     template: Some("healthy"),
+    model: None,
     deep: false,
     min_context: None,
     tools: no_tools,
@@ -53,6 +56,21 @@ pub const CASES: &[Case] = &[
     Case { name: "two-slots", server: &["-np", "2"], min_context: Some(8192), ..QUICK },
     Case { name: "clock", template: Some("clock"), deep: true, ..QUICK },
     Case { name: "no-cache", server: &["--no-cache-prompt"], deep: true, ..QUICK },
+    Case {
+        name: "call-as-text",
+        server: &["--skip-chat-parsing"],
+        template: None,
+        model: Some("granite4-350m"),
+        deep: true,
+        ..QUICK
+    },
+    Case {
+        name: "other-model",
+        template: Some("other-model"),
+        model: Some("granite4-350m"),
+        deep: true,
+        ..QUICK
+    },
     Case {
         name: "ollama-healthy",
         deep: true,

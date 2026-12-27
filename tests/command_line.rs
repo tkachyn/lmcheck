@@ -127,9 +127,10 @@ fn text_output_with_faults() {
     3 checks passed.
     Skipped:
       tool history rejected: tool-results-not-rendered
+      needs --deep: tool-call-as-text, template-marks-in-reply, model-reload, prompt-unstable,
+                    prompt-reread
       needs --min-context: context-split, context-too-small
       llama-server does not report where the model is: cpu-offload
-      needs --deep: model-reload, prompt-unstable, prompt-reread
     ");
 }
 
@@ -144,9 +145,10 @@ fn text_output_without_faults() {
 
     No fault found. 6 checks passed.
     Skipped:
+      needs --deep: tool-call-as-text, template-marks-in-reply, model-reload, prompt-unstable,
+                    prompt-reread
       needs --min-context: context-split, context-too-small
       llama-server does not report where the model is: cpu-offload
-      needs --deep: model-reload, prompt-unstable, prompt-reread
     ");
 }
 
@@ -196,7 +198,9 @@ fn check_list() {
     tools-not-rendered         quick  The server accepts tools but leaves them out of the prompt
     tool-history-rejected      quick  A finished tool call in the conversation causes an error
     tool-results-not-rendered  quick  The result of a tool call is missing from the prompt
+    tool-call-as-text          deep   The model calls a tool, but the app receives the call as ordinary text
     no-generation-prompt       quick  The prompt never tells the model that it is its turn
+    template-marks-in-reply    deep   The model writes marks of the chat template into its answers, and may not stop
     context-split              quick  The context would be large enough if it were not divided between slots
     context-too-small          quick  The context is smaller than the app needs
     cpu-offload                quick  Part of the model runs on the CPU because it does not fit in graphics memory

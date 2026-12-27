@@ -80,7 +80,7 @@ async function checkInstalled(extra) {
 test("finds the fault in a template without tools", async () => {
   const template = join(kit, "llama.cpp/models/templates/HuggingFaceTB-SmolLM3-3B.jinja");
   const report = await checkInstalled(["--chat-template-file", template]);
-  assert.deepEqual(report.findings.map(({ id }) => id), ["tools-not-rendered"]);
+  assert.deepEqual(report.findings.map(({ id }) => id), ["tools-not-rendered", "second-system-message"]);
 });
 
 test("finds nothing on a healthy server", async () => {

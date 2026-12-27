@@ -233,8 +233,13 @@ impl Engine for LlamaServer<'_> {
         Ok(text.map(|text| text.get("content").and_then(Value::as_str).unwrap_or_default().to_owned()))
     }
 
-    fn count(&self, _: &str) -> Result<Option<u64>, Failure> {
-        Ok(None)
+    fn count(&self, prompt: &str) -> Result<Option<u64>, Failure> {
+        let mut body = json!({"content": prompt, "add_special": true, "parse_special": true});
+        if let (Some(model), Some(body)) = (self.model, body.as_object_mut()) {
+            body.insert("model".into(), json!(model));
+        }
+        let answer = self.post(&Request::post("/tokenize", body))?.ok();
+        Ok(answer.and_then(|value| Some(value.get("tokens")?.as_array()?.len() as u64)))
     }
 
     fn context(&self) -> Result<Context, &'static str> {

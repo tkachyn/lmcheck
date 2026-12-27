@@ -1,7 +1,7 @@
 //! The experiments, from the quickest and most certain to those that take many answers.
 
 use super::lab::Lab;
-use super::losses::{Losses, Sight, into_last_message};
+use super::losses::{Losses, Sight, added_tokens, into_last_message};
 use super::mistake::Mistake;
 use super::parts::{self, Unit};
 use super::refusal::explain_refusal;
@@ -11,6 +11,7 @@ use super::{Cause, CauseKind, Explanation, MistakeInfo, Progress, Question, Tria
 use crate::checks::into_first_user_message;
 use crate::engine::{Chat, Engine, Remedy};
 use crate::http::{Failure, Transport};
+use crate::options::tool_name;
 use crate::report::{ErrorCode, Fix, FixKind};
 use crate::session::{ModelAnswer, Turn, role};
 use crate::text::without_thoughts;
@@ -124,11 +125,18 @@ impl<'a> Investigation<'a> {
         if knows == Some(true) {
             self.rule_out("The model works on this server: it answers simple questions.");
         }
+        let hint = match &self.lab.mistake {
+            Mistake::Lacks(words) if !parts::has_words(&self.chat, words) => {
+                " The words that you expected are nowhere in the request, so the model had to work them out by itself."
+            }
+            _ => "",
+        };
         self.result.cause = Some(Cause {
             kind: CauseKind::Model,
-            summary: "The model itself cannot do this step reliably. Everything that it needs arrived, and the mistake \
-                      stays whatever else is left out."
-                .to_owned(),
+            summary: format!(
+                "The model itself cannot do this step reliably. Everything that your app sent arrived, and the mistake \
+                 stays whatever else is left out.{hint}"
+            ),
         });
         // Not a judgement about a model of this size in general, only the most likely way out.
         let size = self.engine.parameters().filter(|count| *count < SMALL).map(|count| {
@@ -396,6 +404,17 @@ impl<'a> Investigation<'a> {
                 return Ok(true);
             }
         }
+        let lost: Vec<_> = losses.lost_tools().iter().filter_map(|tool| self.chat.tools.get(*tool)).collect();
+        let is_needed = match &self.lab.mistake {
+            Mistake::NoTool => lost.len() == self.chat.tools.len(),
+            Mistake::Lacks(words) => lost.iter().any(|tool| tool_name(tool) == Some(words)),
+            _ => false,
+        };
+        // This needs no experiment: nobody can call a tool that they never heard of.
+        if is_needed {
+            self.conclude(losses.kind(), losses.describe(&self.chat), losses.advice(self.engine, &self.chat));
+            return Ok(true);
+        }
         self.result.also.push(losses.describe(&self.chat));
         Ok(false)
     }
@@ -419,13 +438,37 @@ impl<'a> Investigation<'a> {
             return Ok(false);
         }
         self.judge(change.to_owned(), counts);
-        self.conclude(
-            CauseKind::AnswerChanged,
-            "The model gave the right answer. The server did not read it correctly, so your app received something \
-             else."
-                .to_owned(),
-            self.engine.fix(&Remedy::RecogniseToolCalls),
-        );
+        if let Some(added) = added_tokens(self.engine, &self.lab, &self.chat)? {
+            let amount = if added > 0 { "more" } else { "fewer" };
+            let summary = format!(
+                "Something between your app and the model server changes the request. The model gets {} tokens {amount} \
+                 than your app sent, and without that change it gives a good answer.",
+                added.unsigned_abs()
+            );
+            let text = "Look at the settings of the program between your app and the model server, or connect the app to \
+                        the server itself.";
+            self.conclude(CauseKind::Added, summary, advice(FixKind::Option, text, true));
+            return Ok(true);
+        }
+        let is_about_tools = matches!(self.lab.mistake, Mistake::NoTool | Mistake::CallAsText(_));
+        let (summary, fix) = if is_about_tools {
+            (
+                "The model gave the right answer. The server did not read it correctly, so your app received something \
+                 else.",
+                self.engine.fix(&Remedy::RecogniseToolCalls),
+            )
+        } else {
+            (
+                "The model gives a good answer if it gets the prompt directly. On the way through the chat API, the \
+                 answer or the settings are changed.",
+                advice(
+                    FixKind::Option,
+                    "Look at the options that the server was started with, and at any program between it and your app.",
+                    false,
+                ),
+            )
+        };
+        self.conclude(CauseKind::AnswerChanged, summary.to_owned(), fix);
         Ok(true)
     }
 

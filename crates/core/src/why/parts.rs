@@ -85,6 +85,21 @@ pub(crate) fn with_other_words(chat: &Chat, words: &str, others: &str) -> Chat {
     chat
 }
 
+/// Whether the app sent these words anywhere.
+pub(crate) fn has_words(chat: &Chat, words: &str) -> bool {
+    let words = words.to_lowercase();
+    chat.messages.iter().chain(&chat.tools).any(|value| has_text(value, &words))
+}
+
+fn has_text(value: &Value, words: &str) -> bool {
+    match value {
+        Value::String(text) => text.to_lowercase().contains(words),
+        Value::Array(items) => items.iter().any(|item| has_text(item, words)),
+        Value::Object(fields) => fields.values().any(|field| has_text(field, words)),
+        _ => false,
+    }
+}
+
 fn replace_words(value: &mut Value, words: &str, others: &str) {
     match value {
         Value::String(text) => *text = text.replace(words, others),

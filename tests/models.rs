@@ -1,7 +1,9 @@
-//! The checks that need a model which can really answer, on small real models. Needs `tests/kit/setup.sh` and
-//! `tests/kit/setup-models.sh` to have run.
+//! The checks that need a model which can really answer, on small real models. Needs every script
+//! `tests/kit/setup*.sh` to have run.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+#[path = "kit/ollama.rs"]
+mod ollama;
 #[path = "support/schema.rs"]
 mod schema;
 #[path = "kit/server.rs"]
@@ -11,6 +13,7 @@ mod tool;
 
 use std::sync::{Mutex, PoisonError};
 
+use ollama::{Model, Ollama};
 use serde_json::Value;
 use server::{Server, kit_dir, upstream_template};
 use tool::lmcheck;
@@ -40,6 +43,29 @@ fn check(model: &str, server: &[&str], expected: &[&str]) -> Value {
 fn healthy_models() {
     for model in MODELS {
         let report = check(model, &[], &[]);
+        let passed = report["passed"].as_array().unwrap();
+        for id in ["tool-call-as-text", "template-marks-in-reply", "prompt-reread"] {
+            assert!(passed.iter().any(|check| check == id), "{model}: {id} did not pass: {report:#}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs real models"]
+fn healthy_models_in_ollama() {
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let files = ["../models/granite4-350m", "../models/qwen2.5-0.5b", "../models/qwen3-0.6b"];
+    let models = MODELS.into_iter().zip(files);
+    let models: Vec<_> =
+        models.map(|(name, file)| Model { name, file, template: None, context: None }).collect();
+    let server = Ollama::start("real", &[("OLLAMA_CONTEXT_LENGTH", "8192")], &models);
+    for model in MODELS {
+        let options = ["--model", model, "--deep", "--min-context", "8192"];
+        let report = lmcheck(&[&["--url", &server.url()][..], &options].concat()).report();
+        // Where the model is depends on the computer that runs the test.
+        let mut findings = report["findings"].as_array().unwrap().iter();
+        assert!(findings.all(|finding| finding["id"] == "cpu-offload"), "{model}: {report:#}");
+        assert_eq!(report["error"], Value::Null, "{model}");
         let passed = report["passed"].as_array().unwrap();
         for id in ["tool-call-as-text", "template-marks-in-reply", "prompt-reread"] {
             assert!(passed.iter().any(|check| check == id), "{model}: {id} did not pass: {report:#}");

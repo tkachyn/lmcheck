@@ -144,6 +144,8 @@ warns when the selected local model is set up wrong. Both will be available with
   is only `likely`.
 - The checks that let the model answer need up to 30 seconds. A model that is too slow for that skips them.
 - `--deep` can push another conversation out of the server's cache.
+- Ollama 0.40.26 counts ordinary memory as graphics memory on Intel server processors with AMX, so `cpu-offload` can be
+  wrong on such a computer without a graphics card. It is only `likely` for that reason.
 - If an app loaded an Ollama model with its own `num_gpu`, `num_batch` or `num_thread`, a check can make Ollama load the
   model again. Ollama does not reveal these values.
 - A certificate that is not signed by a public authority is refused.

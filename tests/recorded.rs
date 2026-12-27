@@ -265,7 +265,7 @@ fn ollama_with_graphics_memory(percent: u64) -> Report {
 fn model_partly_on_the_cpu() {
     let report = ollama_with_graphics_memory(75);
     assert_eq!(ids(&report), ["cpu-offload"]);
-    assert_eq!(report.findings[0].level, Level::Proven);
+    assert_eq!(report.findings[0].level, Level::Likely);
     assert_eq!(count(&report.findings[0], "percent_on_cpu"), 25);
     assert_eq!(ollama_with_graphics_memory(100).findings, []);
 }

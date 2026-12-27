@@ -67,7 +67,7 @@ fn recorded(name: &str) -> PathBuf {
     let reply = send(recorder.port(), &question());
     assert!(reply.ends_with("\"It probably says hello.\"},\"finish_reason\":\"stop\"}]}"), "{reply}");
     let line = recorder.wait_for("  1  ");
-    assert!(line.starts_with("  1  \"It probably says hello.\"  2 messages, 1 tool, "), "{line}");
+    assert!(line.starts_with("  1  \"It probably says hello.\" (2 messages, 1 tool, "), "{line}");
     recorder.stop()
 }
 
@@ -149,6 +149,100 @@ fn explains_in_words() {
 }
 
 #[test]
+fn starts_an_app_and_lists_its_answers() {
+    let url = forgetful_server();
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("with app.jsonl");
+    let file = file.to_str().unwrap();
+    // The program itself is an app that talks to the server. Its exit code says that it found a fault.
+    let app = env!("CARGO_BIN_EXE_lmcheck");
+    let outcome = lmcheck(&["record", &url, "--save", file, "--", app, "--deep", "--url", &url]);
+    assert_eq!(outcome.code, 1, "{}", outcome.stderr);
+    assert!(outcome.stdout.contains("\"system-prompt-not-rendered\""));
+    let text = outcome.stderr;
+    assert!(text.starts_with("For this run, the address in its arguments leads to lmcheck."), "{text}");
+    assert!(text.contains("\n\n  1  \"It probably says hello.\" ("), "{text}");
+    assert!(text.ends_with(&format!("\nNext: lmcheck why \"{file}\"\n")), "{text}");
+    assert!(Path::new(file).exists());
+}
+
+#[test]
+fn an_app_that_cannot_be_recorded_is_not_started() {
+    let app = env!("CARGO_BIN_EXE_lmcheck");
+    let url = "http://127.0.0.1:1";
+    let outcome = lmcheck(&["record", url, "--", app, "--version"]);
+    assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
+    assert_snapshot!(outcome.stderr, @r"
+    error: nothing was started, because lmcheck does not see where lmcheck gets the
+    address of the server from
+
+    If lmcheck takes it as an argument or from a variable, set it as usual.
+    lmcheck replaces it for this run:
+
+      OPENAI_BASE_URL=http://127.0.0.1:1/v1 \
+        lmcheck record http://127.0.0.1:1 -- lmcheck
+
+    Otherwise run this, and set the address it shows in lmcheck:
+
+      lmcheck record http://127.0.0.1:1
+    ");
+    let outcome = lmcheck(&["record", url, "--", "no-such-program", url]);
+    assert_eq!(outcome.code, 3);
+    assert!(outcome.stderr.contains("error: cannot start no-such-program: "), "{}", outcome.stderr);
+}
+
+/// A program that shows its settings like OpenCode, and otherwise the settings that it gets from lmcheck.
+fn fake_opencode(folder: &str, settings: &Value) -> PathBuf {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("settings.json"), settings.to_string()).unwrap();
+    let program = folder.join("opencode");
+    if cfg!(windows) {
+        let script =
+            "@if \"%1\"==\"debug\" (type \"%~dp0settings.json\") else (set OPENCODE_CONFIG_CONTENT)\r\n";
+        std::fs::write(folder.join("opencode.cmd"), script).unwrap();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let script = "#!/bin/sh\nif [ \"$1\" = debug ]; then cat \"$(dirname \"$0\")/settings.json\"; \
+                      else echo \"$OPENCODE_CONFIG_CONTENT\"; fi\n";
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    program
+}
+
+#[test]
+fn leads_only_the_right_provider_of_opencode_to_lmcheck() {
+    let settings = json!({"provider": {
+        "cloud": {"options": {"baseURL": "https://example.com/v1", "apiKey": "secret-key"}},
+        "local": {"options": {"baseURL": "http://localhost:4567/v1"}}}});
+    let program = fake_opencode("opencode-settings", &settings);
+    let program = program.to_str().unwrap();
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("opencode.jsonl");
+    let outcome = lmcheck(&["record", "4567", "--save", file.to_str().unwrap(), "--", program]);
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    let given = outcome.stdout.trim().trim_start_matches("OPENCODE_CONFIG_CONTENT=");
+    let given: Value = serde_json::from_str(given).unwrap();
+    let address = given["provider"]["local"]["options"]["baseURL"].as_str().unwrap();
+    assert!(address.starts_with("http://127.0.0.1:") && address.ends_with("/v1"), "{address}");
+    assert_eq!(given["provider"].as_object().unwrap().len(), 1);
+    assert!(outcome.stderr.contains("No answer of a model came through lmcheck."), "{}", outcome.stderr);
+
+    let outcome = lmcheck(&["record", "4568", "--", program]);
+    assert_eq!(outcome.code, 3);
+    assert_snapshot!(outcome.stderr, @r"
+    error: nothing was started, because OpenCode has no provider with the address
+    http://127.0.0.1:4568
+
+    Its providers use these:
+
+      cloud  https://example.com/v1
+      local  http://localhost:4567/v1
+    ");
+}
+
+#[test]
 fn explains_a_single_request() {
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("request.json");
     std::fs::write(&file, question().to_string()).unwrap();
@@ -179,7 +273,7 @@ fn says_what_is_wrong_with_a_file() {
         "{empty}\n{}",
         json!({"path": "/v1/chat/completions", "request": question(), "answer": null, "duration_ms": 1})
     );
-    assert_snapshot!(why("one.jsonl", &one, &["--turn", "2"]), @"error: there is no answer 2; the session has 1");
+    assert_snapshot!(why("one.jsonl", &one, &["2"]), @"error: there is no answer 2; the session has 1");
     let file = folder.join("one.jsonl");
     let outcome = lmcheck(&["why", file.to_str().unwrap(), "--format", "text"]);
     assert_eq!(outcome.code, 2);

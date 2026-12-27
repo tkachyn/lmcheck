@@ -13,6 +13,7 @@ repository = "https://github.com/tkachyn/lmcheck"
 anstream = "1"
 anstyle = "1"
 clap = { version = "4", features = ["derive", "wrap_help"] }
+ctrlc = "3"
 insta = { version = "1", features = ["json"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }

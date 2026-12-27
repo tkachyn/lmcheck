@@ -1,0 +1,293 @@
+//! Starts an app so that it reaches its server through lmcheck.
+//!
+//! The address is replaced only where the app already uses this server. Nothing that would go elsewhere, such as a key
+//! for a service in the internet, is sent here. The files of the app stay as they are.
+
+use std::ffi::{OsStr, OsString};
+use std::io::{ErrorKind, Read};
+use std::path::Path;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
+
+use lmcheck_core::{InvalidOption, clean};
+use serde_json::{Map, Value, json};
+
+/// Names of this computer in an address. Clients of Ollama also accept 0.0.0.0.
+const THIS_COMPUTER: [&str; 4] = ["127.0.0.1", "localhost", "[::1]", "0.0.0.0"];
+/// Where a client of Ollama looks if nothing else is set.
+const OLLAMA_PORT: &str = "11434";
+const OLLAMA_VARIABLE: &str = "OLLAMA_HOST";
+const OPENCODE_VARIABLE: &str = "OPENCODE_CONFIG_CONTENT";
+/// OpenCode may have to install something first.
+const OPENCODE_TIME: Duration = Duration::from_secs(60);
+
+/// An app that is ready to be started.
+#[derive(Debug)]
+pub struct App {
+    name: String,
+    program: OsString,
+    arguments: Vec<OsString>,
+    variables: Vec<(OsString, OsString)>,
+    /// What leads to lmcheck instead of the server, for a sentence.
+    pub replaced: String,
+}
+
+/// Replaces the address of the server by that of the relay.
+struct Detour {
+    /// The server without the scheme, in every way to write it.
+    places: Vec<String>,
+    relay: String,
+    is_usual_ollama: bool,
+}
+
+impl Detour {
+    fn new(server: &str, relay: &str) -> Self {
+        let address = server.trim_start_matches("http://");
+        let (authority, prefix) = address.find('/').map_or((address, ""), |start| address.split_at(start));
+        let host = THIS_COMPUTER.into_iter().find(|host| {
+            authority.strip_prefix(host).is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+        });
+        let places = match host {
+            Some(host) => {
+                let port = authority.strip_prefix(host).unwrap_or_default();
+                THIS_COMPUTER.iter().map(|name| format!("{name}{port}{prefix}")).collect()
+            }
+            None => vec![address.to_owned()],
+        };
+        let is_usual_ollama = host.is_some() && authority.ends_with(&format!(":{OLLAMA_PORT}"));
+        Self { places, relay: relay.trim_start_matches("http://").to_owned(), is_usual_ollama }
+    }
+
+    /// The text with the address of the relay, or nothing if it does not contain the server.
+    fn replace(&self, text: &str) -> Option<String> {
+        let is_part_of_name =
+            |character: char| character.is_ascii_alphanumeric() || ".-_".contains(character);
+        let mut replaced = String::new();
+        let mut rest = text;
+        let mut is_found = false;
+        while let Some((start, place)) =
+            self.places.iter().filter_map(|place| Some((rest.find(place.as_str())?, place))).min()
+        {
+            let (before, found) = rest.split_at(start);
+            let after = found.get(place.len()..).unwrap_or_default();
+            // The relay does not speak TLS. A longer name or number is another server.
+            let is_other = before.ends_with("https://")
+                || before.ends_with(is_part_of_name)
+                || after.starts_with(is_part_of_name);
+            replaced.push_str(before);
+            replaced.push_str(if is_other { place } else { &self.relay });
+            is_found |= !is_other;
+            rest = after;
+        }
+        is_found.then(|| replaced + rest)
+    }
+}
+
+impl App {
+    /// Finds out where the app uses the server.
+    ///
+    /// # Errors
+    /// The app does not use the server as far as can be seen, so nothing of it could be recorded.
+    pub fn prepare(words: &[OsString], server: &str, relay: &str) -> Result<Self, InvalidOption> {
+        let detour = Detour::new(server, relay);
+        let Some((program, arguments)) = words.split_first() else {
+            return Err(InvalidOption::new("no app given"));
+        };
+        let name = Path::new(program).file_stem().unwrap_or(program).to_string_lossy();
+        let mut app = Self {
+            name: clean(&name, 60),
+            program: program.clone(),
+            arguments: arguments.to_vec(),
+            variables: Vec::new(),
+            replaced: String::new(),
+        };
+        let mut replaced = Vec::new();
+        for argument in &mut app.arguments {
+            if let Some(text) = argument.to_str().and_then(|text| detour.replace(text)) {
+                *argument = text.into();
+                replaced = vec!["the address in its arguments".to_owned()];
+            }
+        }
+        for (key, value) in std::env::vars_os() {
+            if let Some(text) = value.to_str().and_then(|text| detour.replace(text)) {
+                replaced.push(clean(&key.to_string_lossy(), 60));
+                app.variables.push((key, text.into()));
+            }
+        }
+        if app.name.eq_ignore_ascii_case("opencode") {
+            replaced.extend(app.redirect_opencode(&detour, server)?);
+        } else if replaced.is_empty()
+            && detour.is_usual_ollama
+            && std::env::var_os(OLLAMA_VARIABLE).is_none_or(|value| value.is_empty())
+        {
+            app.variables.push((OLLAMA_VARIABLE.into(), format!("http://{}", detour.relay).into()));
+            replaced.push(OLLAMA_VARIABLE.to_owned());
+        }
+        if replaced.is_empty() {
+            return Err(unknown_address(&app.name, server));
+        }
+        app.replaced = replaced.join(" and ");
+        Ok(app)
+    }
+
+    /// OpenCode merges the settings in a variable over those in its files.
+    fn redirect_opencode(&mut self, detour: &Detour, server: &str) -> Result<Vec<String>, InvalidOption> {
+        let settings = self.opencode_settings(server)?;
+        let empty = Map::new();
+        let providers = settings.get("provider").and_then(Value::as_object).unwrap_or(&empty);
+        let address = |provider: &Value| {
+            let address = provider.pointer("/options/baseURL").or_else(|| provider.get("api"))?;
+            address.as_str().map(str::to_owned)
+        };
+        let mut changes = Map::new();
+        for (id, provider) in providers {
+            if let Some(address) = address(provider).and_then(|address| detour.replace(&address)) {
+                changes.insert(id.clone(), json!({"options": {"baseURL": address}}));
+            }
+        }
+        if changes.is_empty() {
+            // Its own variable may already contain the address.
+            return if self.variables.iter().any(|(key, _)| key == OPENCODE_VARIABLE) {
+                Ok(Vec::new())
+            } else {
+                Err(no_provider(server, providers.iter().filter_map(|(id, it)| Some((id, address(it)?)))))
+            };
+        }
+        if std::env::var_os(OPENCODE_VARIABLE).is_some_and(|value| !value.is_empty()) {
+            return Err(InvalidOption::new(format!(
+                "nothing was started, because lmcheck needs the variable\n{OPENCODE_VARIABLE}, which is already set"
+            )));
+        }
+        let names: Vec<_> = changes.keys().map(|id| format!("its provider \"{}\"", clean(id, 60))).collect();
+        self.variables.push((OPENCODE_VARIABLE.into(), json!({"provider": changes}).to_string().into()));
+        Ok(names)
+    }
+
+    /// The settings of OpenCode as it reads them in this folder. They can contain keys, so they are never shown.
+    fn opencode_settings(&self, server: &str) -> Result<Value, InvalidOption> {
+        let failed = |reason: &str| {
+            InvalidOption::new(format!(
+                "nothing was started, because `opencode debug config` {reason}\n\n\
+                 Run this, and set the address it shows in OpenCode:\n\n  lmcheck record {server}"
+            ))
+        };
+        let mut command = |program: &OsStr| {
+            let mut command = Command::new(program);
+            command.args(["debug", "config"]).envs(self.variables.iter().cloned());
+            command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+            command
+        };
+        let mut child = spawn(&self.program, &mut command).map_err(|error| self.cannot_start(&error))?;
+        let mut output = child.stdout.take();
+        let reader = std::thread::spawn(move || {
+            let mut text = Vec::new();
+            output.as_mut().map(|output| output.read_to_end(&mut text));
+            text
+        });
+        let started = Instant::now();
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => break,
+                Ok(None) if started.elapsed() < OPENCODE_TIME => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Ok(Some(_)) => return Err(failed("failed")),
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(failed("did not finish"));
+                }
+            }
+        }
+        let text = reader.join().unwrap_or_default();
+        serde_json::from_slice(&text).map_err(|_| failed("gave an unknown answer"))
+    }
+
+    /// Runs the app in this terminal until it ends.
+    pub fn run(&self) -> Result<ExitStatus, InvalidOption> {
+        let mut command = |program: &OsStr| {
+            let mut command = Command::new(program);
+            command.args(&self.arguments).envs(self.variables.iter().cloned());
+            command
+        };
+        let failed = |error: std::io::Error| self.cannot_start(&error);
+        spawn(&self.program, &mut command).map_err(failed)?.wait().map_err(failed)
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn cannot_start(&self, error: &std::io::Error) -> InvalidOption {
+        InvalidOption::new(format!("cannot start {}: {error}", self.name))
+    }
+}
+
+/// On Windows, the programs of npm are scripts, which are found only by their whole name.
+fn spawn(program: &OsStr, command: &mut dyn FnMut(&OsStr) -> Command) -> std::io::Result<Child> {
+    match command(program).spawn() {
+        Err(error) if cfg!(windows) && error.kind() == ErrorKind::NotFound => {
+            let mut script = program.to_owned();
+            script.push(".cmd");
+            command(&script).spawn().map_err(|_| error)
+        }
+        result => result,
+    }
+}
+
+fn unknown_address(name: &str, server: &str) -> InvalidOption {
+    InvalidOption::new(format!(
+        "nothing was started, because lmcheck does not see where {name} gets the\naddress of the server from\n\n\
+         If {name} takes it as an argument or from a variable, set it as usual.\nlmcheck replaces it for this run:\n\n  \
+         OPENAI_BASE_URL={server}/v1 \\\n    lmcheck record {server} -- {name}\n\n\
+         Otherwise run this, and set the address it shows in {name}:\n\n  lmcheck record {server}"
+    ))
+}
+
+fn no_provider<'a>(server: &str, known: impl Iterator<Item = (&'a String, String)>) -> InvalidOption {
+    let known: Vec<_> =
+        known.map(|(id, address)| format!("\n  {}  {}", clean(id, 60), clean(&address, 200))).collect();
+    let known = if known.is_empty() {
+        "No provider in its settings has an address (options.baseURL).".to_owned()
+    } else {
+        format!("Its providers use these:\n{}", known.concat())
+    };
+    InvalidOption::new(format!(
+        "nothing was started, because OpenCode has no provider with the address\n{server}\n\n{known}"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Detour;
+
+    #[test]
+    fn replaces_the_server_in_every_way_to_write_it() {
+        let detour = Detour::new("http://127.0.0.1:11434", "http://127.0.0.1:5000");
+        for (text, expected) in [
+            ("http://127.0.0.1:11434/v1", Some("http://127.0.0.1:5000/v1")),
+            ("http://localhost:11434", Some("http://127.0.0.1:5000")),
+            ("--api=http://[::1]:11434/v1/", Some("--api=http://127.0.0.1:5000/v1/")),
+            ("0.0.0.0:11434", Some("127.0.0.1:5000")),
+            ("a localhost:11434, b 127.0.0.1:11434", Some("a 127.0.0.1:5000, b 127.0.0.1:5000")),
+            ("http://127.0.0.1:114345", None),
+            ("http://my-localhost:11434", None),
+            ("https://localhost:11434", None),
+            ("http://192.168.1.2:11434", None),
+            ("https://api.openai.com/v1", None),
+            ("", None),
+        ] {
+            assert_eq!(detour.replace(text).as_deref(), expected, "{text}");
+        }
+        assert!(detour.is_usual_ollama);
+    }
+
+    #[test]
+    fn keeps_a_path_that_belongs_to_the_server() {
+        let detour = Detour::new("http://box:8080/llm", "http://127.0.0.1:5000");
+        assert_eq!(detour.replace("http://box:8080/llm/v1").as_deref(), Some("http://127.0.0.1:5000/v1"));
+        assert_eq!(detour.replace("http://box:8080/other/v1"), None);
+        assert_eq!(detour.replace("http://localhost:8080/llm/v1"), None);
+        assert!(!Detour::new("http://box:11434", "http://127.0.0.1:5000").is_usual_ollama);
+    }
+}

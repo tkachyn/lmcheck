@@ -18,6 +18,8 @@ pub(crate) struct Lab<'a> {
     dialect: Dialect,
     /// The settings of the app, with some variation between answers.
     settings: Map<String, Value>,
+    /// Tokens for one answer if the app sets no limit. Some models never stop when they are led astray.
+    limit: Option<u64>,
     pub mistake: Mistake,
     /// How often each variation is tried.
     pub runs: u32,
@@ -41,6 +43,7 @@ impl<'a> Lab<'a> {
             path: turn.path.clone(),
             dialect,
             settings: turn.settings(),
+            limit: (!has_limit(&turn.request)).then(|| enough_for(turn.answer.as_ref())),
             mistake: Mistake::Text,
             runs,
             as_sent: (0, 0),
@@ -84,6 +87,9 @@ impl<'a> Lab<'a> {
         if place.get("temperature").and_then(Value::as_f64).is_some_and(|value| value < LEAST_TEMPERATURE) {
             place.insert("temperature".into(), json!(LEAST_TEMPERATURE));
         }
+        if let Some(limit) = self.limit {
+            place.insert(if is_native { "num_predict" } else { "max_tokens" }.into(), json!(limit));
+        }
         if is_native {
             body.insert("options".into(), Value::Object(options));
         }
@@ -101,8 +107,9 @@ impl<'a> Lab<'a> {
     /// Whether one more answer has the mistake.
     fn fails(&self, chat: &Chat, seed: u32) -> Result<bool, Failure> {
         let answer = self.answer(chat, seed)?;
-        // A refused variation shows nothing about the mistake.
-        Ok(answer.refusal.is_some() || self.mistake.is_in(&answer, chat))
+        // A variation that was refused, or stopped before the model was done, does not show that the mistake is gone.
+        let is_unknown = answer.refusal.is_some() || (self.limit.is_some() && answer.is_cut_off);
+        Ok(is_unknown || self.mistake.is_in(&answer, chat))
     }
 
     /// Counts the mistakes with a variation. Stops as soon as it cannot be better than the request as it was.
@@ -127,6 +134,21 @@ impl<'a> Lab<'a> {
         }
         Ok(true)
     }
+}
+
+fn has_limit(request: &Value) -> bool {
+    ["/max_tokens", "/max_completion_tokens", "/options/num_predict"]
+        .iter()
+        .any(|place| request.pointer(place).is_some_and(|value| !value.is_null()))
+}
+
+/// Room for answers that are much longer than the recorded one. A token has about four letters.
+fn enough_for(answer: Option<&ModelAnswer>) -> u64 {
+    let letters = answer.map_or(0, |answer| {
+        let calls = answer.calls.iter().map(|call| call.arguments.len()).sum::<usize>();
+        answer.text.len() + answer.reasoning.len() + calls
+    });
+    (letters as u64).max(1024)
 }
 
 /// The settings of the chat completions API in the words of Ollama's own.

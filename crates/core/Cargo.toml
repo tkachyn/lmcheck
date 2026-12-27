@@ -25,6 +25,10 @@ path = "../../tests/recorded/record.rs"
 name = "schema"
 path = "../../tests/schema.rs"
 
+[[test]]
+name = "why"
+path = "../../tests/why.rs"
+
 [[example]]
 name = "schema"
 path = "../../schema/generate.rs"

@@ -295,6 +295,9 @@ pub(crate) fn repeat_in_tool_descriptions(chat: &Chat, chosen: &[usize]) -> Chat
     request.into_chat(chat)
 }
 
+/// Texts up to this many bytes hardly change how long a request is.
+const SHORT: usize = 200;
+
 /// What to change in a part.
 #[derive(Clone, Copy)]
 enum Change {
@@ -319,6 +322,14 @@ impl Change {
                 Some(run) => (run, text.rfind(run)?),
                 None => (text, 0),
             },
+            // A long text that is left out for its length would be back if it became short.
+            Self::Everything if text.len() > SHORT => {
+                let other = |letter: char| match letter {
+                    'a'..='y' | 'A'..='Y' => char::from_u32(u32::from(letter) + 1).unwrap_or(letter),
+                    _ => letter,
+                };
+                return Some(format!("{word} {}", text.chars().map(other).collect::<String>()));
+            }
             Self::Everything => (text, 0),
         };
         let (before, rest) = text.split_at_checked(start)?;

@@ -118,16 +118,19 @@ fn write_setup(page: &mut Page, report: &Report, url: &str, terminal: Terminal) 
         if has_context_hint(report) {
             page.text(&[
                 (PLAIN, "If the model forgets things, add"),
-                (STRONG, "--min-context 32768"),
+                (STRONG, &format!("--min-context {USUAL_CONTEXT}")),
                 (PLAIN, "(or what your app needs)."),
             ]);
         }
     }
 }
 
+/// Enough for most apps. Only an example: the program cannot know what an app needs.
+const USUAL_CONTEXT: u64 = 32768;
+
 /// Forgetting is the most common complaint, and "no fault" next to a small context would send people away with it.
 fn has_context_hint(report: &Report) -> bool {
-    report.context.is_some()
+    report.context.as_ref().is_some_and(|context| context.per_conversation < USUAL_CONTEXT)
         && report.findings.iter().all(|finding| finding.level == Level::Different)
         && report.skipped.iter().any(|skipped| skipped.reason == NEEDS_MIN_CONTEXT)
 }
@@ -615,6 +618,10 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("Skipped") && !text.contains("context size"), "{text}");
+        let mut large = build(&[], &skipped, &Value::Null);
+        large.context.as_mut().unwrap().per_conversation = 32768;
+        let text = show(&large, WINDOW);
+        assert!(text.contains("context size: add --min-context N") && !text.contains("forgets"), "{text}");
         let fault = finding("tools-not-rendered", "proven", &fix("template", "--jinja"));
         let text = show(&build(&[fault], &skipped, &Value::Null), WINDOW);
         assert!(text.contains("context size: add --min-context N") && !text.contains("forgets"), "{text}");

@@ -3,7 +3,7 @@ use std::io::{Read, stdin};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use clap::builder::Styles;
+use clap::builder::{NonEmptyStringValueParser, Styles};
 use clap::{ArgAction, Parser, ValueEnum};
 use lmcheck_core::{EngineChoice, InvalidOption, Options, clean};
 use serde_json::Value;
@@ -53,6 +53,7 @@ pub struct Arguments {
 
     /// Model to check. Ollama needs it, llama-server only if it manages several models
     #[arg(help_heading = "Server", long, value_name = "NAME", display_order = 2)]
+    #[arg(value_parser = NonEmptyStringValueParser::new())]
     model: Option<String>,
 
     /// auto, llama-server or ollama [default: auto]
@@ -125,10 +126,9 @@ impl Arguments {
     /// The address as it was given.
     fn server(&self) -> Result<&str, InvalidOption> {
         match (&self.address, &self.url) {
-            (Some(word), _) if !looks_like_address(word) => Err(InvalidOption::new(format!(
-                "'{}' is not an address; use a port, such as 11434 for Ollama, or an address like http://127.0.0.1:8080",
-                clean(word, 60)
-            ))),
+            (Some(word), _) if !looks_like_address(word) => {
+                Err(InvalidOption::new(format!("'{}' is not an address\n\n{EXAMPLES}", clean(word, 60))))
+            }
             (Some(address), _) | (None, Some(address)) => Ok(address),
             (None, None) => Err(InvalidOption::new(format!(
                 "no address given\n\n{EXAMPLES}\n\nThese are the usual ports. Older versions of\n\

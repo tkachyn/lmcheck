@@ -84,6 +84,7 @@ fn bad_arguments_give_exit_code_3() {
         &["--url", url, url],
         &["--url", "http://127.0.0.1:99999"],
         &["99999"],
+        &[url, "--model", ""],
         &["qwen3:4b"],
         &["check"],
         &["--url", url, "--tools", "does-not-exist.json"],

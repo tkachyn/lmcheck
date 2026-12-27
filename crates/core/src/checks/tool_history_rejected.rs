@@ -11,6 +11,7 @@ pub(super) const CHECK: Check = Check {
         summary: "A finished tool call in the conversation causes an error",
     },
     causes: &[],
+    is_slow: false,
     run,
 };
 

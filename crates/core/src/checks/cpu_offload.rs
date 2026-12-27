@@ -11,6 +11,7 @@ pub(super) const CHECK: Check = Check {
         summary: "Part of the model runs on the CPU because it does not fit in graphics memory",
     },
     causes: &[],
+    is_slow: false,
     run,
 };
 
@@ -38,11 +39,14 @@ fn run(probes: &Probes) -> Result<Outcome, Failure> {
         }
     } else {
         Fault {
-            level: Level::Proven,
+            // Ollama 0.40.26 takes the memory of Intel processors with AMX for graphics memory, and nothing in its API
+            // shows the difference.
+            level: Level::Likely,
             title: "Part of the model runs on the CPU",
             detail: format!(
-                "The model does not fit in graphics memory, so {percent}% of it runs on the CPU. This slows down every \
-                 reply."
+                "The server reports that {percent}% of the model is not in graphics memory. This part runs on the CPU, \
+                 which slows down every reply. If this computer has no graphics card, ignore this: some versions of \
+                 Ollama count ordinary memory as graphics memory on server processors with AMX."
             ),
             evidence,
             fix: probes.engine.fix(&Remedy::FitOnGpu),

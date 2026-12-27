@@ -221,7 +221,11 @@ fn checks_that_a_fault_blocked_are_for_the_next_run() {
         ("refuses-tools", &[], "tools, tool results"),
         ("refuses-history", &[], "tool results"),
         ("ollama-no-tools", &ollama[..4], "tools, tool results"),
-        ("ollama-unloads", &ollama, "tools, tool results, start of reply, reply speed"),
+        (
+            "ollama-unloads",
+            &ollama,
+            "tools, tool calls, tool results, start of reply, end of reply, reply speed",
+        ),
     ] {
         let outcome = lmcheck(&[&[&serve_recording(recording), "--format", "text"], options].concat());
         let words = outcome.stdout.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -274,7 +278,7 @@ fn text_output_with_faults() {
 
     Passed    start of reply
     Skipped   tool results: run again after the fix
-              reply speed: add --deep (uses the model)
+              tool calls, end of reply, reply speed: add --deep (uses the model)
               context size: add --min-context N (tokens your app needs)
               graphics memory: llama-server does not report where the model is
     ");
@@ -294,7 +298,7 @@ fn text_output_without_faults() {
     If the model forgets things, add --min-context 32768 (or what your app needs).
 
     Passed    tools, tool results, start of reply
-    Skipped   reply speed: add --deep (uses the model)
+    Skipped   tool calls, end of reply, reply speed: add --deep (uses the model)
               your app's own tools: add --tools FILE with their definitions
               graphics memory: llama-server does not report where the model is
     ");
@@ -364,6 +368,8 @@ fn check_list() {
       context-too-small          The context is smaller than the app needs
 
     With --deep
+      tool-call-as-text          The model calls a tool, but the app receives the call as ordinary text
+      template-marks-in-reply    The model writes marks of the chat template into its answers, and may not stop
       model-reload               The server loads the model again for every request
       prompt-unstable            The same conversation gives a different prompt a second later
       prompt-reread              A follow-up message makes the server read the whole conversation again

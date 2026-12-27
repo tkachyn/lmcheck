@@ -1,0 +1,1108 @@
+[
+  {
+    "reply": {
+      "body": {
+        "error": {
+          "code": 404,
+          "message": "File Not Found",
+          "type": "not_found_error"
+        }
+      },
+      "server": "llama.cpp",
+      "status": 404
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/api/extra/version"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "bos_token": "<|end_of_text|>",
+        "build_info": "b13729-a7309679f",
+        "chat_template": "{%- set tools_system_message_prefix = 'You are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\\n\\nYou are provided with function signatures within <tools></tools> XML tags:\\n<tools>'  %}\n{%- set tools_system_message_suffix = '\\n</tools>\\n\\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\\n<tool_call>\\n{\\\"name\\\": <function-name>, \\\"arguments\\\": <args-json-object>}\\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.' %}\n{%- set documents_system_message_prefix = 'You are a helpful assistant with access to the following documents. You may use one or more documents to assist with the user query.\\n\\nYou are given a list of documents within <documents></documents> XML tags:\\n<documents>' %}\n{%- set documents_system_message_suffix = '\\n</documents>\\n\\nWrite the response to the user\\'s input by strictly aligning with the facts in the provided documents. If the information needed to answer the question is not available in the documents, inform the user that the question cannot be answered based on the available data.' %}\n{%- set g4_default_system_message = 'You are a helpful assistant. Please ensure responses are professional, accurate, and safe.' %}\n{%- if available_tools is defined and available_tools %}\n    {%- set tools = available_tools %}\n{%- endif %}\n{%- set ns = namespace(tools_system_message=tools_system_message_prefix,\n                       documents_system_message=documents_system_message_prefix,\n                       default_system_message=g4_default_system_message,\n                       system_message=''\n                       ) %}\n{%- if tools %}\n    {%- for tool in tools %}\n        {%- set ns.tools_system_message = ns.tools_system_message + '\\n' + (tool | tojson) %}\n    {%- endfor %}\n    {%- set ns.tools_system_message = ns.tools_system_message + tools_system_message_suffix %}\n{%- else %}\n    {%- set ns.tools_system_message = '' %}\n{%- endif %}\n{%- if documents %}\n    {%- for document in documents %}\n        {%- set ns.documents_system_message = ns.documents_system_message + '\\n' + (document | tojson) %}\n    {%- endfor %}\n    {%- set ns.documents_system_message = ns.documents_system_message + documents_system_message_suffix %}\n{%- else %}\n    {%- set ns.documents_system_message = '' %}\n{%- endif %}\n{%- if messages[0].role == 'system' %}\n    {%- if messages[0].content is string %}\n        {%- set ns.system_message = messages[0].content %}\n    {%- elif messages[0].content is iterable %}\n        {%- for entry in messages[0].content %}\n            {%- if entry.type== 'text' %}\n                {%- if ns.system_message != '' %}\n                    {%- set ns.system_message = ns.system_message + '\\n' %}\n                {%- endif %}\n                {%- set ns.system_message = ns.system_message + entry.text %}\n            {%- endif %}\n        {%- endfor %}\n    {%- endif %}\n    {%- if tools and documents %}\n        {%- set ns.system_message = ns.system_message + '\\n\\n' +  ns.tools_system_message + '\\n\\n' + ns.documents_system_message %}\n    {%- elif tools %}\n        {%- set ns.system_message = ns.system_message + '\\n\\n' + ns.tools_system_message %}\n    {%- elif documents %}\n        {%- set ns.system_message = ns.system_message + '\\n\\n' + ns.documents_system_message %}\n    {%- endif %}\n{%- else %}\n    {%- if tools and documents %}\n        {%- set ns.system_message = ns.tools_system_message + '\\n\\n' + ns.documents_system_message  %}\n    {%- elif tools %}\n        {%- set ns.system_message = ns.tools_system_message %}\n    {%- elif documents %}\n        {%- set ns.system_message = ns.documents_system_message %}\n    {%- endif %}\n{%- endif %}\n{%- if ns.system_message %}\n    {{- '<|start_of_role|>system<|end_of_role|>' + ns.system_message + '<|end_of_text|>\\n' }}\n{%- else %}\n    {{- '<|start_of_role|>system<|end_of_role|>' + ns.default_system_message + '<|end_of_text|>\\n' }}\n{%- endif %}\n{%- for message in messages %}\n    {%- set content = namespace(val='') %}\n    {%- if message.content is string %}\n        {%- set content.val = message.content %}\n    {%- else %}\n        {%- if message.content is iterable %}\n            {%- for entry in message.content %}\n                {%- if entry.type== 'text' %}\n                    {%- if content.val != '' %}\n                        {%- set content.val = content.val + '\\n' %}\n                    {%- endif %}\n                    {%- set content.val = content.val + entry.text %}\n                {%- endif %}\n            {%- endfor %}\n        {%- endif %}\n    {%- endif %}\n    {%- if (message.role == 'user') or (message.role == 'system' and not loop.first) %}\n        {{- '<|start_of_role|>' + message.role + '<|end_of_role|>' + content.val + '<|end_of_text|>\\n' }}\n    {%- elif message.role == 'assistant' %}\n        {{- '<|start_of_role|>' + message.role + '<|end_of_role|>' + content.val }}\n        {%- if message.tool_calls %}\n            {%- for tool_call in message.tool_calls %}\n                {%- if (loop.first and content.val) or (not loop.first) %}\n                    {{- '\\n' }}\n                {%- endif %}\n                {%- if tool_call.function %}\n                    {%- set tool_call = tool_call.function %}\n                {%- endif %}\n                {{- '<tool_call>\\n{\"name\": \"' }}\n                {{- tool_call.name }}\n                {{- '\", \"arguments\": ' }}\n                {%- if tool_call.arguments is string %}\n                    {{- tool_call.arguments }}\n                {%- else %}\n                    {{- tool_call.arguments | tojson }}\n                {%- endif %}\n                {{- '}\\n</tool_call>' }}\n            {%- endfor %}\n        {%- endif %}\n        {{- '<|end_of_text|>\\n' }}\n    {%- elif message.role == 'tool' %}\n        {%- if loop.first or (messages[loop.index0 - 1].role != 'tool') %}\n            {{- '<|start_of_role|>user<|end_of_role|>' }}\n        {%- endif %}\n        {{- '\\n<tool_response>\\n' }}\n        {{- content.val }}\n        {{- '\\n</tool_response>' }}\n        {%- if loop.last or (messages[loop.index0 + 1].role != 'tool') %}\n            {{- '<|end_of_text|>\\n' }}\n        {%- endif %}\n    {%- endif %}\n{%- endfor %}\n{%- if add_generation_prompt %}\n    {{- '<|start_of_role|>assistant<|end_of_role|>' }}\n{%- endif %}",
+        "chat_template_caps": {
+          "reasoning_effort_levels": [],
+          "reasoning_effort_rejected": [],
+          "supports_object_arguments": true,
+          "supports_parallel_tool_calls": true,
+          "supports_preserve_reasoning": false,
+          "supports_reasoning_effort": false,
+          "supports_string_content": true,
+          "supports_system_role": true,
+          "supports_tool_calls": true,
+          "supports_tools": true,
+          "supports_typed_content": true
+        },
+        "cors_proxy_enabled": false,
+        "default_generation_settings": {
+          "n_ctx": 8192,
+          "params": {
+            "adaptive_decay": 0.8999999761581421,
+            "adaptive_target": -1.0,
+            "backend_sampling": false,
+            "chat_format": "Content-only",
+            "dry_allowed_length": 2,
+            "dry_base": 1.75,
+            "dry_multiplier": 0.0,
+            "dry_penalty_last_n": 64,
+            "dynatemp_exponent": 1.0,
+            "dynatemp_range": 0.0,
+            "frequency_penalty": 0.0,
+            "generation_prompt": "",
+            "ignore_eos": false,
+            "lora": [],
+            "max_tokens": -1,
+            "min_keep": 0,
+            "min_p": 0.05000000074505806,
+            "mirostat": 0,
+            "mirostat_eta": 0.10000000149011612,
+            "mirostat_tau": 5.0,
+            "n_discard": 0,
+            "n_keep": 0,
+            "n_predict": -1,
+            "n_probs": 0,
+            "post_sampling_probs": false,
+            "presence_penalty": 0.0,
+            "reasoning_format": "none",
+            "reasoning_in_content": false,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "seed": 4294967295,
+            "speculative.types": "none",
+            "stream": false,
+            "temperature": 0.800000011920929,
+            "timings_per_token": false,
+            "top_k": 40,
+            "top_n_sigma": -1.0,
+            "top_p": 0.949999988079071,
+            "typical_p": 1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612
+          }
+        },
+        "endpoint_metrics": false,
+        "endpoint_props": false,
+        "endpoint_slots": true,
+        "eos_token": "<|end_of_text|>",
+        "is_sleeping": false,
+        "media_marker": "<__media_YtDUzWKPdbMc7gkdk42QaDpQWsV8ou5j__>",
+        "modalities": {
+          "audio": false,
+          "video": false,
+          "vision": false
+        },
+        "model_alias": "/models/models/granite4-350m.gguf",
+        "model_ftype": "Q8_0",
+        "model_path": "/models/models/granite4-350m.gguf",
+        "total_slots": 4,
+        "ui": true,
+        "ui_settings": {}
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/props"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "data": [
+          {
+            "aliases": [
+              "/models/models/granite4-350m.gguf"
+            ],
+            "architecture": {
+              "input_modalities": [
+                "text"
+              ],
+              "output_modalities": [
+                "text"
+              ]
+            },
+            "created": 1798370729,
+            "id": "/models/models/granite4-350m.gguf",
+            "meta": {
+              "ftype": "Q8_0",
+              "n_ctx": 8192,
+              "n_ctx_train": 32768,
+              "n_embd": 1024,
+              "n_params": 352379904,
+              "n_vocab": 100352,
+              "size": 374575104,
+              "vocab_type": 2
+            },
+            "object": "model",
+            "owned_by": "llamacpp",
+            "tags": []
+          }
+        ],
+        "models": [
+          {
+            "capabilities": [
+              "completion"
+            ],
+            "description": "",
+            "details": {
+              "families": [
+                ""
+              ],
+              "family": "",
+              "format": "gguf",
+              "parameter_size": "",
+              "parent_model": "",
+              "quantization_level": ""
+            },
+            "digest": "",
+            "model": "/models/models/granite4-350m.gguf",
+            "modified_at": "",
+            "name": "/models/models/granite4-350m.gguf",
+            "parameters": "",
+            "size": "",
+            "tags": [
+              ""
+            ],
+            "type": "model"
+          }
+        ],
+        "object": "list"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/v1/models"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"properties\": {\"key\": {\"description\": \"The key to look up.\", \"type\": \"string\"}}, \"required\": [\"key\"], \"type\": \"object\"}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>What is the weather today?<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "messages": [
+          {
+            "content": "What is the weather today?",
+            "role": "user"
+          }
+        ],
+        "tools": [
+          {
+            "function": {
+              "description": "Looks up a value.",
+              "name": "zq7_tool",
+              "parameters": {
+                "properties": {
+                  "key": {
+                    "description": "The key to look up.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a helpful assistant with access to the following tools. You may call one or more tools to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"properties\": {\"key\": {\"description\": \"The key to look up.\", \"type\": \"string\"}}, \"required\": [\"key\"], \"type\": \"object\"}}}\n</tools>\n\nFor each tool call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>. If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>What is the weather today?<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|><tool_call>\n{\"name\": \"zq7_tool\", \"arguments\": {\"key\": \"weather\"}}\n</tool_call><|end_of_text|>\n<|start_of_role|>user<|end_of_role|>\n<tool_response>\nzq7_result\n</tool_response><|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "messages": [
+          {
+            "content": "What is the weather today?",
+            "role": "user"
+          },
+          {
+            "content": "",
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"key\":\"weather\"}",
+                  "name": "zq7_tool"
+                },
+                "id": "call12345",
+                "type": "function"
+              }
+            ]
+          },
+          {
+            "content": "zq7_result",
+            "name": "zq7_tool",
+            "role": "tool",
+            "tool_call_id": "call12345"
+          }
+        ],
+        "tools": [
+          {
+            "function": {
+              "description": "Looks up a value.",
+              "name": "zq7_tool",
+              "parameters": {
+                "properties": {
+                  "key": {
+                    "description": "The key to look up.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a helpful assistant. Please ensure responses are professional, accurate, and safe.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>zq7_question<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "add_generation_prompt": true,
+        "messages": [
+          {
+            "content": "zq7_question",
+            "role": "user"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a helpful assistant. Please ensure responses are professional, accurate, and safe.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>zq7_question<|end_of_text|>\n"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "add_generation_prompt": false,
+        "messages": [
+          {
+            "content": "zq7_question",
+            "role": "user"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a helpful assistant. Please ensure responses are professional, accurate, and safe.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>What is the weather today?<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "messages": [
+          {
+            "content": "What is the weather today?",
+            "role": "user"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a helpful assistant. Please ensure responses are professional, accurate, and safe.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>What is the weather today?<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "messages": [
+          {
+            "content": "What is the weather today?",
+            "role": "user"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": [
+        {
+          "id": 0,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 1,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 2,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 3,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        }
+      ],
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/slots"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "length",
+            "index": 0,
+            "message": {
+              "content": "I'm",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798370731,
+        "id": "chatcmpl-qM2rM8IyN4bIjWim1gAfNLUldzj6Lr85",
+        "model": "/models/models/granite4-350m.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 0,
+          "predicted_ms": 13.382,
+          "predicted_n": 2,
+          "predicted_per_second": 74.72724555372889,
+          "predicted_per_token_ms": 13.382,
+          "prompt_ms": 318.695,
+          "prompt_n": 282,
+          "prompt_per_second": 884.8585638306218,
+          "prompt_per_token_ms": 1.1301241134751774
+        },
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 282,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "total_tokens": 284
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 2,
+        "messages": [
+          {
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river.",
+            "role": "user"
+          }
+        ],
+        "temperature": 0
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "length",
+            "index": 0,
+            "message": {
+              "content": "I understand",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798370732,
+        "id": "chatcmpl-24yijyu03ky7KJ8gu7W1TyRps0ONzsew",
+        "model": "/models/models/granite4-350m.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 282,
+          "predicted_ms": 9.993,
+          "predicted_n": 2,
+          "predicted_per_second": 100.07004903432404,
+          "predicted_per_token_ms": 9.993,
+          "prompt_ms": 153.636,
+          "prompt_n": 97,
+          "prompt_per_second": 631.3624410945351,
+          "prompt_per_token_ms": 1.5838762886597937
+        },
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 379,
+          "prompt_tokens_details": {
+            "cached_tokens": 282
+          },
+          "total_tokens": 381
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 2,
+        "messages": [
+          {
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river.",
+            "role": "user"
+          },
+          {
+            "content": "Understood.",
+            "role": "assistant"
+          },
+          {
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river.",
+            "role": "user"
+          }
+        ],
+        "temperature": 0
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  },
+  {
+    "reply": {
+      "body": [
+        {
+          "id": 0,
+          "id_task": 4,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "n_prompt_tokens": 380,
+          "n_prompt_tokens_cache": 0,
+          "n_prompt_tokens_processed": 0,
+          "next_token": [
+            {
+              "has_new_line": false,
+              "has_next_token": false,
+              "n_decoded": 0,
+              "n_remain": -1
+            }
+          ],
+          "params": {
+            "adaptive_decay": 0.8999999761581421,
+            "adaptive_target": -1.0,
+            "backend_sampling": false,
+            "chat_format": "peg-native",
+            "dry_allowed_length": 2,
+            "dry_base": 1.75,
+            "dry_multiplier": 0.0,
+            "dry_penalty_last_n": 64,
+            "dynatemp_exponent": 1.0,
+            "dynatemp_range": 0.0,
+            "frequency_penalty": 0.0,
+            "generation_prompt": "<|start_of_role|>assistant<|end_of_role|>",
+            "ignore_eos": false,
+            "lora": [],
+            "max_tokens": 2,
+            "min_keep": 0,
+            "min_p": 0.05000000074505806,
+            "mirostat": 0,
+            "mirostat_eta": 0.10000000149011612,
+            "mirostat_tau": 5.0,
+            "n_discard": 0,
+            "n_keep": 0,
+            "n_predict": 2,
+            "n_probs": 0,
+            "post_sampling_probs": false,
+            "presence_penalty": 0.0,
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "seed": 4294967295,
+            "speculative.types": "none",
+            "stream": false,
+            "temperature": 0.0,
+            "timings_per_token": false,
+            "top_k": 40,
+            "top_n_sigma": -1.0,
+            "top_p": 0.949999988079071,
+            "typical_p": 1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612
+          },
+          "speculative": false
+        },
+        {
+          "id": 1,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 2,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 3,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        }
+      ],
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/slots"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "<tool_call>\n{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Paris\"}}\n</tool_call>",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798370732,
+        "id": "chatcmpl-ztxnX200gb36VUTMjydU1s8PUTYmU7it",
+        "model": "/models/models/granite4-350m.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 0,
+          "predicted_ms": 153.008,
+          "predicted_n": 20,
+          "predicted_per_second": 124.17651364634528,
+          "predicted_per_token_ms": 8.053052631578948,
+          "prompt_ms": 223.551,
+          "prompt_n": 196,
+          "prompt_per_second": 876.7574289535721,
+          "prompt_per_token_ms": 1.140566326530612
+        },
+        "usage": {
+          "completion_tokens": 20,
+          "prompt_tokens": 196,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "total_tokens": 216
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 300,
+        "messages": [
+          {
+            "content": "What is the weather in Paris right now? Use the get_weather tool.",
+            "role": "user"
+          }
+        ],
+        "temperature": 0,
+        "tools": [
+          {
+            "function": {
+              "description": "Returns the current weather in a city.",
+              "name": "get_weather",
+              "parameters": {
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "<tool_call>\n{\"name\": \"read_file\", \"arguments\": {\"path\": \"notes.txt\"}}\n</tool_call>",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798370733,
+        "id": "chatcmpl-gMsmWFjqjJyfjJKB9vaCKfpp6LOpuBMa",
+        "model": "/models/models/granite4-350m.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 57,
+          "predicted_ms": 159.508,
+          "predicted_n": 21,
+          "predicted_per_second": 125.38556059884144,
+          "predicted_per_token_ms": 7.9754,
+          "prompt_ms": 166.647,
+          "prompt_n": 134,
+          "prompt_per_second": 804.0948831962171,
+          "prompt_per_token_ms": 1.243634328358209
+        },
+        "usage": {
+          "completion_tokens": 21,
+          "prompt_tokens": 191,
+          "prompt_tokens_details": {
+            "cached_tokens": 57
+          },
+          "total_tokens": 212
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 300,
+        "messages": [
+          {
+            "content": "Read the file notes.txt with the read_file tool.",
+            "role": "user"
+          }
+        ],
+        "temperature": 0,
+        "tools": [
+          {
+            "function": {
+              "description": "Returns the text of a file.",
+              "name": "read_file",
+              "parameters": {
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_of_role|>system<|end_of_role|>You are a helpful assistant. Please ensure responses are professional, accurate, and safe.<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>zq7_question<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>zq7_reply<|end_of_text|>\n<|start_of_role|>user<|end_of_role|>zq7_next<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "messages": [
+          {
+            "content": "zq7_question",
+            "role": "user"
+          },
+          {
+            "content": "zq7_reply",
+            "role": "assistant"
+          },
+          {
+            "content": "zq7_next",
+            "role": "user"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": [
+        {
+          "id": 0,
+          "id_task": 4,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "n_prompt_tokens": 0,
+          "n_prompt_tokens_cache": 0,
+          "n_prompt_tokens_processed": 0,
+          "next_token": [
+            {
+              "has_new_line": false,
+              "has_next_token": false,
+              "n_decoded": 0,
+              "n_remain": -1
+            }
+          ],
+          "params": {
+            "adaptive_decay": 0.8999999761581421,
+            "adaptive_target": -1.0,
+            "backend_sampling": false,
+            "chat_format": "peg-native",
+            "dry_allowed_length": 2,
+            "dry_base": 1.75,
+            "dry_multiplier": 0.0,
+            "dry_penalty_last_n": 64,
+            "dynatemp_exponent": 1.0,
+            "dynatemp_range": 0.0,
+            "frequency_penalty": 0.0,
+            "generation_prompt": "<|start_of_role|>assistant<|end_of_role|>",
+            "ignore_eos": false,
+            "lora": [],
+            "max_tokens": 2,
+            "min_keep": 0,
+            "min_p": 0.05000000074505806,
+            "mirostat": 0,
+            "mirostat_eta": 0.10000000149011612,
+            "mirostat_tau": 5.0,
+            "n_discard": 0,
+            "n_keep": 0,
+            "n_predict": 2,
+            "n_probs": 0,
+            "post_sampling_probs": false,
+            "presence_penalty": 0.0,
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "seed": 4294967295,
+            "speculative.types": "none",
+            "stream": false,
+            "temperature": 0.0,
+            "timings_per_token": false,
+            "top_k": 40,
+            "top_n_sigma": -1.0,
+            "top_p": 0.949999988079071,
+            "typical_p": 1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612
+          },
+          "speculative": false
+        },
+        {
+          "id": 1,
+          "id_task": 29,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "n_prompt_tokens": 211,
+          "n_prompt_tokens_cache": 0,
+          "n_prompt_tokens_processed": 0,
+          "next_token": [
+            {
+              "has_new_line": false,
+              "has_next_token": false,
+              "n_decoded": 0,
+              "n_remain": -1
+            }
+          ],
+          "params": {
+            "adaptive_decay": 0.8999999761581421,
+            "adaptive_target": -1.0,
+            "backend_sampling": false,
+            "chat_format": "peg-native",
+            "dry_allowed_length": 2,
+            "dry_base": 1.75,
+            "dry_multiplier": 0.0,
+            "dry_penalty_last_n": 64,
+            "dynatemp_exponent": 1.0,
+            "dynatemp_range": 0.0,
+            "frequency_penalty": 0.0,
+            "generation_prompt": "<|start_of_role|>assistant<|end_of_role|>",
+            "ignore_eos": false,
+            "lora": [],
+            "max_tokens": 300,
+            "min_keep": 0,
+            "min_p": 0.05000000074505806,
+            "mirostat": 0,
+            "mirostat_eta": 0.10000000149011612,
+            "mirostat_tau": 5.0,
+            "n_discard": 0,
+            "n_keep": 0,
+            "n_predict": 300,
+            "n_probs": 0,
+            "post_sampling_probs": false,
+            "presence_penalty": 0.0,
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "seed": 4294967295,
+            "speculative.types": "none",
+            "stream": false,
+            "temperature": 0.0,
+            "timings_per_token": false,
+            "top_k": 40,
+            "top_n_sigma": -1.0,
+            "top_p": 0.949999988079071,
+            "typical_p": 1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612
+          },
+          "speculative": false
+        },
+        {
+          "id": 2,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 3,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        }
+      ],
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/slots"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "Yes.",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798370733,
+        "id": "chatcmpl-WgN6Vtre1qyhYQnQ43iu5iPcG0j5nrBn",
+        "model": "/models/models/granite4-350m.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 8,
+          "predicted_ms": 16.764,
+          "predicted_n": 3,
+          "predicted_per_second": 119.30326890956812,
+          "predicted_per_token_ms": 8.382,
+          "prompt_ms": 43.9,
+          "prompt_n": 29,
+          "prompt_per_second": 660.5922551252847,
+          "prompt_per_token_ms": 1.513793103448276
+        },
+        "usage": {
+          "completion_tokens": 3,
+          "prompt_tokens": 37,
+          "prompt_tokens_details": {
+            "cached_tokens": 8
+          },
+          "total_tokens": 40
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 200,
+        "messages": [
+          {
+            "content": "Reply with one word: yes.",
+            "role": "user"
+          }
+        ],
+        "temperature": 0
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "Hello! How can I assist you today?",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798370733,
+        "id": "chatcmpl-fQyU5LJ0gCesNNVKxf7qb6WzilQseK6O",
+        "model": "/models/models/granite4-350m.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 25,
+          "predicted_ms": 70.89,
+          "predicted_n": 10,
+          "predicted_per_second": 126.95725772323316,
+          "predicted_per_token_ms": 7.876666666666667,
+          "prompt_ms": 15.582,
+          "prompt_n": 7,
+          "prompt_per_second": 449.23629829290206,
+          "prompt_per_token_ms": 2.226
+        },
+        "usage": {
+          "completion_tokens": 10,
+          "prompt_tokens": 32,
+          "prompt_tokens_details": {
+            "cached_tokens": 25
+          },
+          "total_tokens": 42
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 200,
+        "messages": [
+          {
+            "content": "Hello!",
+            "role": "user"
+          }
+        ],
+        "temperature": 0
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  }
+]

@@ -5,6 +5,7 @@
 - Ten checks for llama-server: tool support, tool history, generation prompt, context size, prompt stability and prompt reuse.
 - Ollama support, with two more checks: CPU offload and model reloads.
 - Command line with text and JSON output, documented exit codes and a versioned JSON schema.
+- Two checks that let the model answer: tool calls that arrive as text, and marks of the chat template in answers.
 - Text output with the verdict first, one fix for faults that share it, what to add for the checks that were skipped, and a
   line that shows where a request stops between the app and the model. It fits the window and uses colour on a terminal.
 - The address needs no option, and a port is enough for a server on the same computer: `lmcheck 9931`. An address with an

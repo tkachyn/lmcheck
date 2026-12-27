@@ -1,0 +1,976 @@
+[
+  {
+    "reply": {
+      "body": {
+        "error": {
+          "code": 404,
+          "message": "File Not Found",
+          "type": "not_found_error"
+        }
+      },
+      "server": "llama.cpp",
+      "status": 404
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/api/extra/version"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "bos_token": "<|end_of_text|>",
+        "build_info": "b13729-a7309679f",
+        "chat_template": "{%- if tools %}\n    {{- '<|start_header_id|>system<|end_header_id|>\\n\\nThese functions are available:\\n' }}\n    {%- for tool in tools %}\n        {{- tool.function | tojson }}\n        {{- '\\n' }}\n    {%- endfor %}\n    {{- 'To use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|>' }}\n{%- endif %}\n{%- for message in messages %}\n    {{- '<|start_header_id|>' + message.role + '<|end_header_id|>\\n\\n' }}\n    {%- if message.content %}\n        {{- message.content }}\n    {%- endif %}\n    {%- for call in message.tool_calls or [] %}\n        {{- '<call>{\"name\": \"' + call.function.name + '\", \"arguments\": ' }}\n        {{- call.function.arguments | tojson }}\n        {{- '}</call>' }}\n    {%- endfor %}\n    {{- '<|eot_id|>' }}\n{%- endfor %}\n{%- if add_generation_prompt %}\n    {{- '<|start_header_id|>assistant<|end_header_id|>\\n\\n' }}\n{%- endif %}",
+        "chat_template_caps": {
+          "reasoning_effort_levels": [],
+          "reasoning_effort_rejected": [],
+          "supports_object_arguments": true,
+          "supports_parallel_tool_calls": true,
+          "supports_preserve_reasoning": false,
+          "supports_reasoning_effort": false,
+          "supports_string_content": true,
+          "supports_system_role": true,
+          "supports_tool_calls": true,
+          "supports_tools": true,
+          "supports_typed_content": false
+        },
+        "cors_proxy_enabled": false,
+        "default_generation_settings": {
+          "n_ctx": 8192,
+          "params": {
+            "adaptive_decay": 0.8999999761581421,
+            "adaptive_target": -1.0,
+            "backend_sampling": false,
+            "chat_format": "Content-only",
+            "dry_allowed_length": 2,
+            "dry_base": 1.75,
+            "dry_multiplier": 0.0,
+            "dry_penalty_last_n": 64,
+            "dynatemp_exponent": 1.0,
+            "dynatemp_range": 0.0,
+            "frequency_penalty": 0.0,
+            "generation_prompt": "",
+            "ignore_eos": false,
+            "lora": [],
+            "max_tokens": -1,
+            "min_keep": 0,
+            "min_p": 0.05000000074505806,
+            "mirostat": 0,
+            "mirostat_eta": 0.10000000149011612,
+            "mirostat_tau": 5.0,
+            "n_discard": 0,
+            "n_keep": 0,
+            "n_predict": -1,
+            "n_probs": 0,
+            "post_sampling_probs": false,
+            "presence_penalty": 0.0,
+            "reasoning_format": "none",
+            "reasoning_in_content": false,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "seed": 4294967295,
+            "speculative.types": "none",
+            "stream": false,
+            "temperature": 0.800000011920929,
+            "timings_per_token": false,
+            "top_k": 40,
+            "top_n_sigma": -1.0,
+            "top_p": 0.949999988079071,
+            "typical_p": 1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612
+          }
+        },
+        "endpoint_metrics": false,
+        "endpoint_props": false,
+        "endpoint_slots": true,
+        "eos_token": "<|end_of_text|>",
+        "is_sleeping": false,
+        "media_marker": "<__media_S46mrpQ9VCixEttgXM4KkSPQHnu6MeGA__>",
+        "modalities": {
+          "audio": false,
+          "video": false,
+          "vision": false
+        },
+        "model_alias": "/models/models/granite4-350m.gguf",
+        "model_ftype": "Q8_0",
+        "model_path": "/models/models/granite4-350m.gguf",
+        "total_slots": 4,
+        "ui": true,
+        "ui_settings": {}
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/props"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "data": [
+          {
+            "aliases": [
+              "/models/models/granite4-350m.gguf"
+            ],
+            "architecture": {
+              "input_modalities": [
+                "text"
+              ],
+              "output_modalities": [
+                "text"
+              ]
+            },
+            "created": 1798370733,
+            "id": "/models/models/granite4-350m.gguf",
+            "meta": {
+              "ftype": "Q8_0",
+              "n_ctx": 8192,
+              "n_ctx_train": 32768,
+              "n_embd": 1024,
+              "n_params": 352379904,
+              "n_vocab": 100352,
+              "size": 374575104,
+              "vocab_type": 2
+            },
+            "object": "model",
+            "owned_by": "llamacpp",
+            "tags": []
+          }
+        ],
+        "models": [
+          {
+            "capabilities": [
+              "completion"
+            ],
+            "description": "",
+            "details": {
+              "families": [
+                ""
+              ],
+              "family": "",
+              "format": "gguf",
+              "parameter_size": "",
+              "parent_model": "",
+              "quantization_level": ""
+            },
+            "digest": "",
+            "model": "/models/models/granite4-350m.gguf",
+            "modified_at": "",
+            "name": "/models/models/granite4-350m.gguf",
+            "parameters": "",
+            "size": "",
+            "tags": [
+              ""
+            ],
+            "type": "model"
+          }
+        ],
+        "object": "list"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/v1/models"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"properties\": {\"key\": {\"description\": \"The key to look up.\", \"type\": \"string\"}}, \"required\": [\"key\"], \"type\": \"object\"}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nWhat is the weather today?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "messages": [
+          {
+            "content": "What is the weather today?",
+            "role": "user"
+          }
+        ],
+        "tools": [
+          {
+            "function": {
+              "description": "Looks up a value.",
+              "name": "zq7_tool",
+              "parameters": {
+                "properties": {
+                  "key": {
+                    "description": "The key to look up.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n{\"name\": \"zq7_tool\", \"description\": \"Looks up a value.\", \"parameters\": {\"properties\": {\"key\": {\"description\": \"The key to look up.\", \"type\": \"string\"}}, \"required\": [\"key\"], \"type\": \"object\"}}\nTo use one, reply with <call>{\"name\": ..., \"arguments\": ...}</call>.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nWhat is the weather today?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n<call>{\"name\": \"zq7_tool\", \"arguments\": {\"key\": \"weather\"}}</call><|eot_id|><|start_header_id|>tool<|end_header_id|>\n\nzq7_result<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "messages": [
+          {
+            "content": "What is the weather today?",
+            "role": "user"
+          },
+          {
+            "content": "",
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"key\":\"weather\"}",
+                  "name": "zq7_tool"
+                },
+                "id": "call12345",
+                "type": "function"
+              }
+            ]
+          },
+          {
+            "content": "zq7_result",
+            "name": "zq7_tool",
+            "role": "tool",
+            "tool_call_id": "call12345"
+          }
+        ],
+        "tools": [
+          {
+            "function": {
+              "description": "Looks up a value.",
+              "name": "zq7_tool",
+              "parameters": {
+                "properties": {
+                  "key": {
+                    "description": "The key to look up.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_header_id|>user<|end_header_id|>\n\nzq7_question<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "add_generation_prompt": true,
+        "messages": [
+          {
+            "content": "zq7_question",
+            "role": "user"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_header_id|>user<|end_header_id|>\n\nzq7_question<|eot_id|>"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "add_generation_prompt": false,
+        "messages": [
+          {
+            "content": "zq7_question",
+            "role": "user"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_header_id|>user<|end_header_id|>\n\nWhat is the weather today?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "messages": [
+          {
+            "content": "What is the weather today?",
+            "role": "user"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_header_id|>user<|end_header_id|>\n\nWhat is the weather today?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "messages": [
+          {
+            "content": "What is the weather today?",
+            "role": "user"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": [
+        {
+          "id": 0,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 1,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 2,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 3,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        }
+      ],
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/slots"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "length",
+            "index": 0,
+            "message": {
+              "content": "The quick",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798370735,
+        "id": "chatcmpl-8k1ncNxKHA6GGfzDAfDcgedGw1QNhRWJ",
+        "model": "/models/models/granite4-350m.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 0,
+          "predicted_ms": 9.848,
+          "predicted_n": 2,
+          "predicted_per_second": 101.54346060113728,
+          "predicted_per_token_ms": 9.848,
+          "prompt_ms": 321.473,
+          "prompt_n": 287,
+          "prompt_per_second": 892.7654888590954,
+          "prompt_per_token_ms": 1.1201149825783974
+        },
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 287,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "total_tokens": 289
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 2,
+        "messages": [
+          {
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river.",
+            "role": "user"
+          }
+        ],
+        "temperature": 0
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "length",
+            "index": 0,
+            "message": {
+              "content": "The quick",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798370736,
+        "id": "chatcmpl-TehFong63MLBaBfEGeMyq97kx0tm8V5g",
+        "model": "/models/models/granite4-350m.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 287,
+          "predicted_ms": 10.02,
+          "predicted_n": 2,
+          "predicted_per_second": 99.8003992015968,
+          "predicted_per_token_ms": 10.02,
+          "prompt_ms": 181.238,
+          "prompt_n": 127,
+          "prompt_per_second": 700.7360487315021,
+          "prompt_per_token_ms": 1.4270708661417322
+        },
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 414,
+          "prompt_tokens_details": {
+            "cached_tokens": 287
+          },
+          "total_tokens": 416
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 2,
+        "messages": [
+          {
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river.",
+            "role": "user"
+          },
+          {
+            "content": "Understood.",
+            "role": "assistant"
+          },
+          {
+            "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river.",
+            "role": "user"
+          }
+        ],
+        "temperature": 0
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  },
+  {
+    "reply": {
+      "body": [
+        {
+          "id": 0,
+          "id_task": 4,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "n_prompt_tokens": 415,
+          "n_prompt_tokens_cache": 0,
+          "n_prompt_tokens_processed": 0,
+          "next_token": [
+            {
+              "has_new_line": false,
+              "has_next_token": false,
+              "n_decoded": 0,
+              "n_remain": -1
+            }
+          ],
+          "params": {
+            "adaptive_decay": 0.8999999761581421,
+            "adaptive_target": -1.0,
+            "backend_sampling": false,
+            "chat_format": "peg-native",
+            "dry_allowed_length": 2,
+            "dry_base": 1.75,
+            "dry_multiplier": 0.0,
+            "dry_penalty_last_n": 64,
+            "dynatemp_exponent": 1.0,
+            "dynatemp_range": 0.0,
+            "frequency_penalty": 0.0,
+            "generation_prompt": "<|start_header_id|>assistant<|end_header_id|>\n\n",
+            "ignore_eos": false,
+            "lora": [],
+            "max_tokens": 2,
+            "min_keep": 0,
+            "min_p": 0.05000000074505806,
+            "mirostat": 0,
+            "mirostat_eta": 0.10000000149011612,
+            "mirostat_tau": 5.0,
+            "n_discard": 0,
+            "n_keep": 0,
+            "n_predict": 2,
+            "n_probs": 0,
+            "post_sampling_probs": false,
+            "presence_penalty": 0.0,
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "seed": 4294967295,
+            "speculative.types": "none",
+            "stream": false,
+            "temperature": 0.0,
+            "timings_per_token": false,
+            "top_k": 40,
+            "top_n_sigma": -1.0,
+            "top_p": 0.949999988079071,
+            "typical_p": 1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612
+          },
+          "speculative": false
+        },
+        {
+          "id": 1,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 2,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 3,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        }
+      ],
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/slots"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "Assistant: The weather in Paris right now is partly cloudy with a temperature of 22°C.",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798370736,
+        "id": "chatcmpl-xdFhamtGx7SkKGcWl1mMEU41p2n41zuu",
+        "model": "/models/models/granite4-350m.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 0,
+          "predicted_ms": 149.739,
+          "predicted_n": 20,
+          "predicted_per_second": 126.8874508311128,
+          "predicted_per_token_ms": 7.881,
+          "prompt_ms": 168.151,
+          "prompt_n": 142,
+          "prompt_per_second": 844.4790694078536,
+          "prompt_per_token_ms": 1.184161971830986
+        },
+        "usage": {
+          "completion_tokens": 20,
+          "prompt_tokens": 142,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "total_tokens": 162
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 300,
+        "messages": [
+          {
+            "content": "What is the weather in Paris right now? Use the get_weather tool.",
+            "role": "user"
+          }
+        ],
+        "temperature": 0,
+        "tools": [
+          {
+            "function": {
+              "description": "Returns the current weather in a city.",
+              "name": "get_weather",
+              "parameters": {
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|start_header_id|>user<|end_header_id|>\n\nzq7_question<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nzq7_reply<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nzq7_next<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "messages": [
+          {
+            "content": "zq7_question",
+            "role": "user"
+          },
+          {
+            "content": "zq7_reply",
+            "role": "assistant"
+          },
+          {
+            "content": "zq7_next",
+            "role": "user"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": [
+        {
+          "id": 0,
+          "id_task": 4,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "n_prompt_tokens": 0,
+          "n_prompt_tokens_cache": 0,
+          "n_prompt_tokens_processed": 0,
+          "next_token": [
+            {
+              "has_new_line": false,
+              "has_next_token": false,
+              "n_decoded": 0,
+              "n_remain": -1
+            }
+          ],
+          "params": {
+            "adaptive_decay": 0.8999999761581421,
+            "adaptive_target": -1.0,
+            "backend_sampling": false,
+            "chat_format": "peg-native",
+            "dry_allowed_length": 2,
+            "dry_base": 1.75,
+            "dry_multiplier": 0.0,
+            "dry_penalty_last_n": 64,
+            "dynatemp_exponent": 1.0,
+            "dynatemp_range": 0.0,
+            "frequency_penalty": 0.0,
+            "generation_prompt": "<|start_header_id|>assistant<|end_header_id|>\n\n",
+            "ignore_eos": false,
+            "lora": [],
+            "max_tokens": 2,
+            "min_keep": 0,
+            "min_p": 0.05000000074505806,
+            "mirostat": 0,
+            "mirostat_eta": 0.10000000149011612,
+            "mirostat_tau": 5.0,
+            "n_discard": 0,
+            "n_keep": 0,
+            "n_predict": 2,
+            "n_probs": 0,
+            "post_sampling_probs": false,
+            "presence_penalty": 0.0,
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "seed": 4294967295,
+            "speculative.types": "none",
+            "stream": false,
+            "temperature": 0.0,
+            "timings_per_token": false,
+            "top_k": 40,
+            "top_n_sigma": -1.0,
+            "top_p": 0.949999988079071,
+            "typical_p": 1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612
+          },
+          "speculative": false
+        },
+        {
+          "id": 1,
+          "id_task": 8,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "n_prompt_tokens": 161,
+          "n_prompt_tokens_cache": 0,
+          "n_prompt_tokens_processed": 0,
+          "next_token": [
+            {
+              "has_new_line": false,
+              "has_next_token": false,
+              "n_decoded": 0,
+              "n_remain": -1
+            }
+          ],
+          "params": {
+            "adaptive_decay": 0.8999999761581421,
+            "adaptive_target": -1.0,
+            "backend_sampling": false,
+            "chat_format": "peg-native",
+            "dry_allowed_length": 2,
+            "dry_base": 1.75,
+            "dry_multiplier": 0.0,
+            "dry_penalty_last_n": 64,
+            "dynatemp_exponent": 1.0,
+            "dynatemp_range": 0.0,
+            "frequency_penalty": 0.0,
+            "generation_prompt": "<|start_header_id|>assistant<|end_header_id|>\n\n",
+            "ignore_eos": false,
+            "lora": [],
+            "max_tokens": 300,
+            "min_keep": 0,
+            "min_p": 0.05000000074505806,
+            "mirostat": 0,
+            "mirostat_eta": 0.10000000149011612,
+            "mirostat_tau": 5.0,
+            "n_discard": 0,
+            "n_keep": 0,
+            "n_predict": 300,
+            "n_probs": 0,
+            "post_sampling_probs": false,
+            "presence_penalty": 0.0,
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "seed": 4294967295,
+            "speculative.types": "none",
+            "stream": false,
+            "temperature": 0.0,
+            "timings_per_token": false,
+            "top_k": 40,
+            "top_n_sigma": -1.0,
+            "top_p": 0.949999988079071,
+            "typical_p": 1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612
+          },
+          "speculative": false
+        },
+        {
+          "id": 2,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 3,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        }
+      ],
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/slots"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "Reply with one word: no.<|eot_id|><|start_header_id|>",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798370737,
+        "id": "chatcmpl-vUjXt3nhBqsXv6skhjnt0wTQJuQNHHmL",
+        "model": "/models/models/granite4-350m.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 7,
+          "predicted_ms": 156.751,
+          "predicted_n": 20,
+          "predicted_per_second": 121.21134793398448,
+          "predicted_per_token_ms": 8.250052631578948,
+          "prompt_ms": 65.368,
+          "prompt_n": 35,
+          "prompt_per_second": 535.4301799045405,
+          "prompt_per_token_ms": 1.867657142857143
+        },
+        "usage": {
+          "completion_tokens": 20,
+          "prompt_tokens": 42,
+          "prompt_tokens_details": {
+            "cached_tokens": 7
+          },
+          "total_tokens": 62
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 200,
+        "messages": [
+          {
+            "content": "Reply with one word: yes.",
+            "role": "user"
+          }
+        ],
+        "temperature": 0
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  }
+]

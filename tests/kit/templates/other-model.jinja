@@ -1,0 +1,23 @@
+{%- if tools %}
+    {{- '<|start_header_id|>system<|end_header_id|>\n\nThese functions are available:\n' }}
+    {%- for tool in tools %}
+        {{- tool.function | tojson }}
+        {{- '\n' }}
+    {%- endfor %}
+    {{- 'To use one, reply with <call>{"name": ..., "arguments": ...}</call>.<|eot_id|>' }}
+{%- endif %}
+{%- for message in messages %}
+    {{- '<|start_header_id|>' + message.role + '<|end_header_id|>\n\n' }}
+    {%- if message.content %}
+        {{- message.content }}
+    {%- endif %}
+    {%- for call in message.tool_calls or [] %}
+        {{- '<call>{"name": "' + call.function.name + '", "arguments": ' }}
+        {{- call.function.arguments | tojson }}
+        {{- '}</call>' }}
+    {%- endfor %}
+    {{- '<|eot_id|>' }}
+{%- endfor %}
+{%- if add_generation_prompt %}
+    {{- '<|start_header_id|>assistant<|end_header_id|>\n\n' }}
+{%- endif %}

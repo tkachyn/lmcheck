@@ -11,6 +11,7 @@ pub(super) const CHECK: Check = Check {
         summary: "The server rejects tools because chat templates are switched off",
     },
     causes: &[],
+    is_slow: false,
     run,
 };
 

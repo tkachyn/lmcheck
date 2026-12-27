@@ -553,8 +553,9 @@ mod tests {
         Fix       What to do.
         Options   --jinja --chat-template-file <file>
 
-        Passed    start of reply, graphics
-                  memory, reply speed
+        Passed    tool calls, start of reply,
+                  end of reply, graphics memory,
+                  reply speed
         Skipped   context size: add
                   --min-context N (tokens your
                   app needs)

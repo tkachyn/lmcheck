@@ -43,6 +43,13 @@ jobs:
           key: kit-${{ runner.os }}-${{ hashFiles('tests/kit/llama-cpp-commit.txt', 'tests/kit/make_tiny_model.py', 'tests/kit/*.sh', 'tests/kit/ollama-version.txt', 'tests/kit/templates/*') }}
       - if: steps.kit.outputs.cache-hit != 'true'
         run: tests/kit/setup.sh && tests/kit/setup-ollama.sh
+      - id: models
+        uses: actions/cache@v4
+        with:
+          path: .kit/models
+          key: models-${{ hashFiles('tests/kit/models.txt') }}
+      - if: steps.models.outputs.cache-hit != 'true'
+        run: tests/kit/setup-models.sh
       - run: cargo test --workspace --locked -- --ignored
 
   npm:

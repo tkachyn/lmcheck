@@ -99,7 +99,7 @@
         "endpoint_slots": true,
         "eos_token": "<|im_end|>",
         "is_sleeping": false,
-        "media_marker": "<__media_AmmKhBooxxl7FjV5kyY6Hn5F6OLmhWQ1__>",
+        "media_marker": "<__media_GMy7L2tdQomp6kYDim4IxrtGBqCJOrhH__>",
         "modalities": {
           "audio": false,
           "video": false,
@@ -137,7 +137,7 @@
                 "text"
               ]
             },
-            "created": 1798367153,
+            "created": 1798371043,
             "id": "/models/tiny.gguf",
             "meta": {
               "ftype": "(guessed) all F32",
@@ -484,37 +484,37 @@
       "body": {
         "choices": [
           {
-            "finish_reason": "length",
+            "finish_reason": "stop",
             "index": 0,
             "message": {
-              "content": "\tstart للغاية",
+              "content": "",
               "role": "assistant"
             }
           }
         ],
-        "created": 1798367154,
-        "id": "chatcmpl-vzwZfvcJSgjD54kOEIdMhOpr59iMmFpw",
+        "created": 1798371044,
+        "id": "chatcmpl-sclqD0wcwAPsZLaD1fciGEUYergYbWTu",
         "model": "/models/tiny.gguf",
         "object": "chat.completion",
         "system_fingerprint": "b13729-a7309679f",
         "timings": {
           "cache_n": 0,
-          "predicted_ms": 1.861,
-          "predicted_n": 2,
-          "predicted_per_second": 537.345513164965,
-          "predicted_per_token_ms": 1.861,
-          "prompt_ms": 3.38,
+          "predicted_ms": 0.001,
+          "predicted_n": 1,
+          "predicted_per_second": 0.0,
+          "predicted_per_token_ms": 0.0,
+          "prompt_ms": 6.407,
           "prompt_n": 260,
-          "prompt_per_second": 76923.07692307692,
-          "prompt_per_token_ms": 0.013
+          "prompt_per_second": 40580.61495239582,
+          "prompt_per_token_ms": 0.024642307692307693
         },
         "usage": {
-          "completion_tokens": 2,
+          "completion_tokens": 1,
           "prompt_tokens": 260,
           "prompt_tokens_details": {
             "cached_tokens": 0
           },
-          "total_tokens": 262
+          "total_tokens": 261
         }
       },
       "server": "llama.cpp",
@@ -540,37 +540,37 @@
       "body": {
         "choices": [
           {
-            "finish_reason": "length",
+            "finish_reason": "stop",
             "index": 0,
             "message": {
-              "content": "\tstart للغاية",
+              "content": "",
               "role": "assistant"
             }
           }
         ],
-        "created": 1798367155,
-        "id": "chatcmpl-v0INaEDxJCfwBIoQLf2WdcHnX9vixGuB",
+        "created": 1798371045,
+        "id": "chatcmpl-XwCSi5rJFEex6dN9zDfkkiY9z5QxL2ip",
         "model": "/models/tiny.gguf",
         "object": "chat.completion",
         "system_fingerprint": "b13729-a7309679f",
         "timings": {
           "cache_n": 260,
-          "predicted_ms": 1.937,
-          "predicted_n": 2,
-          "predicted_per_second": 516.2622612287041,
-          "predicted_per_token_ms": 1.937,
-          "prompt_ms": 6.192,
+          "predicted_ms": 0.001,
+          "predicted_n": 1,
+          "predicted_per_second": 0.0,
+          "predicted_per_token_ms": 0.0,
+          "prompt_ms": 2.948,
           "prompt_n": 97,
-          "prompt_per_second": 15665.374677002585,
-          "prompt_per_token_ms": 0.06383505154639176
+          "prompt_per_second": 32903.66350067843,
+          "prompt_per_token_ms": 0.030391752577319586
         },
         "usage": {
-          "completion_tokens": 2,
+          "completion_tokens": 1,
           "prompt_tokens": 357,
           "prompt_tokens_details": {
             "cached_tokens": 260
           },
-          "total_tokens": 359
+          "total_tokens": 358
         }
       },
       "server": "llama.cpp",
@@ -590,6 +590,495 @@
           },
           {
             "content": "The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river. The quick brown fox jumps over the lazy dog near the quiet river.",
+            "role": "user"
+          }
+        ],
+        "temperature": 0
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  },
+  {
+    "reply": {
+      "body": [
+        {
+          "id": 0,
+          "id_task": 3,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "n_prompt_tokens": 357,
+          "n_prompt_tokens_cache": 0,
+          "n_prompt_tokens_processed": 0,
+          "next_token": [
+            {
+              "has_new_line": false,
+              "has_next_token": false,
+              "n_decoded": 0,
+              "n_remain": -1
+            }
+          ],
+          "params": {
+            "adaptive_decay": 0.8999999761581421,
+            "adaptive_target": -1.0,
+            "backend_sampling": false,
+            "chat_format": "peg-native",
+            "dry_allowed_length": 2,
+            "dry_base": 1.75,
+            "dry_multiplier": 0.0,
+            "dry_penalty_last_n": 64,
+            "dynatemp_exponent": 1.0,
+            "dynatemp_range": 0.0,
+            "frequency_penalty": 0.0,
+            "generation_prompt": "<|im_start|>assistant\n",
+            "ignore_eos": false,
+            "lora": [],
+            "max_tokens": 2,
+            "min_keep": 0,
+            "min_p": 0.05000000074505806,
+            "mirostat": 0,
+            "mirostat_eta": 0.10000000149011612,
+            "mirostat_tau": 5.0,
+            "n_discard": 0,
+            "n_keep": 0,
+            "n_predict": 2,
+            "n_probs": 0,
+            "post_sampling_probs": false,
+            "presence_penalty": 0.0,
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "seed": 4294967295,
+            "speculative.types": "none",
+            "stream": false,
+            "temperature": 0.0,
+            "timings_per_token": false,
+            "top_k": 40,
+            "top_n_sigma": -1.0,
+            "top_p": 0.949999988079071,
+            "typical_p": 1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612
+          },
+          "speculative": false
+        },
+        {
+          "id": 1,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 2,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 3,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        }
+      ],
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/slots"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798371045,
+        "id": "chatcmpl-nMmfSDCZVujO9SI7IAXHrottCmblLP9n",
+        "model": "/models/tiny.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 0,
+          "predicted_ms": 0.001,
+          "predicted_n": 1,
+          "predicted_per_second": 0.0,
+          "predicted_per_token_ms": 0.0,
+          "prompt_ms": 2.755,
+          "prompt_n": 99,
+          "prompt_per_second": 35934.66424682396,
+          "prompt_per_token_ms": 0.027828282828282827
+        },
+        "usage": {
+          "completion_tokens": 1,
+          "prompt_tokens": 99,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "total_tokens": 100
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 300,
+        "messages": [
+          {
+            "content": "What is the weather in Paris right now? Use the get_weather tool.",
+            "role": "user"
+          }
+        ],
+        "temperature": 0,
+        "tools": [
+          {
+            "function": {
+              "description": "Returns the current weather in a city.",
+              "name": "get_weather",
+              "parameters": {
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "prompt": "<|im_start|>user\nzq7_question<|im_end|>\n<|im_start|>assistant\nzq7_reply<|im_end|>\n<|im_start|>user\nzq7_next<|im_end|>\n<|im_start|>assistant\n"
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "messages": [
+          {
+            "content": "zq7_question",
+            "role": "user"
+          },
+          {
+            "content": "zq7_reply",
+            "role": "assistant"
+          },
+          {
+            "content": "zq7_next",
+            "role": "user"
+          }
+        ]
+      },
+      "method": "POST",
+      "path": "/apply-template"
+    }
+  },
+  {
+    "reply": {
+      "body": [
+        {
+          "id": 0,
+          "id_task": 3,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "n_prompt_tokens": 0,
+          "n_prompt_tokens_cache": 0,
+          "n_prompt_tokens_processed": 0,
+          "next_token": [
+            {
+              "has_new_line": false,
+              "has_next_token": false,
+              "n_decoded": 0,
+              "n_remain": -1
+            }
+          ],
+          "params": {
+            "adaptive_decay": 0.8999999761581421,
+            "adaptive_target": -1.0,
+            "backend_sampling": false,
+            "chat_format": "peg-native",
+            "dry_allowed_length": 2,
+            "dry_base": 1.75,
+            "dry_multiplier": 0.0,
+            "dry_penalty_last_n": 64,
+            "dynatemp_exponent": 1.0,
+            "dynatemp_range": 0.0,
+            "frequency_penalty": 0.0,
+            "generation_prompt": "<|im_start|>assistant\n",
+            "ignore_eos": false,
+            "lora": [],
+            "max_tokens": 2,
+            "min_keep": 0,
+            "min_p": 0.05000000074505806,
+            "mirostat": 0,
+            "mirostat_eta": 0.10000000149011612,
+            "mirostat_tau": 5.0,
+            "n_discard": 0,
+            "n_keep": 0,
+            "n_predict": 2,
+            "n_probs": 0,
+            "post_sampling_probs": false,
+            "presence_penalty": 0.0,
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "seed": 4294967295,
+            "speculative.types": "none",
+            "stream": false,
+            "temperature": 0.0,
+            "timings_per_token": false,
+            "top_k": 40,
+            "top_n_sigma": -1.0,
+            "top_p": 0.949999988079071,
+            "typical_p": 1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612
+          },
+          "speculative": false
+        },
+        {
+          "id": 1,
+          "id_task": 6,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "n_prompt_tokens": 99,
+          "n_prompt_tokens_cache": 0,
+          "n_prompt_tokens_processed": 0,
+          "next_token": [
+            {
+              "has_new_line": false,
+              "has_next_token": false,
+              "n_decoded": 0,
+              "n_remain": -1
+            }
+          ],
+          "params": {
+            "adaptive_decay": 0.8999999761581421,
+            "adaptive_target": -1.0,
+            "backend_sampling": false,
+            "chat_format": "peg-native",
+            "dry_allowed_length": 2,
+            "dry_base": 1.75,
+            "dry_multiplier": 0.0,
+            "dry_penalty_last_n": 64,
+            "dynatemp_exponent": 1.0,
+            "dynatemp_range": 0.0,
+            "frequency_penalty": 0.0,
+            "generation_prompt": "<|im_start|>assistant\n",
+            "ignore_eos": false,
+            "lora": [],
+            "max_tokens": 300,
+            "min_keep": 0,
+            "min_p": 0.05000000074505806,
+            "mirostat": 0,
+            "mirostat_eta": 0.10000000149011612,
+            "mirostat_tau": 5.0,
+            "n_discard": 0,
+            "n_keep": 0,
+            "n_predict": 300,
+            "n_probs": 0,
+            "post_sampling_probs": false,
+            "presence_penalty": 0.0,
+            "reasoning_format": "deepseek",
+            "reasoning_in_content": false,
+            "repeat_last_n": 64,
+            "repeat_penalty": 1.0,
+            "samplers": [
+              "penalties",
+              "dry",
+              "top_n_sigma",
+              "top_k",
+              "typ_p",
+              "top_p",
+              "min_p",
+              "xtc",
+              "temperature"
+            ],
+            "seed": 4294967295,
+            "speculative.types": "none",
+            "stream": false,
+            "temperature": 0.0,
+            "timings_per_token": false,
+            "top_k": 40,
+            "top_n_sigma": -1.0,
+            "top_p": 0.949999988079071,
+            "typical_p": 1.0,
+            "xtc_probability": 0.0,
+            "xtc_threshold": 0.10000000149011612
+          },
+          "speculative": false
+        },
+        {
+          "id": 2,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        },
+        {
+          "id": 3,
+          "is_processing": false,
+          "n_ctx": 8192,
+          "speculative": false
+        }
+      ],
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": null,
+      "method": "GET",
+      "path": "/slots"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798371045,
+        "id": "chatcmpl-z0WDVMi6jebDdZHOET4YCtDMQrmIl5vK",
+        "model": "/models/tiny.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 0,
+          "predicted_ms": 0.001,
+          "predicted_n": 1,
+          "predicted_per_second": 0.0,
+          "predicted_per_token_ms": 0.0,
+          "prompt_ms": 2.345,
+          "prompt_n": 15,
+          "prompt_per_second": 6396.588486140725,
+          "prompt_per_token_ms": 0.15633333333333335
+        },
+        "usage": {
+          "completion_tokens": 1,
+          "prompt_tokens": 15,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "total_tokens": 16
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 200,
+        "messages": [
+          {
+            "content": "Reply with one word: yes.",
+            "role": "user"
+          }
+        ],
+        "temperature": 0
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  },
+  {
+    "reply": {
+      "body": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "",
+              "role": "assistant"
+            }
+          }
+        ],
+        "created": 1798371045,
+        "id": "chatcmpl-907okIwLKUmTlH4nVTJfIwvi1OfCIRfO",
+        "model": "/models/tiny.gguf",
+        "object": "chat.completion",
+        "system_fingerprint": "b13729-a7309679f",
+        "timings": {
+          "cache_n": 3,
+          "predicted_ms": 0.001,
+          "predicted_n": 1,
+          "predicted_per_second": 0.0,
+          "predicted_per_token_ms": 0.0,
+          "prompt_ms": 1.602,
+          "prompt_n": 7,
+          "prompt_per_second": 4369.538077403246,
+          "prompt_per_token_ms": 0.22885714285714287
+        },
+        "usage": {
+          "completion_tokens": 1,
+          "prompt_tokens": 10,
+          "prompt_tokens_details": {
+            "cached_tokens": 3
+          },
+          "total_tokens": 11
+        }
+      },
+      "server": "llama.cpp",
+      "status": 200
+    },
+    "request": {
+      "body": {
+        "max_tokens": 200,
+        "messages": [
+          {
+            "content": "Hello!",
             "role": "user"
           }
         ],

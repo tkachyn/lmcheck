@@ -13,6 +13,7 @@ pub(super) const CHECK: Check = Check {
         summary: "The server loads the model again for every request",
     },
     causes: &[],
+    is_slow: false,
     run,
 };
 

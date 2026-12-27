@@ -4,7 +4,8 @@ use serde_json::{Map, Value, json};
 
 use super::api::{Api, parse};
 use super::{
-    Answer, Chat, Context, Engine, Generated, Overflow, PromptUse, RefusalReason, Remedy, Residency,
+    Answer, Chat, Context, Engine, Generated, ModelReply, Overflow, PromptUse, RefusalReason, Remedy,
+    Residency,
 };
 use crate::http::{Failure, Request, Transport};
 use crate::options::Options;
@@ -255,6 +256,15 @@ impl Engine for Ollama<'_> {
         }))
     }
 
+    fn ask(&self, chat: &Chat, max_tokens: u32) -> Result<Answer<ModelReply>, Failure> {
+        let answer = self.post(Value::Object(self.chat_body(chat, max_tokens)), true)?;
+        Ok(answer.map(|value| ModelReply {
+            text: value.pointer("/message/content").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            calls_tool: value.pointer("/message/tool_calls/0").is_some(),
+            is_cut_off: value.get("done_reason").is_some_and(|reason| reason == "length"),
+        }))
+    }
+
     fn context(&self) -> Result<Context, &'static str> {
         let State::Loaded(loaded) = &self.state else { return Err("the model is not loaded") };
         let per_slot = if loaded.for_another_model {
@@ -300,6 +310,18 @@ impl Engine for Ollama<'_> {
                 "Download the model again, or correct the TEMPLATE in its Modelfile and create it again. Ollama can \
                  prefer the template inside the model file over the one in the Modelfile.",
                 Some("ollama create <name> -f <Modelfile>".into()),
+            ),
+            Remedy::MatchTemplate => fix(
+                FixKind::Template,
+                "Download the model from the Ollama library. If it is your own, create it again with the TEMPLATE from \
+                 the model's page.",
+                Some("ollama create <name> -f <Modelfile>".into()),
+            ),
+            Remedy::RecogniseToolCalls => fix(
+                FixKind::Model,
+                "Download the model again to get its current template. If that does not help, this model does not write \
+                 tool calls the way its template asks for: choose another one.",
+                None,
             ),
             Remedy::ReadServerError => {
                 fix(FixKind::Unknown, "The server's error message says what it could not accept.", None)

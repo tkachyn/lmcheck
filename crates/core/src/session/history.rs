@@ -109,6 +109,27 @@ pub(crate) fn only_earlier(earlier: &[Turn], turn: &Turn, words: &str) -> Option
     })
 }
 
+/// Shorter words are similar to many others.
+const SIMILAR_LENGTH: usize = 5;
+
+/// A word of a conversation that differs from these words in no more than two letters.
+pub(crate) fn similar_word(messages: &[Value], words: &str) -> Option<String> {
+    if words.chars().count() < SIMILAR_LENGTH || words.contains(char::is_whitespace) {
+        return None;
+    }
+    let is_similar = |other: &&str| {
+        let pairs = other.chars().zip(words.chars());
+        other.chars().count() == words.chars().count()
+            && (1..=2).contains(&pairs.filter(|(one, two)| one != two).count())
+    };
+    let texts = messages.iter().filter_map(text_of);
+    texts.into_iter().find_map(|text| {
+        let split = |letter: char| letter.is_whitespace() || "\"'(){}[]<>,;".contains(letter);
+        let mut found = text.split(split).map(|word| word.trim_end_matches(['.', ':', '!', '?']));
+        found.find(|word| is_similar(word)).map(str::to_owned)
+    })
+}
+
 /// The first text in `new` that is not in `old`.
 pub(crate) fn first_new_text(old: &[Value], new: &[Value]) -> Option<String> {
     let known: Vec<String> = old.iter().filter_map(text_of).collect();
@@ -121,7 +142,7 @@ pub(crate) fn first_new_text(old: &[Value], new: &[Value]) -> Option<String> {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{first_new_text, original};
+    use super::{first_new_text, only_earlier, original, similar_word};
     use crate::session::{ModelAnswer, Turn};
 
     const RULES: &str = "You help in a small shop and always answer in one sentence.";
@@ -168,6 +189,21 @@ mod tests {
         let short = [&start[..], &[says("tool", "(removed)")], &[call], &[says("tool", "second")]].concat();
         let found = original(&[first], &turn(short.into(), "")).unwrap();
         assert_eq!(found.messages, [&long[..], &[says("tool", "second")]].concat());
+    }
+
+    #[test]
+    fn finds_words_that_an_app_changed() {
+        let first = turn(json!([says("system", RULES), says("tool", "{\"item\": \"P-4417\"}")]), "");
+        let next = turn(
+            json!([says("system", &format!("{RULES}\nIt is item P-4471.")), says("user", "Buy it")]),
+            "",
+        );
+        let earlier = std::slice::from_ref(&first);
+        assert_eq!(only_earlier(earlier, &next, "p-4417"), Some((1, "{\"item\": \"P-4417\"}".to_owned())));
+        assert_eq!(only_earlier(earlier, &next, "P-4471"), None);
+        let messages = next.chat().messages;
+        assert_eq!(similar_word(&messages, "P-4417").as_deref(), Some("P-4471"));
+        assert_eq!(similar_word(&messages, "P-9917"), None);
     }
 
     #[test]

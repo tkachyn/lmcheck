@@ -1,5 +1,7 @@
 //! Experiments that change more than one part of a request, or something that is not in the request at all.
 
+use serde_json::Value;
+
 use super::investigation::{Investigation, MAX_SEARCH, advice};
 use super::losses::{Losses, into_last_message};
 use super::mistake::{Mistake, is_tool};
@@ -11,7 +13,8 @@ use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
-use crate::session::history::{first_new_text, only_earlier, original};
+use crate::session::history::{Original, first_new_text, only_earlier, original, similar_word};
+use crate::session::role;
 use crate::text::{clean, without_thoughts};
 
 /// Tells whether what the model wrote, without its thoughts, is free of the mistake.
@@ -20,36 +23,50 @@ type IsFine = Box<dyn Fn(&str) -> bool>;
 impl Investigation<'_> {
     /// Puts back what the app changed or left out of the earlier conversation.
     pub(super) fn restore_history(&mut self) -> Result<bool, Failure> {
-        if let Some(original) = original(self.earlier, self.turn) {
+        let original = original(self.earlier, self.turn);
+        if let Some(original) = &original {
             let place = format!("request {}", original.turn);
-            let quote = first_new_text(&original.messages, &self.chat.messages);
-            let chat = Chat { messages: original.messages, ..self.chat.clone() };
-            let change = format!("With the earlier conversation as it was in {place}");
-            if self.try_change(&chat, change)? {
+            let chat = Chat { messages: original.messages.clone(), ..self.chat.clone() };
+            if self.try_change(&chat, format!("With the earlier conversation as it was in {place}"))? {
+                let quote = first_new_text(&original.messages, &self.chat.messages);
                 self.result.quote = quote.map(|text| clean(&text, 160));
-                let summary = format!(
+                self.blame_app_for_history(format!(
                     "Your app changed the earlier conversation after {place}, probably to shorten it. Something that \
                      the model needs was lost or came out wrong."
-                );
-                self.blame_app_for_history(summary);
+                ));
                 return Ok(true);
             }
         }
         let Mistake::Lacks(words) = self.lab.mistake.clone() else { return Ok(false) };
         let Some((turn, text)) = only_earlier(self.earlier, self.turn, &words) else { return Ok(false) };
+        if let Some(other) = similar_word(&self.chat.messages, &words) {
+            let chat = parts::with_other_words(&self.chat, &other, &words);
+            let change =
+                format!("With the words that you expected, as in request {turn}, in place of similar ones");
+            if self.try_change(&chat, change)? {
+                self.result.quote = Some(clean(&other, 160));
+                self.blame_app_for_history(format!(
+                    "Your app changed the words that you expected. Until request {turn} they were right, and in this \
+                     request something similar stands in their place."
+                ));
+                return Ok(true);
+            }
+        }
         let summary = format!(
             "The words that you expected were in the conversation until request {turn}, but this request does not have \
              them any more. Your app left them out or changed them."
         );
-        self.result.quote = Some(clean(&text, 160));
+        let quote = clean(&text, 160);
         let change = format!("With the text of request {turn} that had the expected words");
-        if let Some(chat) = into_last_message(&self.chat, &[text])
+        // What the app wrote in its place could say something else.
+        let chat = Chat { messages: with_old_rules(&self.chat, original.as_ref()), ..self.chat.clone() };
+        if let Some(chat) = into_last_message(&chat, &[text])
             && self.try_change(&chat, change)?
         {
+            self.result.quote = Some(quote);
             self.blame_app_for_history(summary);
             return Ok(true);
         }
-        self.result.quote = None;
         self.result.also.push(summary);
         Ok(false)
     }
@@ -253,4 +270,16 @@ impl Investigation<'_> {
         );
         Ok(true)
     }
+}
+
+/// The messages with the system prompt that the app sent before it changed the conversation.
+fn with_old_rules(chat: &Chat, original: Option<&Original>) -> Vec<Value> {
+    let mut messages = chat.messages.clone();
+    let is_rules = |message: &&Value| matches!(role(message), "system" | "developer");
+    let old = original.and_then(|original| original.messages.iter().find(is_rules));
+    let new = messages.iter_mut().find(|message| is_rules(&&**message));
+    if let Some((new, old)) = new.zip(old) {
+        new.clone_from(old);
+    }
+    messages
 }

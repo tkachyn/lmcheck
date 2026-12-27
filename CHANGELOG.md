@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `lmcheck record` writes down the answers of a model while an app is used. With `-- opencode` or another command at the
+  end, it starts the app and leads it through lmcheck, without a change to the settings of the app.
+- `lmcheck why` finds the cause of a wrong answer in a recorded session: it repeats the request, compares it with what the
+  model received, leaves out parts until the mistake goes away, and tries a fix. On a terminal it shows every answer of
+  the search. The result is also available as JSON with a schema.
+- A check for models that a setting has damaged, so that they cannot repeat a list that they have just read.
+- Installers for Linux, macOS and Windows that compare checksums.
 - Ten checks for llama-server: tool support, tool history, generation prompt, context size, prompt stability and prompt reuse.
 - Ollama support, with two more checks: CPU offload and model reloads.
 - Four checks that account for every part of a request: lost system prompts, messages and tool details, and several system

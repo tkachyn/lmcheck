@@ -6,62 +6,32 @@ I asked [OpenCode](https://opencode.ai) which port a config file sets. The model
 Is the model too small? Is it the prompt, one of the tools, a setting, the chat template, the server? Trying that by hand
 takes hours, because a model does not make the same mistake every time. lmcheck does it for you:
 
-```text
-$ lmcheck record 11434 -- opencode
-
-4 answers came through lmcheck.
-
-  1  "Config port inquiry" (3 messages, 0 tools, 7.3 s)
-  2  calls read (2 messages, 10 tools, 24.0 s)
-  3  calls write (4 messages, 10 tools, 21.5 s)
-  4  calls write (6 messages, 10 tools, 18.1 s)
-
-Which answer was wrong? Its number, or Enter if you are not sure: 3
-What should it have done? A word such as the name of a tool, or Enter for "not write":
-
-Answer 3 of 4: the model wrote "write".
-
-Why    Messages 2 to 3 of 4 never reached the model. The server accepted the
-       request and left this out without a warning.
-
-Wrong  5 of 5  As your app sent it
-       0 of 5  With a context of 16384 instead of 4096 tokens
-
-Fix    Raise the context length in the settings of the Ollama app, or quit
-       Ollama and start it with this environment variable. If the app sends
-       num_ctx, raise it there, because it has priority. This uses more memory.
-       Tried above on your server.
-
-       OLLAMA_CONTEXT_LENGTH=16384
+```sh
+lmcheck record 11434 -- opencode    # use the app until something goes wrong
+lmcheck why 3 --wrong write         # why did the third answer call write?
 ```
 
-The model never saw the question. Ollama had dropped it without a warning. That is a real session with Qwen2.5 3B and the
-normal settings of Ollama and OpenCode; the search took 2 minutes on 4 processor cores without a graphics card. Lines
-about speed are left out here.
+<img src="docs/why.svg" alt="The output of lmcheck why. As the app sent the request, the model is wrong 5 of 5 times. With a context of 16384 instead of 4096 tokens it is wrong 0 of 5 times. Cause: the question, the system prompt and half of the tools never reached the model, because Ollama kept only the last 2,050 of about 6,700 tokens, without a warning. Fix: OLLAMA_CONTEXT_LENGTH=16384, tried on the server.">
+
+The model never saw the question. Ollama had dropped it without a warning, and nothing in the app shows that. This is a
+real session with Qwen2.5 3B and the normal settings of Ollama and OpenCode. The search took 3 minutes on 4 processor
+cores without a graphics card. [Try it with the same recording](examples/README.md)
 
 ## Install
 
-Linux and macOS:
+There is no release yet, so for now it needs [Rust](https://rustup.rs) 1.88 or later:
 
 ```sh
-curl -fsSL https://github.com/tkachyn/lmcheck/releases/latest/download/install.sh | sh
+cargo install --locked --git https://github.com/tkachyn/lmcheck lmcheck
 ```
 
-Windows, in PowerShell:
-
-```powershell
-irm https://github.com/tkachyn/lmcheck/releases/latest/download/install.ps1 | iex
-```
-
-Both compare the checksum and install one program without dependencies. You can also download it from the
-[releases](https://github.com/tkachyn/lmcheck/releases), or build it with Rust 1.88 or later:
-`cargo install --locked --git https://github.com/tkachyn/lmcheck lmcheck`
+It is one program without dependencies, for Linux, macOS and Windows.
 
 ## Use
 
 ```sh
 lmcheck record 11434 -- opencode    # start your app; 11434 is the port of the model server
-lmcheck why                         # look for the reason later, or again
+lmcheck why                         # look for the reason; asks which answer was wrong
 lmcheck why 3 --expected read       # answer 3 should have used the tool read
 ```
 
@@ -108,7 +78,7 @@ use it.
 ## Your data
 
 Everything stays on your computer. lmcheck talks only to the server that you name, has no telemetry and never changes a
-setting. The last recorded session is kept in one file that only your account can read, without keys.
+setting. While it searches, no tool is run: it only looks at what the model wants to call. The last recorded session is kept in one file that only your account can read, without keys.
 [Where it is](docs/how-it-works.md#what-is-stored)
 
 ---

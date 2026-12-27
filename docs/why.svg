@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 704 640" width="704" height="640">
+<rect width="704" height="640" rx="8" fill="#0d1117"/>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" fill="#e6edf3">
+<text x="20.0" y="34.4" textLength="630.0" xml:space="preserve">Now the model has to answer this request again and again, which took 21.5 s</text>
+<text x="20.0" y="54.4" textLength="470.4" xml:space="preserve">before. The search stops after 15 minutes at the latest.</text>
+<text x="36.8" y="94.4" textLength="420.0" fill="#9198a1" xml:space="preserve">comparing the request with what the model receives</text>
+<text x="20.0" y="134.4" textLength="33.6" font-weight="600" xml:space="preserve">Seen</text>
+<text x="78.8" y="134.4" textLength="562.8" xml:space="preserve">Your question, your system prompt, message 3 of 4 and 5 of 10 tools</text>
+<text x="78.8" y="154.4" textLength="604.8" xml:space="preserve">never reached the model. The conversation is too long for the context of</text>
+<text x="78.8" y="174.4" textLength="604.8" xml:space="preserve">4,096 tokens. The server kept only the last 2,050 of about 6,700 tokens,</text>
+<text x="78.8" y="194.4" textLength="151.2" xml:space="preserve">without a warning.</text>
+<text x="36.8" y="234.4" textLength="168.0" xml:space="preserve">As your app sent it:</text>
+<text x="213.2" y="234.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="263.6" y="234.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="314.0" y="234.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="364.4" y="234.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="414.8" y="234.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="36.8" y="254.4" textLength="369.6" fill="#9198a1" xml:space="preserve">looking for a way to deliver what is missing</text>
+<text x="36.8" y="274.4" textLength="394.8" xml:space="preserve">With a context of 16384 instead of 4096 tokens:</text>
+<text x="440.0" y="274.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="482.0" y="274.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="524.0" y="274.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="566.0" y="274.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="608.0" y="274.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="20.0" y="314.4" textLength="319.2" font-weight="600" xml:space="preserve">Answer 3 of 4: the model called write.</text>
+<text x="20.0" y="354.4" textLength="25.2" font-weight="600" xml:space="preserve">Why</text>
+<text x="78.8" y="354.4" textLength="562.8" xml:space="preserve">Your question, your system prompt, message 3 of 4 and 5 of 10 tools</text>
+<text x="78.8" y="374.4" textLength="604.8" xml:space="preserve">never reached the model. The conversation is too long for the context of</text>
+<text x="78.8" y="394.4" textLength="604.8" xml:space="preserve">4,096 tokens. The server kept only the last 2,050 of about 6,700 tokens,</text>
+<text x="78.8" y="414.4" textLength="151.2" xml:space="preserve">without a warning.</text>
+<text x="20.0" y="454.4" textLength="109.2" font-weight="600" fill="#ff7b72" xml:space="preserve">Wrong  5 of 5</text>
+<text x="146.0" y="454.4" textLength="159.6" xml:space="preserve">As your app sent it</text>
+<text x="78.8" y="474.4" textLength="50.4" font-weight="600" fill="#7ee787" xml:space="preserve">0 of 5</text>
+<text x="146.0" y="474.4" textLength="386.4" xml:space="preserve">With a context of 16384 instead of 4096 tokens</text>
+<text x="20.0" y="514.4" textLength="25.2" font-weight="600" xml:space="preserve">Fix</text>
+<text x="78.8" y="514.4" textLength="562.8" xml:space="preserve">Raise the context length in the settings of the Ollama app, or quit</text>
+<text x="78.8" y="534.4" textLength="571.2" xml:space="preserve">Ollama and start it with this environment variable. If the app sends</text>
+<text x="78.8" y="554.4" textLength="604.8" xml:space="preserve">num_ctx, raise it there, because it has priority. This uses more memory.</text>
+<text x="78.8" y="574.4" textLength="226.8" font-weight="600" fill="#7ee787" xml:space="preserve">Tried above on your server.</text>
+<text x="78.8" y="614.4" textLength="226.8" font-weight="600" xml:space="preserve">OLLAMA_CONTEXT_LENGTH=16384</text>
+</g>
+</svg>

@@ -13,7 +13,6 @@ use crate::report::ErrorCode;
 
 /// Generous for every reply that is asked for, and small enough that hostile JSON cannot fill the memory.
 const MAX_BODY: u64 = 2 * 1024 * 1024;
-const MAX_RUN: Duration = Duration::from_secs(30);
 
 /// Something that makes it impossible to go on with the run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,6 +104,7 @@ pub struct HttpTransport {
     base_url: String,
     api_key: Option<HeaderValue>,
     timeout: Duration,
+    time_limit: Duration,
     deadline: Instant,
 }
 
@@ -125,13 +125,19 @@ impl HttpTransport {
             base_url: options.base_url.clone(),
             api_key: options.api_key.clone(),
             timeout: options.timeout,
-            deadline: Instant::now() + MAX_RUN,
+            time_limit: options.time_limit,
+            deadline: Instant::now() + options.time_limit,
         }
     }
 
     fn remaining(&self) -> Result<Duration, Failure> {
         let left = self.deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() { Err(run_too_long()) } else { Ok(left) }
+        if left.is_zero() { Err(self.run_too_long()) } else { Ok(left) }
+    }
+
+    fn run_too_long(&self) -> Failure {
+        let seconds = self.time_limit.as_secs();
+        Failure::new(ErrorCode::Timeout, format!("the run took longer than {seconds} seconds"))
     }
 
     fn describe(&self, error: &ureq::Error) -> Failure {
@@ -200,13 +206,13 @@ impl Transport for HttpTransport {
         let left = self.remaining()?;
         let limit = if request.uses_model { left } else { self.timeout.min(left) };
         self.exchange(request, limit).map_err(|error| {
-            if limit == left && is_timeout(&error) { run_too_long() } else { self.describe(&error) }
+            if limit == left && is_timeout(&error) { self.run_too_long() } else { self.describe(&error) }
         })
     }
 
     fn pause(&self, duration: Duration) -> Result<(), Failure> {
         if self.remaining()? < duration {
-            return Err(run_too_long());
+            return Err(self.run_too_long());
         }
         std::thread::sleep(duration);
         Ok(())
@@ -215,10 +221,6 @@ impl Transport for HttpTransport {
 
 fn server_header<T>(response: &Response<T>) -> Option<String> {
     response.headers().get(header::SERVER)?.to_str().ok().map(str::to_owned)
-}
-
-fn run_too_long() -> Failure {
-    Failure::new(ErrorCode::Timeout, format!("the run took longer than {} seconds", MAX_RUN.as_secs()))
 }
 
 fn is_timeout(error: &ureq::Error) -> bool {

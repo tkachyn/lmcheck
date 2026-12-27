@@ -1,0 +1,104 @@
+//! Finds the few things out of many that make the difference (delta debugging).
+
+/// Reduces `items`, for which `holds` is known to be true, to a part for which it is still true and of which nothing
+/// can be left out. Stops early after `max_tests`, with the smallest part found so far.
+pub(crate) fn minimise<T: Clone, E>(
+    items: Vec<T>,
+    max_tests: usize,
+    mut holds: impl FnMut(&[T]) -> Result<bool, E>,
+) -> Result<Vec<T>, E> {
+    let mut items = items;
+    let mut pieces = 2;
+    let mut tests = 0;
+    'smaller: while items.len() > 1 {
+        let size = items.len().div_ceil(pieces);
+        let count = items.len().div_ceil(size);
+        // One piece alone, or everything except for one piece. For two pieces, these are the same.
+        for keeps_piece in [true, false] {
+            for index in 0..count {
+                if count == 2 && !keeps_piece {
+                    break;
+                }
+                if tests >= max_tests {
+                    return Ok(items);
+                }
+                let is_inside = |position: usize| (position / size == index) == keeps_piece;
+                let part: Vec<T> = items
+                    .iter()
+                    .enumerate()
+                    .filter(|(position, _)| is_inside(*position))
+                    .map(|(_, item)| item.clone())
+                    .collect();
+                tests += 1;
+                if holds(&part)? {
+                    items = part;
+                    pieces = if keeps_piece { 2 } else { (pieces - 1).max(2) };
+                    continue 'smaller;
+                }
+            }
+        }
+        if size == 1 {
+            break;
+        }
+        pieces = (pieces * 2).min(items.len());
+    }
+    Ok(items)
+}
+
+/// Whether `after` mistakes in `after_runs` answers are fewer than `before` in `before_runs` for a better reason than
+/// luck: such a difference, or a larger one, would come up in less than 5 % of all cases if nothing had changed
+/// (Fisher's exact test, one-sided).
+pub(crate) fn is_fewer((before, before_runs): (u32, u32), (after, after_runs): (u32, u32)) -> bool {
+    let mistakes = before + after;
+    let runs = before_runs + after_runs;
+    let ways = |total: u32, chosen: u32| -> f64 {
+        if chosen > total {
+            return 0.0;
+        }
+        (0..chosen).map(|step| f64::from(total - step) / f64::from(step + 1)).product()
+    };
+    let chance: f64 =
+        (0..=after).map(|count| ways(after_runs, count) * ways(before_runs, mistakes - count)).sum();
+    chance / ways(runs, mistakes) < 0.05
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_fewer, minimise};
+
+    fn search(needed: &[u32], count: u32, max_tests: usize) -> (Vec<u32>, usize) {
+        let mut tests = 0;
+        let found = minimise((0..count).collect(), max_tests, |part| {
+            tests += 1;
+            Ok::<_, ()>(needed.iter().all(|item| part.contains(item)))
+        });
+        (found.unwrap(), tests)
+    }
+
+    #[test]
+    fn finds_what_makes_the_difference() {
+        assert_eq!(search(&[37], 100, 1000).0, [37]);
+        assert_eq!(search(&[3, 64, 99], 100, 1000).0, [3, 64, 99]);
+        assert_eq!(search(&[0], 1, 1000), (vec![0], 0));
+        assert_eq!(search(&[0, 1, 2], 3, 1000).0, [0, 1, 2]);
+        assert!(search(&[37], 100, 1000).1 <= 14);
+    }
+
+    #[test]
+    fn stops_after_the_allowed_number_of_tests() {
+        let (found, tests) = search(&[1, 98], 100, 5);
+        assert_eq!(tests, 5);
+        assert!(found.contains(&1) && found.contains(&98));
+    }
+
+    #[test]
+    fn a_small_difference_can_be_luck() {
+        assert!(is_fewer((5, 5), (0, 5)));
+        assert!(is_fewer((5, 5), (1, 5)));
+        assert!(!is_fewer((5, 5), (2, 5)));
+        assert!(is_fewer((4, 5), (0, 5)));
+        assert!(!is_fewer((3, 5), (0, 5)));
+        assert!(!is_fewer((0, 5), (0, 5)));
+        assert!(!is_fewer((3, 3), (0, 1)));
+    }
+}

@@ -16,6 +16,16 @@ fn committed_schema_matches_the_types() {
 }
 
 #[test]
+fn committed_schema_of_explanations_matches_the_types() {
+    let committed: serde_json::Value = serde_json::from_str(include_str!("../schema/why.v1.json")).unwrap();
+    assert_eq!(
+        committed,
+        lmcheck_core::explanation_schema(),
+        "run: cargo run -p lmcheck-core --example schema why > schema/why.v1.json"
+    );
+}
+
+#[test]
 fn validator_finds_violations() {
     let good = json!({
         "schema": 1, "tool_version": "0.1.0", "engine": {"name": "x", "version": null}, "model": null,

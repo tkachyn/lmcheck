@@ -1,0 +1,159 @@
+//! Reads the answers of both engines, whether they arrive as a whole or in pieces.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// What the app got back.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ModelAnswer {
+    /// HTTP status.
+    pub status: u16,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reasoning: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<Call>,
+    /// Whether the answer ended only because it reached the allowed length.
+    #[serde(default)]
+    pub is_cut_off: bool,
+    /// Why the server refused the request, in its own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
+    /// Tokens of the prompt, if the server reports them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_tokens: Option<u64>,
+}
+
+/// A call of a tool, with its arguments as the model wrote them.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Call {
+    pub name: String,
+    pub arguments: String,
+}
+
+/// Puts an answer together. Nothing if the body has none of the known forms.
+pub(crate) fn reply_of(status: u16, body: &[u8]) -> Option<ModelAnswer> {
+    let text = String::from_utf8_lossy(body);
+    let mut answer = ModelAnswer { status, ..ModelAnswer::default() };
+    let pieces: Vec<Value> = match serde_json::from_str(&text) {
+        Ok(whole) => vec![whole],
+        // Server-sent events have a prefix, and Ollama sends one object per line.
+        Err(_) => text
+            .lines()
+            .map(|line| line.strip_prefix("data:").unwrap_or(line).trim())
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect(),
+    };
+    let mut is_known = false;
+    for piece in &pieces {
+        is_known |= answer.add(piece);
+    }
+    is_known.then_some(answer)
+}
+
+impl ModelAnswer {
+    fn add(&mut self, piece: &Value) -> bool {
+        if let Some(error) = piece.get("error").filter(|error| !error.is_null()) {
+            let message = error.get("message").unwrap_or(error);
+            self.refusal = Some(message.as_str().map_or_else(|| message.to_string(), str::to_owned));
+            return true;
+        }
+        let count = piece.pointer("/usage/prompt_tokens").or_else(|| piece.get("prompt_eval_count"));
+        self.prompt_tokens = count.and_then(Value::as_u64).or(self.prompt_tokens);
+        let choice = piece.pointer("/choices/0");
+        let ended =
+            choice.and_then(|choice| choice.get("finish_reason")).or_else(|| piece.get("done_reason"));
+        self.is_cut_off |= ended.is_some_and(|reason| reason == "length");
+        let message = choice.map_or_else(
+            || piece.get("message"),
+            |choice| choice.get("message").or_else(|| choice.get("delta")),
+        );
+        let Some(message) = message else { return piece.get("choices").is_some_and(Value::is_array) };
+        let text = |key: &str| message.get(key).and_then(Value::as_str).unwrap_or_default();
+        self.text.push_str(text("content"));
+        for key in ["reasoning_content", "reasoning", "thinking"] {
+            self.reasoning.push_str(text(key));
+        }
+        let calls = message.get("tool_calls").and_then(Value::as_array);
+        for call in calls.into_iter().flatten() {
+            self.add_call(call);
+        }
+        true
+    }
+
+    /// Pieces of a call carry its position, and only the first one has the name. Without a position, it is a whole call.
+    fn add_call(&mut self, call: &Value) {
+        let position =
+            call.get("index").and_then(Value::as_u64).and_then(|index| usize::try_from(index).ok());
+        let has_name =
+            call.pointer("/function/name").and_then(Value::as_str).is_some_and(|name| !name.is_empty());
+        let is_open =
+            |index: &usize| self.calls.get(*index).is_some_and(|known| !has_name || known.name.is_empty());
+        let position = position.filter(is_open).unwrap_or(self.calls.len());
+        if position == self.calls.len() {
+            self.calls.push(Call::default());
+        }
+        let Some(known) = self.calls.get_mut(position) else { return };
+        let field = |key: &str| call.pointer(&format!("/function/{key}"));
+        known.name.push_str(field("name").and_then(Value::as_str).unwrap_or_default());
+        match field("arguments") {
+            Some(Value::String(part)) => known.arguments.push_str(part),
+            Some(whole) if !whole.is_null() => known.arguments = whole.to_string(),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Call, ModelAnswer, reply_of};
+
+    fn call(name: &str, arguments: &str) -> Call {
+        Call { name: name.to_owned(), arguments: arguments.to_owned() }
+    }
+
+    #[test]
+    fn puts_streamed_pieces_together() {
+        let body = concat!(
+            "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":null}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Hm\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Let me \"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"look\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"x\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"a\\\"\"}}]}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\":1}\"}}]}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"name\":\"ls\",\"arguments\":\"{}\"}}]}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":31}}\n\n",
+            "data: [DONE]\n\n",
+        );
+        let expected = ModelAnswer {
+            status: 200,
+            text: "Let me look".to_owned(),
+            reasoning: "Hm".to_owned(),
+            calls: vec![call("read", "{\"a\":1}"), call("ls", "{}")],
+            is_cut_off: true,
+            refusal: None,
+            prompt_tokens: Some(31),
+        };
+        assert_eq!(reply_of(200, body.as_bytes()), Some(expected));
+    }
+
+    #[test]
+    fn reads_the_lines_of_ollama() {
+        let body = concat!(
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read\",\"arguments\":{\"a\":1}}}]},\"done\":false}\n",
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":9}\n",
+        );
+        let answer = reply_of(200, body.as_bytes()).unwrap();
+        assert_eq!(answer.calls, [call("read", "{\"a\":1}")]);
+        assert_eq!((answer.prompt_tokens, answer.is_cut_off), (Some(9), false));
+    }
+
+    #[test]
+    fn keeps_the_reason_of_a_refusal() {
+        let refusal = |body: &str| reply_of(400, body.as_bytes()).unwrap().refusal.unwrap();
+        assert_eq!(refusal("{\"error\":{\"message\":\"too long\"}}"), "too long");
+        assert_eq!(refusal("{\"error\":\"no tools\"}"), "no tools");
+        assert_eq!(reply_of(502, b"<html>"), None);
+    }
+}

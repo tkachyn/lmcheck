@@ -46,7 +46,7 @@ fn when(check: &CheckInfo) -> &'static str {
     }
 }
 
-fn pretty(value: &impl Serialize) -> String {
+pub fn pretty(value: &impl Serialize) -> String {
     // Only maps with keys that are not strings can fail, and no output type has one.
     serde_json::to_string_pretty(value).unwrap_or_default() + "\n"
 }

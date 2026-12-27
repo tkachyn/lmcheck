@@ -1,0 +1,397 @@
+{
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "description": "Version of this format. Fields can be added within a version, but never removed or changed.",
+      "const": 1
+    },
+    "tool_version": {
+      "type": "string",
+      "description": "Version of the tool that wrote the explanation."
+    },
+    "engine": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EngineInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The engine that answered, or null if none was recognised."
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "turn": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0,
+      "description": "The answer that is explained, counted from 1."
+    },
+    "turns": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0,
+      "description": "How many answers the session has."
+    },
+    "mistake": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MistakeInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What went wrong, or null if nothing was asked of the model."
+    },
+    "cause": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Cause"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Why, or null if it was not found out."
+    },
+    "trials": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Trial"
+      },
+      "description": "What was tried. The first one is the request as the app sent it."
+    },
+    "fix": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Fix"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "corrected_template": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "A chat template for the server that corrects the fault for every app, if there is one. It only takes effect when\nthe server starts with it, so it was not tried."
+    },
+    "also": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Other losses, which did not cause this mistake."
+    },
+    "duration_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0,
+      "description": "How long it took."
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunError"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Why the work ended early, or null."
+    }
+  },
+  "required": [
+    "schema",
+    "tool_version",
+    "engine",
+    "model",
+    "turn",
+    "turns",
+    "mistake",
+    "cause",
+    "trials",
+    "fix",
+    "corrected_template",
+    "also",
+    "duration_ms",
+    "error"
+  ],
+  "description": "Why a model gave a wrong answer.",
+  "title": "Explanation",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "EngineInfo": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "description": "The program that serves the model."
+    },
+    "MistakeInfo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Permanent name of this kind of mistake."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Completes the sentence \"The model ...\"."
+        }
+      },
+      "required": [
+        "id",
+        "summary"
+      ],
+      "description": "What was wrong with the answer."
+    },
+    "Cause": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/CauseKind"
+        },
+        "summary": {
+          "type": "string",
+          "description": "Names the parts of the request, but never quotes them."
+        }
+      },
+      "required": [
+        "kind",
+        "summary"
+      ],
+      "description": "Why the answer was wrong."
+    },
+    "CauseKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "never-arrived",
+          "description": "Parts of the request never reached the model."
+        },
+        {
+          "type": "string",
+          "const": "context-full",
+          "description": "The conversation is longer than the context, so the server left out parts of it."
+        },
+        {
+          "type": "string",
+          "const": "refused",
+          "description": "The server refused the request."
+        },
+        {
+          "type": "string",
+          "const": "conversation",
+          "description": "Something that is part of the conversation leads the model to the mistake."
+        },
+        {
+          "type": "string",
+          "const": "tools",
+          "description": "The app offers tools that lead the model to the mistake."
+        },
+        {
+          "type": "string",
+          "const": "model",
+          "description": "Everything arrived, and the model makes the mistake whatever else the conversation contains."
+        },
+        {
+          "type": "string",
+          "const": "chance",
+          "description": "The same request usually gives a good answer."
+        }
+      ],
+      "description": "Where the cause lies."
+    },
+    "Trial": {
+      "type": "object",
+      "properties": {
+        "change": {
+          "type": "string",
+          "description": "What was different."
+        },
+        "answers": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many answers the model gave."
+        },
+        "mistakes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many of them had the mistake."
+        }
+      },
+      "required": [
+        "change",
+        "answers",
+        "mistakes"
+      ],
+      "description": "How often the mistake came up with one variation of the request."
+    },
+    "Fix": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FixKind"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Options or a setting to use, with placeholders in angle brackets. Null if there is no single one."
+        },
+        "needs_restart": {
+          "type": "boolean",
+          "description": "Whether the server has to be started again."
+        },
+        "tried": {
+          "type": "boolean",
+          "description": "Whether the fix was tried on this server, without generating text, and the prompt then contained what had been\nmissing.",
+          "default": false
+        }
+      },
+      "required": [
+        "kind",
+        "summary",
+        "command",
+        "needs_restart",
+        "tried"
+      ],
+      "description": "How to correct a fault. The tool never applies it."
+    },
+    "FixKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "template",
+          "description": "The chat template."
+        },
+        {
+          "type": "string",
+          "const": "option",
+          "description": "An option of the server."
+        },
+        {
+          "type": "string",
+          "const": "model",
+          "description": "The choice of model."
+        },
+        {
+          "type": "string",
+          "const": "request",
+          "description": "The request the calling app sends."
+        },
+        {
+          "type": "string",
+          "const": "unknown",
+          "description": "The cause is not known."
+        }
+      ],
+      "description": "What has to change."
+    },
+    "RunError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "description": "Why a run could not be completed."
+    },
+    "ErrorCode": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "unreachable",
+          "description": "Nothing accepted the connection."
+        },
+        {
+          "type": "string",
+          "const": "connection-lost",
+          "description": "The connection broke before the reply was complete."
+        },
+        {
+          "type": "string",
+          "const": "timeout",
+          "description": "A request or the whole run took too long."
+        },
+        {
+          "type": "string",
+          "const": "unauthorized",
+          "description": "The server refused the API key, or needs one."
+        },
+        {
+          "type": "string",
+          "const": "bad-reply",
+          "description": "The reply was not in the expected format, or was too large."
+        },
+        {
+          "type": "string",
+          "const": "unknown-engine",
+          "description": "The server is not an engine this tool knows."
+        },
+        {
+          "type": "string",
+          "const": "unsupported-engine",
+          "description": "The server is a known engine that this tool cannot check."
+        },
+        {
+          "type": "string",
+          "const": "not-ready",
+          "description": "The server is still starting or loading a model."
+        },
+        {
+          "type": "string",
+          "const": "model-required",
+          "description": "The server holds several models and none was chosen."
+        },
+        {
+          "type": "string",
+          "const": "model-not-available",
+          "description": "The chosen model does not exist or is not loaded."
+        },
+        {
+          "type": "string",
+          "const": "bad-session",
+          "description": "The recorded session does not contain what is needed to explain the answer."
+        }
+      ]
+    }
+  }
+}

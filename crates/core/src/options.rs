@@ -7,6 +7,7 @@ use ureq::http::{HeaderValue, Uri};
 use crate::engine::EngineChoice;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
+const DEFAULT_TIME_LIMIT: Duration = Duration::from_secs(30);
 
 /// What to check and how.
 #[derive(Clone)]
@@ -24,6 +25,8 @@ pub struct Options {
     pub min_context: Option<u64>,
     /// Limit for each request that does not need the model.
     pub timeout: Duration,
+    /// Limit for everything together.
+    pub time_limit: Duration,
 }
 
 /// Explains which option is not usable. The text is meant for the person who set it.
@@ -61,6 +64,7 @@ impl Options {
             deep: false,
             min_context: None,
             timeout: DEFAULT_TIMEOUT,
+            time_limit: DEFAULT_TIME_LIMIT,
         })
     }
 

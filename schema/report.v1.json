@@ -372,6 +372,11 @@
           "type": "string",
           "const": "model-not-available",
           "description": "The chosen model does not exist or is not loaded."
+        },
+        {
+          "type": "string",
+          "const": "bad-session",
+          "description": "The recorded session does not contain what is needed to explain the answer."
         }
       ]
     }

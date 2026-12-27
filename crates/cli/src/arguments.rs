@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::builder::{NonEmptyStringValueParser, Styles};
-use clap::{ArgAction, Parser, ValueEnum};
-use lmcheck_core::{EngineChoice, InvalidOption, Options, clean};
+use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
+use lmcheck_core::{EngineChoice, InvalidOption, Options, Question, clean};
 use serde_json::Value;
 
 use crate::page::{FAULT, STRONG};
@@ -18,6 +18,24 @@ const EXAMPLES: &str = "  \u{1b}[1mlmcheck 9931\u{1b}[0m                    llam
   \u{1b}[1mlmcheck 11434 --model qwen3:4b\u{1b}[0m  Ollama";
 
 const HELP: &str = "{about}\n\n{usage-heading} {usage}\n\n{before-help}{all-args}{after-help}";
+
+const COMMAND_HELP: &str = "{about}\n\n{usage-heading} {usage}\n\n{all-args}{after-help}";
+
+const RECORD_HELP: &str = "\
+Your app talks to lmcheck, and lmcheck passes everything on to the server and
+back. It keeps the requests and answers in a file on this computer, but no keys.
+Stop it with Ctrl-C.";
+
+const WHY_HELP: &str = "\
+It sends the same request to the server again to see how often the answer is
+wrong. Then it changes one thing at a time and counts again. This can take
+minutes, because the model has to answer many times. Nothing on the server is
+changed.
+
+\u{1b}[1mExit codes:\u{1b}[0m
+  0  finished
+  2  could not finish
+  3  bad arguments";
 
 const AFTER_HELP: &str = "\u{1b}[1mEnvironment:\u{1b}[0m
   \u{1b}[1mLMCHECK_API_KEY\u{1b}[0m        Key for the server, sent as a bearer token
@@ -44,9 +62,14 @@ const STYLES: Styles =
     before_help = EXAMPLES,
     after_help = AFTER_HELP,
     disable_help_flag = true,
-    disable_version_flag = true
+    disable_version_flag = true,
+    disable_help_subcommand = true,
+    args_conflicts_with_subcommands = true
 )]
 pub struct Arguments {
+    #[command(subcommand)]
+    pub command: Option<Command>,
+
     /// Address of the server, or only the port on this computer
     #[arg(help_heading = "Server", conflicts_with = "url", display_order = 1)]
     address: Option<String>,
@@ -99,6 +122,72 @@ pub struct Arguments {
     version: Option<bool>,
 }
 
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Write down what your app and its server say to each other
+    #[command(help_template = COMMAND_HELP, after_help = RECORD_HELP)]
+    Record(RecordArguments),
+    /// Find out why the model gave a wrong answer, and try to correct it
+    #[command(help_template = COMMAND_HELP, after_help = WHY_HELP)]
+    Why(WhyArguments),
+}
+
+#[derive(Debug, Args)]
+pub struct RecordArguments {
+    /// Address of the server, or only the port on this computer
+    address: String,
+
+    /// Port for your app
+    #[arg(long, value_name = "PORT", default_value_t = 9940)]
+    pub port: u16,
+
+    /// Keep the session in this file, instead of replacing the last one
+    #[arg(long, value_name = "FILE")]
+    pub save: Option<PathBuf>,
+
+    /// Print help
+    #[arg(short, long, action = ArgAction::Help)]
+    help: Option<bool>,
+}
+
+#[derive(Debug, Args)]
+pub struct WhyArguments {
+    /// A recorded session, or one chat request as JSON [default: the last session]
+    pub session: Option<PathBuf>,
+
+    /// Explain this answer, counted from 1 [default: the last one that is visibly wrong]
+    #[arg(long, value_name = "N", value_parser = position)]
+    pub turn: Option<usize>,
+
+    /// Words that should not be in the answer
+    #[arg(long, value_name = "WORDS", value_parser = NonEmptyStringValueParser::new())]
+    wrong: Option<String>,
+
+    /// Words that should be in the answer, such as the name of a tool
+    #[arg(long, value_name = "WORDS", conflicts_with = "wrong", value_parser = NonEmptyStringValueParser::new())]
+    expected: Option<String>,
+
+    /// How often to try each change
+    #[arg(long, value_name = "N", default_value_t = 5, value_parser = clap::value_parser!(u32).range(4..=100))]
+    runs: u32,
+
+    /// Stop after this many minutes
+    #[arg(long, value_name = "N", default_value_t = 15, value_parser = clap::value_parser!(u64).range(1..=1440))]
+    minutes: u64,
+
+    /// Address of the server [default: the one that was recorded]
+    #[arg(long, value_name = "ADDRESS")]
+    server: Option<String>,
+
+    /// text or json [default: text on a terminal, else json]
+    #[arg(long, value_enum, hide_possible_values = true)]
+    pub format: Option<Format>,
+
+    /// Print help
+    #[arg(short, long, action = ArgAction::Help)]
+    help: Option<bool>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Format {
     Json,
@@ -126,10 +215,8 @@ impl Arguments {
     /// The address as it was given.
     fn server(&self) -> Result<&str, InvalidOption> {
         match (&self.address, &self.url) {
-            (Some(word), _) if !looks_like_address(word) => {
-                Err(InvalidOption::new(format!("'{}' is not an address\n\n{EXAMPLES}", clean(word, 60))))
-            }
-            (Some(address), _) | (None, Some(address)) => Ok(address),
+            (Some(address), _) => as_address(address),
+            (None, Some(address)) => Ok(address),
             (None, None) => Err(InvalidOption::new(format!(
                 "no address given\n\n{EXAMPLES}\n\nThese are the usual ports. Older versions of\n\
                  llama-server use 8080. Each server prints its address\n\
@@ -149,14 +236,58 @@ impl Arguments {
         if let Some(path) = &self.tools {
             options.set_tools(read_tools(path)?)?;
         }
-        match std::env::var(API_KEY_VARIABLE) {
-            Ok(key) if !key.trim().is_empty() => options.set_api_key(&key)?,
-            Ok(_) | Err(std::env::VarError::NotPresent) => {}
-            Err(std::env::VarError::NotUnicode(_)) => {
-                return Err(InvalidOption::new(format!("{API_KEY_VARIABLE} is not valid text")));
-            }
-        }
+        set_api_key(&mut options)?;
         Ok(options)
+    }
+}
+
+impl RecordArguments {
+    pub fn options(&self) -> Result<Options, InvalidOption> {
+        Options::new(as_address(&self.address)?)
+    }
+}
+
+impl WhyArguments {
+    pub fn options(&self, recorded: Option<&str>) -> Result<Options, InvalidOption> {
+        let server = match &self.server {
+            Some(address) => as_address(address)?,
+            None => recorded.ok_or_else(|| {
+                InvalidOption::new(
+                    "the file does not say which server it was for; add --server and its address",
+                )
+            })?,
+        };
+        let mut options = Options::new(server)?;
+        options.time_limit = Duration::from_secs(self.minutes * 60);
+        set_api_key(&mut options)?;
+        Ok(options)
+    }
+
+    pub fn question(&self) -> Question {
+        Question {
+            turn: self.turn,
+            wrong: self.wrong.clone(),
+            expected: self.expected.clone(),
+            runs: self.runs,
+        }
+    }
+}
+
+fn set_api_key(options: &mut Options) -> Result<(), InvalidOption> {
+    match std::env::var(API_KEY_VARIABLE) {
+        Ok(key) if !key.trim().is_empty() => options.set_api_key(&key),
+        Ok(_) | Err(std::env::VarError::NotPresent) => Ok(()),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            Err(InvalidOption::new(format!("{API_KEY_VARIABLE} is not valid text")))
+        }
+    }
+}
+
+fn as_address(word: &str) -> Result<&str, InvalidOption> {
+    if looks_like_address(word) {
+        Ok(word)
+    } else {
+        Err(InvalidOption::new(format!("'{}' is not an address\n\n{EXAMPLES}", clean(word, 60))))
     }
 }
 
@@ -168,6 +299,10 @@ fn looks_like_address(word: &str) -> bool {
 
 fn milliseconds(text: &str) -> Result<u64, &'static str> {
     text.parse().ok().filter(|time| *time > 0).ok_or("give a whole number of milliseconds, such as 5000")
+}
+
+fn position(text: &str) -> Result<usize, &'static str> {
+    text.parse().ok().filter(|number| *number > 0).ok_or("give a whole number, counted from 1")
 }
 
 fn token_count(text: &str) -> Result<u64, &'static str> {

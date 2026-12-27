@@ -84,7 +84,11 @@ export type ErrorCode =
   /**
    * The chosen model does not exist or is not loaded.
    */
-  | "model-not-available";
+  | "model-not-available"
+  /**
+   * The recorded session does not contain what is needed to explain the answer.
+   */
+  | "bad-session";
 
 /**
  * The result of one run.

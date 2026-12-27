@@ -1,0 +1,442 @@
+//! Passes the requests of an app on to its server and keeps a copy of them.
+//!
+//! The app must not notice: every byte of an answer goes on as soon as it arrives, and if a copy cannot be made or
+//! read, only the copy is lost.
+
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use ureq::http::Uri;
+
+use super::{Dialect, Turn, reply_of};
+use crate::options::{InvalidOption, Options};
+
+const MAX_HEAD: u64 = 256 * 1024;
+/// Enough for a conversation with images.
+const MAX_BODY: u64 = 256 * 1024 * 1024;
+/// Longer answers still reach the app, but are not recorded.
+const MAX_COPY: usize = 64 * 1024 * 1024;
+const CONNECT_TIME: Duration = Duration::from_secs(10);
+
+/// Headers that concern only one of the two connections. The answer is asked for without compression, so that it can be
+/// read.
+const OWN_HEADERS: [&str; 9] = [
+    "host",
+    "connection",
+    "proxy-connection",
+    "keep-alive",
+    "te",
+    "expect",
+    "accept-encoding",
+    "content-length",
+    "transfer-encoding",
+];
+
+/// Listens on this computer only.
+pub struct Relay {
+    listener: TcpListener,
+    address: SocketAddr,
+    upstream: Upstream,
+}
+
+struct Upstream {
+    host: String,
+    port: u16,
+    /// What the address has in front of every path.
+    prefix: String,
+}
+
+struct Head {
+    method: String,
+    path: String,
+    /// Names in lower case.
+    headers: Vec<(String, String)>,
+}
+
+/// An answer of the relay itself, for a request that it cannot pass on.
+struct Rejection(&'static str, String);
+
+impl Relay {
+    /// Starts to listen for requests to the server of `options`. Port 0 means any free one.
+    ///
+    /// # Errors
+    /// The address of the server is not one that can be recorded, or the port is taken.
+    pub fn open(options: &Options, port: u16) -> Result<Self, InvalidOption> {
+        let uri: Uri = options.url().parse().map_err(|_| InvalidOption::new("the address is not valid"))?;
+        if uri.scheme_str() != Some("http") {
+            return Err(InvalidOption::new("only a server with an http address can be recorded"));
+        }
+        let host = uri.host().unwrap_or_default();
+        let upstream = Upstream {
+            host: host.trim_matches(['[', ']']).to_owned(),
+            port: uri.port_u16().unwrap_or(80),
+            prefix: uri.path().trim_end_matches('/').to_owned(),
+        };
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|error| {
+            let advice = "choose another one with --port";
+            InvalidOption::new(format!("cannot listen on port {port}: {error}; {advice}"))
+        })?;
+        let address = listener
+            .local_addr()
+            .map_err(|error| InvalidOption::new(format!("cannot listen on port {port}: {error}")))?;
+        Ok(Self { listener, address, upstream })
+    }
+
+    /// The address for the app, without a path.
+    #[must_use]
+    pub fn url(&self) -> String {
+        format!("http://{}", self.address)
+    }
+
+    /// Passes requests on until the program ends. Each chat request is handed to `keep` once its answer is complete.
+    pub fn run(&self, keep: &(dyn Fn(Turn) + Sync)) {
+        std::thread::scope(|scope| {
+            for app in self.listener.incoming().flatten() {
+                scope.spawn(move || {
+                    if let Some(turn) = self.serve(&app) {
+                        keep(turn);
+                    }
+                    let _ = app.shutdown(Shutdown::Both);
+                });
+            }
+        });
+    }
+
+    fn serve(&self, app: &TcpStream) -> Option<Turn> {
+        // Pieces of an answer are small and must not wait for each other.
+        let _ = app.set_nodelay(true);
+        let mut reader = BufReader::new(app);
+        let passed = read_head(&mut reader).and_then(|head| {
+            check_origin(&head)?;
+            let body = read_body(&mut reader, app, &head)?;
+            let server = self.upstream.send(&head, &body)?;
+            Ok((head, body, server))
+        });
+        let (head, body, server) = match passed {
+            Ok(passed) => passed,
+            Err(rejection) => {
+                rejection.write(app);
+                return None;
+            }
+        };
+        let started = Instant::now();
+        let copy = pass_on(&server, app);
+        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        Dialect::of(&head.path)?;
+        let request: Value = serde_json::from_slice(&body).ok()?;
+        let answer = copy.as_deref().and_then(read_answer);
+        Some(Turn { path: head.path, request, answer, duration_ms })
+    }
+}
+
+impl Upstream {
+    fn send(&self, head: &Head, body: &[u8]) -> Result<TcpStream, Rejection> {
+        let failed = |error: &std::io::Error| {
+            let text = format!("lmcheck could not reach the server at {}:{}: {error}", self.host, self.port);
+            Rejection("502 Bad Gateway", text)
+        };
+        let addresses = (self.host.as_str(), self.port).to_socket_addrs().map_err(|error| failed(&error))?;
+        let mut last = std::io::Error::from(ErrorKind::AddrNotAvailable);
+        for address in addresses {
+            match TcpStream::connect_timeout(&address, CONNECT_TIME) {
+                Ok(stream) => {
+                    let _ = stream.set_nodelay(true);
+                    self.write(&stream, head, body).map_err(|error| failed(&error))?;
+                    return Ok(stream);
+                }
+                Err(error) => last = error,
+            }
+        }
+        Err(failed(&last))
+    }
+
+    fn write(&self, mut stream: &TcpStream, head: &Head, body: &[u8]) -> std::io::Result<()> {
+        let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
+        let mut text = format!("{} {}{} HTTP/1.1\r\n", head.method, self.prefix, head.path);
+        text += &format!("Host: {host}:{}\r\nConnection: close\r\n", self.port);
+        for (name, value) in &head.headers {
+            if !OWN_HEADERS.contains(&name.as_str()) {
+                text += &format!("{name}: {value}\r\n");
+            }
+        }
+        if !body.is_empty() || head.method != "GET" {
+            text += &format!("Content-Length: {}\r\n", body.len());
+        }
+        text += "\r\n";
+        stream.write_all(text.as_bytes())?;
+        stream.write_all(body)
+    }
+}
+
+impl Head {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(known, _)| known == name).map(|(_, value)| value.as_str())
+    }
+
+    fn is_chunked(&self) -> bool {
+        self.header("transfer-encoding").is_some_and(|value| value.to_ascii_lowercase().contains("chunked"))
+    }
+}
+
+impl Rejection {
+    fn bad_request(text: &str) -> Self {
+        Self("400 Bad Request", format!("lmcheck: {text}"))
+    }
+
+    fn write(&self, mut app: &TcpStream) {
+        let body = json!({"error": {"message": self.1, "type": "lmcheck"}}).to_string();
+        let head = format!(
+            "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            self.0,
+            body.len()
+        );
+        let _ = app.write_all((head + &body).as_bytes());
+    }
+}
+
+/// Servers on this computer look at the name in the request to refuse web pages from elsewhere. The relay replaces that
+/// name, so it has to look at it first.
+fn check_origin(head: &Head) -> Result<(), Rejection> {
+    let host = head.header("host").unwrap_or_default();
+    let name = host.rsplit_once(':').map_or(host, |(name, port)| {
+        if port.bytes().all(|byte| byte.is_ascii_digit()) { name } else { host }
+    });
+    if ["127.0.0.1", "[::1]", "localhost", ""].contains(&name.to_ascii_lowercase().as_str()) {
+        Ok(())
+    } else {
+        Err(Rejection("403 Forbidden", "lmcheck accepts requests for this computer only".to_owned()))
+    }
+}
+
+fn read_head(reader: &mut impl BufRead) -> Result<Head, Rejection> {
+    let invalid = || Rejection::bad_request("the request is not valid HTTP");
+    let mut reader = reader.take(MAX_HEAD);
+    let mut line = || -> Result<String, Rejection> {
+        let mut line = Vec::new();
+        reader.read_until(b'\n', &mut line).map_err(|_| invalid())?;
+        let line = line.strip_suffix(b"\n").ok_or_else(invalid)?;
+        String::from_utf8(line.strip_suffix(b"\r").unwrap_or(line).to_vec()).map_err(|_| invalid())
+    };
+    let first = line()?;
+    let mut words = first.split(' ');
+    let (Some(method), Some(path), Some(version), None) =
+        (words.next(), words.next(), words.next(), words.next())
+    else {
+        return Err(invalid());
+    };
+    if !version.starts_with("HTTP/1.") || !path.starts_with('/') {
+        return Err(invalid());
+    }
+    let mut headers = Vec::new();
+    loop {
+        let line = line()?;
+        if line.is_empty() {
+            return Ok(Head { method: method.to_owned(), path: path.to_owned(), headers });
+        }
+        let (name, value) = line.split_once(':').ok_or_else(invalid)?;
+        headers.push((name.to_ascii_lowercase(), value.trim().to_owned()));
+    }
+}
+
+fn read_body(reader: &mut impl BufRead, mut app: &TcpStream, head: &Head) -> Result<Vec<u8>, Rejection> {
+    if head.header("expect").is_some_and(|value| value.eq_ignore_ascii_case("100-continue")) {
+        let _ = app.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
+    }
+    let broken = || Rejection::bad_request("the request ended too early");
+    if head.is_chunked() {
+        return read_chunks(reader).ok_or_else(broken);
+    }
+    let Some(length) = head.header("content-length") else { return Ok(Vec::new()) };
+    let length: u64 =
+        length.parse().map_err(|_| Rejection::bad_request("the request has no valid length"))?;
+    if length > MAX_BODY {
+        return Err(Rejection("413 Content Too Large", "lmcheck: the request is too large".to_owned()));
+    }
+    let mut body = Vec::new();
+    reader.take(length).read_to_end(&mut body).map_err(|_| broken())?;
+    if body.len() as u64 == length { Ok(body) } else { Err(broken()) }
+}
+
+/// Reads a body that is sent in chunks. Nothing if it is not complete or too large.
+fn read_chunks(reader: &mut impl BufRead) -> Option<Vec<u8>> {
+    let mut body = Vec::new();
+    loop {
+        let mut size = String::new();
+        reader.by_ref().take(1024).read_line(&mut size).ok()?;
+        let size = u64::from_str_radix(size.split(';').next()?.trim(), 16).ok()?;
+        if body.len() as u64 + size > MAX_BODY {
+            return None;
+        }
+        if size == 0 {
+            return Some(body);
+        }
+        let expected = body.len() as u64 + size;
+        reader.by_ref().take(size).read_to_end(&mut body).ok()?;
+        let mut end = String::new();
+        reader.by_ref().take(2).read_line(&mut end).ok()?;
+        if body.len() as u64 != expected || !end.trim().is_empty() {
+            return None;
+        }
+    }
+}
+
+/// Sends every byte on as soon as it arrives. Returns a copy, unless it became too long.
+fn pass_on(mut server: &TcpStream, mut app: &TcpStream) -> Option<Vec<u8>> {
+    std::thread::scope(|scope| {
+        // An app that gives up closes its connection. The server must learn of it, or it goes on writing the answer.
+        scope.spawn(move || {
+            let mut rest = [0; 1024];
+            while app.read(&mut rest).is_ok_and(|count| count > 0) {}
+            let _ = server.shutdown(Shutdown::Both);
+        });
+        let mut copy = Some(Vec::new());
+        let mut buffer = vec![0; 64 * 1024];
+        loop {
+            let count = match server.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(count) => count,
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            let piece = buffer.get(..count).unwrap_or_default();
+            if app.write_all(piece).is_err() {
+                break;
+            }
+            copy = copy.filter(|copy| copy.len() + count <= MAX_COPY);
+            if let Some(copy) = &mut copy {
+                copy.extend_from_slice(piece);
+            }
+        }
+        // Ends the thread above.
+        let _ = app.shutdown(Shutdown::Both);
+        copy
+    })
+}
+
+fn read_answer(reply: &[u8]) -> Option<super::ModelAnswer> {
+    let mut reader = reply;
+    let mut first = Vec::new();
+    reader.read_until(b'\n', &mut first).ok()?;
+    let status = std::str::from_utf8(&first).ok()?.split(' ').nth(1)?.parse().ok()?;
+    let mut is_chunked = false;
+    loop {
+        let mut line = Vec::new();
+        reader.read_until(b'\n', &mut line).ok()?;
+        let line = line.trim_ascii().to_ascii_lowercase();
+        if line.is_empty() {
+            break;
+        }
+        is_chunked |= line.starts_with(b"transfer-encoding:") && line.ends_with(b"chunked");
+    }
+    let body = if is_chunked { read_chunks(&mut reader)? } else { reader.to_vec() };
+    reply_of(status, &body)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::{Shutdown, TcpListener, TcpStream};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::Relay;
+    use crate::options::Options;
+    use crate::session::Turn;
+
+    /// A relay in front of a server that handles one connection.
+    fn relay(server: impl FnOnce(TcpStream) + Send + 'static) -> (String, mpsc::Receiver<Turn>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/base", listener.local_addr().unwrap());
+        std::thread::spawn(move || server(listener.accept().unwrap().0));
+        let relay = Relay::open(&Options::new(&url).unwrap(), 0).unwrap();
+        let address = relay.url().replace("http://", "");
+        let (sender, turns) = mpsc::channel();
+        std::thread::spawn(move || relay.run(&move |turn| sender.send(turn).unwrap()));
+        (address, turns)
+    }
+
+    fn read_request(stream: &mut TcpStream, length: usize) -> String {
+        let mut request = vec![0; length];
+        stream.read_exact(&mut request).unwrap();
+        String::from_utf8(request).unwrap()
+    }
+
+    const BODY: &str = r#"{"messages":[]}"#;
+
+    #[test]
+    fn passes_everything_on_and_keeps_a_copy_without_keys() {
+        let (seen_by_server, request) = mpsc::channel();
+        let (address, turns) = relay(move |mut stream| {
+            let mut request = String::new();
+            while !request.ends_with(BODY) {
+                request += &read_request(&mut stream, 1);
+            }
+            seen_by_server.send(request).unwrap();
+            let piece = "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n";
+            write!(stream, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n").unwrap();
+            write!(stream, "{:x}\r\n{piece}\r\n0\r\n\r\n", piece.len()).unwrap();
+        });
+        let mut app = TcpStream::connect(&address).unwrap();
+        let chunks = "7\r\n{\"messa\r\n8\r\nges\":[]}\r\n0\r\n\r\n";
+        write!(
+            app,
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer key\r\n\
+             Accept-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n{chunks}"
+        )
+        .unwrap();
+        let mut reply = String::new();
+        app.read_to_string(&mut reply).unwrap();
+        assert!(reply.starts_with("HTTP/1.1 200 OK\r\n") && reply.ends_with("\n\n\r\n0\r\n\r\n"), "{reply}");
+
+        let request = request.recv().unwrap();
+        assert!(request.starts_with("POST /base/v1/chat/completions HTTP/1.1\r\n"), "{request}");
+        assert!(request.contains("authorization: Bearer key\r\n"));
+        assert!(request.contains("Content-Length: 15\r\n"));
+        assert!(!request.contains("gzip") && !request.contains(&address));
+
+        let turn = turns.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(turn.answer.as_ref().unwrap().text, "Hi");
+        assert!(!serde_json::to_string(&turn).unwrap().contains("key"));
+    }
+
+    #[test]
+    fn the_server_learns_that_the_app_gave_up() {
+        let (closed, was_closed) = mpsc::channel();
+        let (address, _turns) = relay(move |mut stream| {
+            // Everything up to the end of the connection, although no answer was sent.
+            let mut request = String::new();
+            stream.read_to_string(&mut request).unwrap();
+            closed.send(()).unwrap();
+        });
+        let mut app = TcpStream::connect(&address).unwrap();
+        write!(app, "POST /api/chat HTTP/1.1\r\nHost: localhost:1\r\nContent-Length: 15\r\n\r\n{BODY}")
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        app.shutdown(Shutdown::Both).unwrap();
+        was_closed.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+
+    #[test]
+    fn refuses_requests_for_another_computer_and_reports_a_missing_server() {
+        let ask = |address: &str, host: &str| {
+            let mut app = TcpStream::connect(address).unwrap();
+            write!(app, "GET /v1/models HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+            let mut reply = String::new();
+            app.read_to_string(&mut reply).unwrap();
+            reply
+        };
+        let (address, _turns) = relay(drop);
+        assert!(ask(&address, "example.com:80").starts_with("HTTP/1.1 403 "));
+
+        let relay = Relay::open(&Options::new("http://127.0.0.1:1").unwrap(), 0).unwrap();
+        let address = relay.url().replace("http://", "");
+        std::thread::spawn(move || relay.run(&|_| {}));
+        let reply = ask(&address, "localhost");
+        assert!(
+            reply.starts_with("HTTP/1.1 502 ") && reply.contains("could not reach the server"),
+            "{reply}"
+        );
+    }
+}

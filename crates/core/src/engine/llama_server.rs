@@ -97,7 +97,7 @@ impl<'a> LlamaServer<'a> {
     }
 
     fn chat_body(&self, chat: &Chat) -> Map<String, Value> {
-        let mut body = Map::new();
+        let mut body = chat.extra.clone();
         body.insert("messages".into(), Value::Array(chat.messages.clone()));
         if !chat.tools.is_empty() {
             body.insert("tools".into(), Value::Array(chat.tools.clone()));
@@ -221,6 +221,11 @@ impl Engine for LlamaServer<'_> {
         Ok(slots.as_ref().and_then(Value::as_array).is_some_and(|slots| {
             slots.iter().any(|slot| slot.get("is_processing").and_then(Value::as_bool) == Some(true))
         }))
+    }
+
+    fn template(&self, with_tools: bool) -> Option<&str> {
+        let for_tools = if with_tools { self.text_prop("chat_template_tool_use") } else { None };
+        for_tools.or_else(|| self.text_prop("chat_template"))
     }
 
     fn fix(&self, remedy: &Remedy) -> Fix {

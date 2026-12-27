@@ -1,6 +1,6 @@
 //! What the window that shows the output can do.
 
-use std::io::{IsTerminal, stdout};
+use std::io::{IsTerminal, stderr, stdout};
 
 /// Lines stay readable up to this length, even in a wider window.
 const MAX_WIDTH: usize = 79;
@@ -21,10 +21,21 @@ impl Terminal {
 
     /// Describes standard output.
     pub fn of_stdout() -> Self {
-        if !stdout().is_terminal() {
+        let columns = terminal_size::terminal_size_of(stdout());
+        Self::new(stdout().is_terminal(), columns)
+    }
+
+    /// Describes standard error.
+    pub fn of_stderr() -> Self {
+        let columns = terminal_size::terminal_size_of(stderr());
+        Self::new(stderr().is_terminal(), columns)
+    }
+
+    fn new(is_terminal: bool, size: Option<(terminal_size::Width, terminal_size::Height)>) -> Self {
+        if !is_terminal {
             return Self::NONE;
         }
-        let columns = terminal_size::terminal_size_of(stdout()).map(|(width, _)| usize::from(width.0));
+        let columns = size.map(|(width, _)| usize::from(width.0));
         let variable = |name: &str| std::env::var(name).unwrap_or_default();
         Self {
             width: usable_width(columns),

@@ -7,9 +7,10 @@ mod ollama;
 
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 pub(crate) use detect::detect;
+pub(crate) use ollama::native_message;
 
 use crate::http::Failure;
 use crate::report::{EngineInfo, Fix};
@@ -57,6 +58,9 @@ pub(crate) trait Engine {
     /// Whether the server is working on a request, if it says so.
     fn is_busy(&self) -> Result<bool, Failure>;
 
+    /// The chat template that the server uses for requests with or without tools, if it shows it.
+    fn template(&self, with_tools: bool) -> Option<&str>;
+
     /// How to correct a fault on this engine.
     fn fix(&self, remedy: &Remedy) -> Fix;
 }
@@ -68,6 +72,10 @@ pub(crate) struct Chat {
     pub tools: Vec<Value>,
     /// Leaves the engine's default when not set.
     pub add_generation_prompt: Option<bool>,
+    /// Other settings of the request of an app, in the words of the API it uses.
+    pub extra: Map<String, Value>,
+    /// Asks for another context than the server uses by itself. Only Ollama can do that for one request.
+    pub context: Option<u64>,
 }
 
 /// The server either did what was asked or refused. A refusal is a result, not a failure of the run.

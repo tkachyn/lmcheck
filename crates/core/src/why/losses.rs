@@ -1,0 +1,183 @@
+//! Parts of a request that never reached the model, and other ways to deliver them.
+
+use super::CauseKind;
+use super::parts::joined;
+use crate::account::{
+    Account, Fate, Part, Role, account, helps, lost, missing_details, repeat_in_tool_descriptions,
+};
+use crate::checks::into_first_user_message;
+use crate::engine::{Chat, Engine, Overflow, Remedy};
+use crate::http::Failure;
+use crate::report::{Fix, FixKind};
+
+pub(crate) struct Losses {
+    account: Account,
+    /// Positions in the account.
+    lost: Vec<usize>,
+    details: Vec<usize>,
+    messages: usize,
+    tools: usize,
+}
+
+/// A variation of the request with which everything arrives.
+pub(crate) struct Delivery {
+    pub chat: Chat,
+    pub change: String,
+    pub kind: CauseKind,
+    pub fix: Fix,
+    /// A chat template that does the same for every app.
+    pub template: Option<String>,
+}
+
+/// Goes in front of a chat template that loses the system prompt.
+const MOVE_SYSTEM_PROMPT: &str = "\
+{#- Puts the system prompt at the start of the first user message, because the rest of this template loses it. #}
+{%- if messages | length > 1 and messages[0].role == 'system' and messages[1].role == 'user'
+    and messages[0].content is string and messages[1].content is string %}
+    {%- set merged = {'role': 'user', 'content': messages[0].content + '\\n\\n' + messages[1].content} %}
+    {%- set messages = [merged] + messages[2:] %}
+{%- endif %}
+";
+
+impl Losses {
+    /// Nothing if every part arrived, or if the server cannot show the prompt for this request.
+    pub fn find(engine: &dyn Engine, chat: &Chat) -> Result<Option<Self>, Failure> {
+        let Ok(account) = account(chat, &|chat| engine.render(chat))? else { return Ok(None) };
+        let details = missing_details(chat, &account);
+        // Models are often trained without what an earlier answer said next to a tool call.
+        let lost: Vec<_> = lost(&account, |part| part.tool.is_none() && part.role != Role::Remark)
+            .into_iter()
+            .chain(details.iter().copied())
+            .collect();
+        if lost.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Self { account, lost, details, messages: chat.messages.len(), tools: chat.tools.len() }))
+    }
+
+    fn lost_parts(&self) -> impl Iterator<Item = &Part> {
+        self.lost.iter().filter_map(|index| self.account.get(*index)).map(|(part, _)| part)
+    }
+
+    /// Positions of tools of which nothing arrived.
+    fn lost_tools(&self) -> Vec<usize> {
+        let is_lost = |tool: usize| {
+            let mut parts = self.account.iter().filter(|(part, _)| part.tool == Some(tool)).peekable();
+            parts.peek().is_some() && parts.all(|(_, fate)| *fate == Fate::Lost)
+        };
+        (0..self.tools).filter(|tool| is_lost(*tool)).collect()
+    }
+
+    /// One or two sentences on what is missing.
+    pub fn describe(&self) -> String {
+        let mut names = Vec::new();
+        let has = |wanted: fn(Role) -> bool| self.lost_parts().any(|part| wanted(part.role));
+        if has(|role| role == Role::System) {
+            names.push("your system prompt".to_owned());
+        }
+        let mut messages: Vec<usize> =
+            self.lost_parts().filter(|part| part.role != Role::System).filter_map(Part::message).collect();
+        messages.dedup();
+        match messages.as_slice() {
+            [] => {}
+            [one] => names.push(format!("message {} of {}", one + 1, self.messages)),
+            [first, .., last] if last - first + 1 == messages.len() => {
+                names.push(format!("messages {} to {} of {}", first + 1, last + 1, self.messages));
+            }
+            many => names.push(format!("{} of {} messages", many.len(), self.messages)),
+        }
+        let tools = self.lost_tools();
+        match tools.len() {
+            0 => {}
+            all if all == self.tools && all == 1 => names.push("the tool".to_owned()),
+            all if all == self.tools => names.push(format!("all {all} tools")),
+            some => names.push(format!("{some} of {} tools", self.tools)),
+        }
+        let is_partial = |index: &&usize| {
+            self.account
+                .get(**index)
+                .and_then(|(part, _)| part.tool)
+                .is_some_and(|tool| !tools.contains(&tool))
+        };
+        let details = self.details.iter().filter(is_partial).count();
+        if details > 0 {
+            let of = if details == 1 { "detail" } else { "details" };
+            names.push(format!("{details} {of} of the tools"));
+        }
+        let mut text = joined(&names);
+        if let Some(first) = text.get(..1).map(str::to_uppercase) {
+            text.replace_range(..1, &first);
+        }
+        format!(
+            "{text} never reached the model. The server accepted the request and left this out without a warning."
+        )
+    }
+
+    /// Looks for a change that brings back everything that is missing.
+    pub fn delivery(&self, engine: &dyn Engine, chat: &Chat) -> Result<Option<Delivery>, Failure> {
+        let render = |chat: &Chat| engine.render(chat);
+        let works = |remedy: &dyn Fn(&Chat) -> Chat| helps(chat, &self.account, &self.lost, remedy, &render);
+        let request = |summary: &str, otherwise: &str| Fix {
+            kind: FixKind::Request,
+            summary: format!("{summary} {otherwise}").trim_end().to_owned(),
+            command: None,
+            needs_restart: false,
+            tried: true,
+        };
+        if works(&into_first_user_message)? {
+            let template = engine.template(!chat.tools.is_empty());
+            let template = template.map(|template| format!("{MOVE_SYSTEM_PROMPT}{template}"));
+            return Ok(Some(Delivery {
+                chat: into_first_user_message(chat),
+                change: "With the system prompt at the start of the first user message".to_owned(),
+                kind: CauseKind::NeverArrived,
+                fix: request(
+                    "In the app, put the text of the system prompt at the start of the first user message.",
+                    "If you cannot change the app, use another model or correct the chat template.",
+                ),
+                template,
+            }));
+        }
+        let details = |chat: &Chat| repeat_in_tool_descriptions(chat, &self.details);
+        if !self.details.is_empty() && works(&details)? {
+            return Ok(Some(Delivery {
+                chat: details(chat),
+                change: "With the missing details in the descriptions of the tools".to_owned(),
+                kind: CauseKind::NeverArrived,
+                fix: request("In the app, repeat the missing details in the description of each tool.", ""),
+                template: None,
+            }));
+        }
+        let Ok(context) = engine.context() else { return Ok(None) };
+        if context.overflow != Overflow::DropsOldest {
+            return Ok(None);
+        }
+        let limit = context.trained.unwrap_or(u64::MAX);
+        let mut needed = estimated_tokens(chat).max(context.per_slot * 2);
+        loop {
+            needed = needed.checked_next_power_of_two().unwrap_or(limit).min(limit);
+            let larger = |chat: &Chat| Chat { context: Some(needed), ..chat.clone() };
+            if works(&larger)? {
+                let mut fix = engine.fix(&Remedy::RaiseContext { needed, context });
+                fix.tried = true;
+                return Ok(Some(Delivery {
+                    chat: larger(chat),
+                    change: format!("With a context of {needed} instead of {} tokens", context.per_slot),
+                    kind: CauseKind::ContextFull,
+                    fix,
+                    template: None,
+                }));
+            }
+            if needed >= limit || needed > estimated_tokens(chat) * 4 {
+                return Ok(None);
+            }
+            needed *= 2;
+        }
+    }
+}
+
+/// A rough number, on the safe side for English and code.
+fn estimated_tokens(chat: &Chat) -> u64 {
+    let texts = chat.messages.iter().chain(&chat.tools).map(|value| value.to_string().len() as u64);
+    texts.sum::<u64>() / 3 + 1024
+}

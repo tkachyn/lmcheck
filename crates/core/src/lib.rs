@@ -9,7 +9,9 @@ mod engine;
 mod http;
 mod options;
 mod report;
+mod session;
 mod text;
+mod why;
 
 pub use checks::{CheckInfo, CheckKind, list_checks};
 pub use engine::EngineChoice;
@@ -19,7 +21,12 @@ pub use report::{
     ContextInfo, EngineInfo, ErrorCode, Evidence, Finding, Fix, FixKind, Level, Report, RunError,
     SCHEMA_VERSION, Skipped, report_schema,
 };
+pub use session::{Call, InvalidSession, ModelAnswer, Relay, Session, Turn};
 pub use text::clean;
+pub use why::{
+    Cause, CauseKind, EXPLANATION_VERSION, Explanation, MistakeInfo, Question, Trial, explain, explain_with,
+    explanation_schema, visible_mistake,
+};
 
 /// Version of this tool, as written in every report.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

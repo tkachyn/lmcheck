@@ -1,0 +1,317 @@
+//! What went wrong in an answer, so that other answers can be compared with it.
+
+use std::collections::BTreeSet;
+
+use serde_json::Value;
+
+use crate::checks::contains_call;
+use crate::engine::Chat;
+use crate::options::tool_name;
+use crate::session::{Call, ModelAnswer};
+use crate::text::clean;
+
+/// Values longer than this are text that the model writes, which is different every time.
+const MAX_COMPARED: usize = 200;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Mistake {
+    /// Words that the person did not want to see in the answer.
+    Contains(String),
+    /// Words that the person wanted to see in the answer, such as the name of a tool.
+    Lacks(String),
+    Refused,
+    Empty,
+    /// The answer reached the allowed length.
+    CutOff,
+    /// The call of this tool arrived as ordinary text.
+    CallAsText(String),
+    UnknownTool(String),
+    /// The arguments of a call do not fit the definition of the tool.
+    BadArguments {
+        tool: String,
+        problem: Problem,
+    },
+    /// The same call as one before, whose result is in the conversation.
+    Repeated(Call),
+    /// The app offered tools and got ordinary text.
+    NoTool,
+    /// Nothing is known to be wrong with this call. The question is what led to it.
+    Calls(Call),
+    /// The app offered no tools, so there is nothing to compare except for the text.
+    Text,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Problem {
+    NotJson,
+    Missing(String),
+    WrongType(String),
+    NotAllowed(String),
+}
+
+impl Mistake {
+    /// Finds what is visibly wrong, or else describes what the model did.
+    pub fn in_answer(answer: &ModelAnswer, chat: &Chat) -> Self {
+        if answer.refusal.is_some() {
+            return Self::Refused;
+        }
+        // Without a tool, the model talks until it is stopped, and then the length is not the problem.
+        let talks = !chat.tools.is_empty() && !answer.text.trim().is_empty();
+        if answer.is_cut_off && !talks {
+            return Self::CutOff;
+        }
+        if let Some(wrong) = answer.calls.iter().find_map(|call| wrong_call(call, chat)) {
+            return wrong;
+        }
+        if let Some(call) = answer.calls.first() {
+            return Self::Calls(call.clone());
+        }
+        let written = chat.tools.iter().filter_map(tool_name).find(|name| contains_call(&answer.text, name));
+        match written {
+            Some(tool) => Self::CallAsText(tool.to_owned()),
+            None if answer.text.trim().is_empty() => Self::Empty,
+            None if chat.tools.is_empty() => Self::Text,
+            None => Self::NoTool,
+        }
+    }
+
+    /// Whether the answer is wrong whatever the app wanted.
+    pub fn is_certain(&self) -> bool {
+        !matches!(self, Self::NoTool | Self::Calls(_) | Self::Text)
+    }
+
+    /// Whether this answer has the same mistake.
+    pub fn is_in(&self, answer: &ModelAnswer, chat: &Chat) -> bool {
+        match self {
+            Self::Contains(words) => contains(answer, words),
+            Self::Lacks(words) => !contains(answer, words),
+            Self::Calls(call) => answer.calls.iter().any(|other| is_same(call, other)),
+            Self::Text => false,
+            Self::NoTool => answer.calls.is_empty(),
+            other => Self::in_answer(answer, chat) == *other,
+        }
+    }
+
+    /// Completes the sentence "The model ...".
+    pub fn describe(&self) -> String {
+        let name = |name: &str| clean(name, 60);
+        match self {
+            Self::Contains(words) => format!("wrote \"{}\"", name(words)),
+            Self::Lacks(words) => format!("did not write \"{}\"", name(words)),
+            Self::Refused => "did not get the request, because the server refused it".to_owned(),
+            Self::Empty => "gave an empty answer".to_owned(),
+            Self::CutOff => "reached the allowed length before its answer was complete".to_owned(),
+            Self::CallAsText(tool) => format!("called {}, but the call arrived as ordinary text", name(tool)),
+            Self::UnknownTool(tool) => format!("called {}, which is not one of the tools", name(tool)),
+            Self::BadArguments { tool, problem } => {
+                let tool = name(tool);
+                match problem {
+                    Problem::NotJson => format!("called {tool} with arguments that are not valid JSON"),
+                    Problem::Missing(field) => format!("called {tool} without the required {}", name(field)),
+                    Problem::WrongType(field) => {
+                        format!("called {tool} with a value of the wrong type in {}", name(field))
+                    }
+                    Problem::NotAllowed(field) => {
+                        format!("called {tool} with a value that {} does not allow", name(field))
+                    }
+                }
+            }
+            Self::Repeated(call) => {
+                format!("called {} again, although it already had the result", name(&call.name))
+            }
+            Self::NoTool => "answered without using a tool".to_owned(),
+            Self::Calls(call) => format!("called {}", name(&call.name)),
+            Self::Text => "answered with text".to_owned(),
+        }
+    }
+
+    /// Permanent name for programs that read the result.
+    pub fn id(&self) -> &'static str {
+        match self {
+            Self::Contains(_) => "contains-words",
+            Self::Lacks(_) => "lacks-words",
+            Self::Refused => "refused",
+            Self::Empty => "empty-answer",
+            Self::CutOff => "cut-off",
+            Self::CallAsText(_) => "call-as-text",
+            Self::UnknownTool(_) => "unknown-tool",
+            Self::BadArguments { .. } => "bad-arguments",
+            Self::Repeated(_) => "repeated-call",
+            Self::NoTool => "no-tool-used",
+            Self::Calls(_) => "tool-call",
+            Self::Text => "text",
+        }
+    }
+}
+
+fn contains(answer: &ModelAnswer, words: &str) -> bool {
+    let words = words.to_lowercase();
+    let calls = answer.calls.iter().flat_map(|call| [&call.name, &call.arguments]);
+    calls.chain([&answer.text]).any(|text| text.to_lowercase().contains(&words))
+}
+
+fn wrong_call(call: &Call, chat: &Chat) -> Option<Mistake> {
+    // Without tools in the request, the server has invented the call, and nothing can be compared.
+    let Some(tool) = chat.tools.iter().find(|tool| tool_name(tool) == Some(&call.name)) else {
+        return (!chat.tools.is_empty()).then(|| Mistake::UnknownTool(call.name.clone()));
+    };
+    let bad = |problem| Some(Mistake::BadArguments { tool: call.name.clone(), problem });
+    let arguments = if call.arguments.trim().is_empty() { "{}" } else { &call.arguments };
+    let Ok(arguments @ Value::Object(_)) = serde_json::from_str(arguments) else {
+        return bad(Problem::NotJson);
+    };
+    if let Some(problem) =
+        tool.pointer("/function/parameters").and_then(|schema| problem(schema, &arguments, ""))
+    {
+        return bad(problem);
+    }
+    let earlier = chat.messages.iter().filter_map(|message| message.get("tool_calls")?.as_array()).flatten();
+    let is_repeated = earlier.filter_map(known_call).any(|earlier| {
+        earlier.name == call.name
+            && serde_json::from_str(&earlier.arguments).ok().as_ref() == Some(&arguments)
+    });
+    is_repeated.then(|| Mistake::Repeated(call.clone()))
+}
+
+pub(crate) fn known_call(call: &Value) -> Option<Call> {
+    let field = |key: &str| Some(call.pointer(&format!("/function/{key}"))?.as_str()?.to_owned());
+    Some(Call { name: field("name")?, arguments: field("arguments")? })
+}
+
+/// The first value that does not fit the schema. Looks only at rules that leave no doubt.
+fn problem(schema: &Value, value: &Value, field: &str) -> Option<Problem> {
+    let name = || if field.is_empty() { "arguments".to_owned() } else { field.to_owned() };
+    if let Some(allowed) = schema.get("enum").and_then(Value::as_array)
+        && !allowed.contains(value)
+    {
+        return Some(Problem::NotAllowed(name()));
+    }
+    let types: Vec<&str> = match schema.get("type") {
+        Some(Value::String(kind)) => vec![kind],
+        Some(Value::Array(kinds)) => kinds.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    let fits = |kind: &&str| match *kind {
+        "string" => value.is_string(),
+        "integer" => value.as_f64().is_some_and(|number| number.fract() == 0.0),
+        "number" => value.is_number(),
+        "boolean" => value.is_boolean(),
+        "array" => value.is_array(),
+        "object" => value.is_object(),
+        "null" => value.is_null(),
+        _ => true,
+    };
+    if !types.is_empty() && !types.iter().any(fits) {
+        return Some(Problem::WrongType(name()));
+    }
+    let inside = |key: &str| if field.is_empty() { key.to_owned() } else { format!("{field}.{key}") };
+    if let Value::Object(fields) = value {
+        let required = schema.get("required").and_then(Value::as_array).into_iter().flatten();
+        if let Some(missing) = required.filter_map(Value::as_str).find(|key| !fields.contains_key(*key)) {
+            return Some(Problem::Missing(inside(missing)));
+        }
+        let properties = schema.get("properties")?;
+        return fields.iter().find_map(|(key, value)| problem(properties.get(key)?, value, &inside(key)));
+    }
+    let items = schema.get("items")?;
+    value.as_array()?.iter().find_map(|item| problem(items, item, &format!("{}[]", name())))
+}
+
+/// Whether two calls do the same. Long texts are not compared, because the model words them differently every time.
+fn is_same(one: &Call, other: &Call) -> bool {
+    let (Ok(first), Ok(second)) =
+        (serde_json::from_str::<Value>(&one.arguments), serde_json::from_str::<Value>(&other.arguments))
+    else {
+        return one == other;
+    };
+    let keys = |value: &Value| -> BTreeSet<String> {
+        value.as_object().into_iter().flatten().map(|(key, _)| key.clone()).collect()
+    };
+    one.name == other.name
+        && keys(&first) == keys(&second)
+        && keys(&first).iter().all(|key| match (first.get(key), second.get(key)) {
+            (Some(Value::String(one)), Some(Value::String(other))) => {
+                one.trim() == other.trim() || (one.len() > MAX_COMPARED && other.len() > MAX_COMPARED)
+            }
+            (one, other) => one == other,
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{Mistake, Problem};
+    use crate::engine::Chat;
+    use crate::session::{Call, ModelAnswer};
+
+    fn chat() -> Chat {
+        let tool = json!({"type": "function", "function": {"name": "edit", "parameters": {
+            "type": "object", "required": ["path"], "properties": {
+                "path": {"type": "string"}, "mode": {"enum": ["a", "b"]},
+                "edits": {"type": "array", "items": {"type": "object", "required": ["old"]}}}}}});
+        let earlier = json!({"role": "assistant", "tool_calls": [
+            {"function": {"name": "edit", "arguments": "{\"path\": \"old\"}"}}]});
+        Chat { messages: vec![earlier], tools: vec![tool], ..Chat::default() }
+    }
+
+    fn call(name: &str, arguments: &str) -> ModelAnswer {
+        let call = Call { name: name.to_owned(), arguments: arguments.to_owned() };
+        ModelAnswer { calls: vec![call], ..ModelAnswer::default() }
+    }
+
+    fn problem_of(arguments: &str) -> Option<Problem> {
+        match Mistake::in_answer(&call("edit", arguments), &chat()) {
+            Mistake::BadArguments { problem, .. } => Some(problem),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn compares_arguments_with_the_definition() {
+        assert_eq!(problem_of("{\"path\": \"x\", \"mode\": \"b\", \"edits\": [{\"old\": 1}]}"), None);
+        assert_eq!(problem_of("{\"path\""), Some(Problem::NotJson));
+        assert_eq!(problem_of(""), Some(Problem::Missing("path".to_owned())));
+        assert_eq!(problem_of("{\"path\": 1}"), Some(Problem::WrongType("path".to_owned())));
+        assert_eq!(
+            problem_of("{\"path\": \"x\", \"mode\": \"c\"}"),
+            Some(Problem::NotAllowed("mode".to_owned()))
+        );
+        assert_eq!(
+            problem_of("{\"path\": \"x\", \"edits\": [{}]}"),
+            Some(Problem::Missing("edits[].old".to_owned()))
+        );
+    }
+
+    #[test]
+    fn finds_what_is_visibly_wrong() {
+        let mistake = |answer: &ModelAnswer| Mistake::in_answer(answer, &chat());
+        assert!(matches!(mistake(&call("read", "{}")), Mistake::UnknownTool(_)));
+        assert!(matches!(mistake(&call("edit", "{\"path\":\"old\"}")), Mistake::Repeated(_)));
+        let text = |text: &str| ModelAnswer { text: text.to_owned(), ..ModelAnswer::default() };
+        assert_eq!(mistake(&text(" ")), Mistake::Empty);
+        assert_eq!(mistake(&text("Done.")), Mistake::NoTool);
+        let written = text("{\"name\": \"edit\", \"arguments\": {}}");
+        assert_eq!(mistake(&written), Mistake::CallAsText("edit".to_owned()));
+        assert_eq!(mistake(&ModelAnswer { is_cut_off: true, ..text("Do") }), Mistake::NoTool);
+        assert_eq!(mistake(&ModelAnswer { is_cut_off: true, ..text("") }), Mistake::CutOff);
+    }
+
+    #[test]
+    fn the_same_call_can_word_long_texts_differently() {
+        let write = |path: &str, text: &str| call("write", &json!({"path": path, "text": text}).to_string());
+        let tools = json!([{"function": {"name": "write"}}]).as_array().unwrap().clone();
+        let chat = Chat { tools, ..Chat::default() };
+        let mistake = Mistake::in_answer(&write("a", &"x".repeat(300)), &chat);
+        assert!(mistake.is_in(&write("a", &"y".repeat(400)), &chat));
+        assert!(!mistake.is_in(&write("b", &"x".repeat(300)), &chat));
+        assert!(!mistake.is_in(&write("a", "short"), &chat));
+    }
+
+    #[test]
+    fn looks_for_words_in_texts_and_calls() {
+        let answer = call("run", "{\"command\": \"PIP install x\"}");
+        assert!(Mistake::Contains("pip install".to_owned()).is_in(&answer, &chat()));
+        assert!(!Mistake::Lacks("run".to_owned()).is_in(&answer, &chat()));
+    }
+}

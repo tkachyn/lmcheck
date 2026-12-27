@@ -3,9 +3,11 @@
 mod arguments;
 mod output;
 mod page;
+mod record;
 mod terminal;
 mod text;
 mod topics;
+mod why;
 
 use std::io::{IsTerminal, Write, stderr, stdout};
 use std::process::ExitCode;
@@ -14,7 +16,7 @@ use clap::Parser;
 use clap::error::ContextKind;
 use lmcheck_core::{InvalidOption, Level, Report};
 
-use arguments::{Arguments, Format};
+use arguments::{Arguments, Command, Format};
 use page::FAULT;
 use terminal::Terminal;
 use text::Asked;
@@ -45,6 +47,17 @@ fn main() -> ExitCode {
 
 fn start(arguments: &Arguments) -> Result<ExitCode, InvalidOption> {
     let terminal = Terminal::of_stdout();
+    match &arguments.command {
+        Some(Command::Record(arguments)) => {
+            return record::run(arguments).map(|()| ExitCode::from(HEALTHY));
+        }
+        Some(Command::Why(arguments)) => {
+            let (text, is_complete) = why::run(arguments, terminal)?;
+            print(anstream::stdout(), &text);
+            return Ok(ExitCode::from(if is_complete { HEALTHY } else { NOT_CHECKED }));
+        }
+        None => {}
+    }
     let format = arguments.format.unwrap_or(if terminal.is_terminal { Format::Text } else { Format::Json });
     if arguments.list_checks {
         match format {

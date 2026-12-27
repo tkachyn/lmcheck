@@ -57,6 +57,15 @@ pub(crate) struct Part {
     place: Place,
 }
 
+impl Part {
+    /// The position of the message that this belongs to.
+    pub fn message(&self) -> Option<usize> {
+        let (Place::Text(pointer) | Place::Json(pointer) | Place::Number(pointer) | Place::Name(pointer, _)) =
+            &self.place;
+        pointer.strip_prefix("/messages/")?.split('/').next()?.parse().ok()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Place {
     /// A JSON pointer to a text.

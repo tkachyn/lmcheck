@@ -92,7 +92,7 @@ impl Question {
 
 /// Whether the text contains a call of the tool in a form that models are trained to write. Only the name of the tool
 /// is not enough, because a model can talk about it.
-fn contains_call(text: &str, tool: &str) -> bool {
+pub(crate) fn contains_call(text: &str, tool: &str) -> bool {
     let text: String = text.chars().filter(|character| !character.is_whitespace()).collect();
     let is_json = text.contains(&format!("\"name\":\"{tool}\""))
         && ["\"arguments\":", "\"parameters\":"].iter().any(|key| text.contains(key));

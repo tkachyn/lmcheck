@@ -1,4 +1,4 @@
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::probes::{Probes, Sample};
 use super::{Check, CheckInfo, CheckKind, Fault, Outcome};
@@ -6,6 +6,7 @@ use crate::account::{Part, Role, helps, lost};
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::report::{Fix, Level};
+use crate::session::text_of;
 
 pub(super) const CHECK: Check = Check {
     info: CheckInfo {
@@ -84,18 +85,18 @@ fn has_role(message: &Value, role: &str) -> bool {
     message.get("role").is_some_and(|value| value == role)
 }
 
-fn into_first_user_message(chat: &Chat) -> Chat {
-    let mut chat = chat.clone();
-    let is_system = |message: &Value| has_role(message, "system");
-    let Some(system) = chat.messages.iter().position(is_system).map(|index| chat.messages.remove(index))
-    else {
-        return chat;
+/// Unchanged if there is no system message or no user message that can hold its text.
+pub(crate) fn into_first_user_message(chat: &Chat) -> Chat {
+    let mut moved = chat.clone();
+    let system = moved.messages.iter().position(|message| has_role(message, "system"));
+    let Some(rules) = system.map(|index| moved.messages.remove(index)).as_ref().and_then(text_of) else {
+        return chat.clone();
     };
-    if let Some(user) = chat.messages.iter_mut().find(|message| has_role(message, "user"))
-        && let Some(Value::String(text)) = user.get_mut("content")
-        && let Some(rules) = system.get("content").and_then(Value::as_str)
-    {
-        *text = format!("{rules}\n\n{text}");
+    let user = moved.messages.iter_mut().find(|message| has_role(message, "user"));
+    match user.and_then(|message| message.get_mut("content")) {
+        Some(Value::String(text)) => *text = format!("{rules}\n\n{text}"),
+        Some(Value::Array(pieces)) => pieces.insert(0, json!({"type": "text", "text": rules})),
+        _ => return chat.clone(),
     }
-    chat
+    moved
 }

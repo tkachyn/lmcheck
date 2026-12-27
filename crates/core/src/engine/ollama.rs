@@ -179,10 +179,12 @@ impl<'a> Ollama<'a> {
     }
 
     fn chat_body(&self, chat: &Chat, max_tokens: u32) -> Map<String, Value> {
-        let mut options = Map::new();
+        let mut options = chat.extra.get("options").and_then(Value::as_object).cloned().unwrap_or_default();
         // The server loads the model again when a request asks for another context than the one in use.
-        if let State::Loaded(Loaded { context: Some(context), .. }) = self.state {
+        if let Some(context) = chat.context {
             options.insert("num_ctx".into(), json!(context));
+        } else if let State::Loaded(Loaded { context: Some(context), .. }) = self.state {
+            options.entry("num_ctx").or_insert(json!(context));
         }
         options.insert("num_predict".into(), json!(max_tokens));
         options.insert("temperature".into(), json!(0));
@@ -191,6 +193,9 @@ impl<'a> Ollama<'a> {
         body.insert("messages".into(), chat.messages.iter().map(native_message).collect());
         if !chat.tools.is_empty() {
             body.insert("tools".into(), Value::Array(chat.tools.clone()));
+        }
+        if let Some(think) = chat.extra.get("think") {
+            body.insert("think".into(), think.clone());
         }
         body.insert("stream".into(), json!(false));
         body.insert("options".into(), Value::Object(options));
@@ -289,6 +294,11 @@ impl Engine for Ollama<'_> {
     fn is_busy(&self) -> Result<bool, Failure> {
         // The server does not say.
         Ok(false)
+    }
+
+    fn template(&self, _: bool) -> Option<&str> {
+        // It is written in another language, and a changed one needs a new model.
+        None
     }
 
     fn fix(&self, remedy: &Remedy) -> Fix {
@@ -499,7 +509,7 @@ fn is_same_model(listed: &str, asked: &str) -> bool {
 }
 
 /// Converts a message from the common form to the one of Ollama's own API.
-fn native_message(message: &Value) -> Value {
+pub(crate) fn native_message(message: &Value) -> Value {
     let mut message = message.clone();
     for call in message.get_mut("tool_calls").and_then(Value::as_array_mut).into_iter().flatten() {
         if let Some(arguments) = call.pointer_mut("/function/arguments")

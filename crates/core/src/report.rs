@@ -216,6 +216,8 @@ pub enum ErrorCode {
     ModelRequired,
     /// The chosen model does not exist or is not loaded.
     ModelNotAvailable,
+    /// The recorded session does not contain what is needed to explain the answer.
+    BadSession,
 }
 
 /// The JSON schema of [`Report`].

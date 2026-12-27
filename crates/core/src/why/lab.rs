@@ -180,7 +180,8 @@ impl<'a> Lab<'a> {
         Writing { seed, temperature, max_tokens: self.enough }
     }
 
-    /// Counts the wrong answers with a variation. Stops as soon as it cannot be better than the request as it was.
+    /// Counts the wrong answers with a variation. Stops as soon as it cannot be better than the request as it was, and
+    /// takes twice as many answers if the mistake has only become rarer.
     pub fn count(&self, chat: &Chat, what: &str) -> Result<(u32, u32), Failure> {
         self.count_with(what, |seed| self.fails(chat, seed))
     }
@@ -191,16 +192,22 @@ impl<'a> Lab<'a> {
         what: &str,
         fails: impl Fn(u32) -> Result<bool, Failure>,
     ) -> Result<(u32, u32), Failure> {
+        let most = self.runs * 2;
         let mut mistakes = 0;
-        for run in 1..=self.runs {
-            (self.progress)(&format!("{what}: answer {run} of {}", self.runs));
+        for run in 1..=most {
+            let planned = if run > self.runs { most } else { self.runs };
+            (self.progress)(&format!("{what}: answer {run} of {planned}"));
             // The seeds that a search has used say nothing new.
             mistakes += u32::from(fails(FRESH_SEEDS + run)?);
-            if !is_fewer(self.before, (mistakes, self.runs)) {
+            let is_better = is_fewer(self.before, (mistakes, run));
+            if (run >= self.runs && is_better)
+                || mistakes * 2 > self.runs
+                || !is_fewer(self.before, (mistakes, most))
+            {
                 return Ok((mistakes, run));
             }
         }
-        Ok((mistakes, self.runs))
+        Ok((mistakes, most))
     }
 
     /// How many good answers in a row are more than luck. If the mistake is not made every time, two are not enough.
@@ -210,19 +217,39 @@ impl<'a> Lab<'a> {
         (2..5).find(|count| luck.powi(*count) < 0.03).map_or(5, |count| usize::try_from(count).unwrap_or(5))
     }
 
-    /// Whether the mistake seems to be gone, from as few answers as possible.
+    /// Whether the mistake seems to be gone, from as few answers as possible. For the many small steps of a search.
     pub fn seems_gone(&self, chat: &Chat) -> Result<bool, Failure> {
-        self.seems_gone_with(|seed| self.fails(chat, seed))
+        self.is_mostly_good(0, &|seed| self.fails(chat, seed))
+    }
+
+    /// The same for a change that is tried only once. Even with the right change, an answer can go wrong for another
+    /// reason, so one of them may.
+    pub fn may_help(&self, chat: &Chat) -> Result<bool, Failure> {
+        self.may_help_with(&|seed| self.fails(chat, seed))
     }
 
     /// The same for another way to get an answer.
-    pub fn seems_gone_with(&self, fails: impl Fn(u32) -> Result<bool, Failure>) -> Result<bool, Failure> {
-        for seed in self.seeds.iter().take(self.doubts()) {
-            if fails(*seed)? {
-                return Ok(false);
+    pub fn may_help_with(&self, fails: &dyn Fn(u32) -> Result<bool, Failure>) -> Result<bool, Failure> {
+        self.is_mostly_good(1, fails)
+    }
+
+    fn is_mostly_good(
+        &self,
+        mut chances: usize,
+        fails: &dyn Fn(u32) -> Result<bool, Failure>,
+    ) -> Result<bool, Failure> {
+        let mut good = 0;
+        for seed in &self.seeds {
+            if good >= self.doubts() {
+                break;
+            }
+            match (fails(*seed)?, chances) {
+                (false, _) => good += 1,
+                (true, 0) => return Ok(false),
+                (true, _) => chances -= 1,
             }
         }
-        Ok(true)
+        Ok(good > 0)
     }
 }
 

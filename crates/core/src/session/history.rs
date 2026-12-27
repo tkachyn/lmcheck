@@ -90,6 +90,25 @@ fn join(mut old: Vec<Value>, new: &[Value]) -> Option<Vec<Value>> {
     Some(old)
 }
 
+/// The last text of an earlier request that has these words, if the request itself has lost them. With the number of the
+/// earlier request, counted from 1.
+pub(crate) fn only_earlier(earlier: &[Turn], turn: &Turn, words: &str) -> Option<(usize, String)> {
+    let words = words.to_lowercase();
+    let has = |text: &str| text.to_lowercase().contains(&words);
+    let new = turn.chat().messages;
+    if new.iter().any(|message| has(&message.to_string())) {
+        return None;
+    }
+    earlier.iter().enumerate().rev().take(LOOKED_AT).find_map(|(index, before)| {
+        let old = before.chat().messages;
+        if !is_same_conversation(before, &old, turn, &new) {
+            return None;
+        }
+        let text = old.iter().rev().filter_map(text_of).find(|text| has(text))?;
+        Some((index + 1, text))
+    })
+}
+
 /// The first text in `new` that is not in `old`.
 pub(crate) fn first_new_text(old: &[Value], new: &[Value]) -> Option<String> {
     let known: Vec<String> = old.iter().filter_map(text_of).collect();

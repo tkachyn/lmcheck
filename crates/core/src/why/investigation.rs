@@ -416,6 +416,12 @@ impl<'a> Investigation<'a> {
         self.lab.seems_gone(&parts::without(&self.chat, units))
     }
 
+    /// The same for the first step of a search, which decides whether there is a search at all.
+    pub(super) fn may_help(&self, units: &[Unit], what: &str) -> Result<bool, Failure> {
+        (self.lab.progress)(&format!("leaving out {what}: {} at once", units.len()));
+        self.lab.may_help(&parts::without(&self.chat, units))
+    }
+
     /// Tries once more what a search has found. Returns whether it makes the difference.
     fn confirm(&mut self, found: &[Unit], kind: CauseKind, advice_text: &str) -> Result<bool, Failure> {
         let summary = format!("The model is led to the mistake by {}.", parts::names(&self.chat, found));
@@ -446,7 +452,7 @@ impl<'a> Investigation<'a> {
         }
         let what = "settings";
         let all = parts::names(&self.chat, &settings);
-        if self.seems_gone(&settings, what)? {
+        if self.may_help(&settings, what)? {
             let found = minimise(settings, MAX_SEARCH, |some| self.seems_gone(some, what))?;
             let advice = "Remove this from the request, or change its value, in the settings of the app.";
             if self.confirm(&found, CauseKind::Settings, advice)? {
@@ -463,7 +469,7 @@ impl<'a> Investigation<'a> {
             return Ok(false);
         }
         let what = "texts of the conversation";
-        if self.seems_gone(&texts, what)? {
+        if self.may_help(&texts, what)? {
             let mut found = minimise(texts.clone(), MAX_SEARCH, |some| self.seems_gone(some, what))?;
             if let [Unit::Message(index)] = found.as_slice() {
                 let lines = parts::lines(&self.chat, *index);
@@ -509,7 +515,7 @@ impl<'a> Investigation<'a> {
             return Ok(false);
         }
         let what = "descriptions of tools";
-        let found = if self.seems_gone(&units, what)? {
+        let found = if self.may_help(&units, what)? {
             Some(minimise(units, MAX_SEARCH, |some| self.seems_gone(some, what))?)
         } else {
             self.search_some(&units, what)?
@@ -575,7 +581,7 @@ impl<'a> Investigation<'a> {
         for (chat, place) in changes {
             let Some(chat) = chat else { continue };
             (self.lab.progress)(&format!("the system prompt {place}"));
-            if !self.lab.seems_gone(&chat)? {
+            if !self.lab.may_help(&chat)? {
                 continue;
             }
             let change = format!("With the system prompt {place}");

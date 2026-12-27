@@ -1,7 +1,7 @@
 //! Experiments that change more than one part of a request, or something that is not in the request at all.
 
 use super::investigation::{Investigation, MAX_SEARCH, advice};
-use super::losses::Losses;
+use super::losses::{Losses, into_last_message};
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Unit};
 use super::search::minimise;
@@ -11,7 +11,7 @@ use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
-use crate::session::history::{first_new_text, original};
+use crate::session::history::{first_new_text, only_earlier, original};
 use crate::text::{clean, without_thoughts};
 
 /// Tells whether what the model wrote, without its thoughts, is free of the mistake.
@@ -20,27 +20,53 @@ type IsFine = Box<dyn Fn(&str) -> bool>;
 impl Investigation<'_> {
     /// Puts back what the app changed or left out of the earlier conversation.
     pub(super) fn restore_history(&mut self) -> Result<bool, Failure> {
-        let Some(original) = original(self.earlier, self.turn) else { return Ok(false) };
-        let place = format!("request {}", original.turn);
-        let chat = Chat { messages: original.messages, ..self.chat.clone() };
-        (self.lab.progress)(&format!("putting back the conversation as it was in {place}"));
-        if !self.lab.seems_gone(&chat)? {
-            self.rule_out("what your app changed in the earlier conversation");
-            return Ok(false);
+        if let Some(original) = original(self.earlier, self.turn) {
+            let place = format!("request {}", original.turn);
+            let quote = first_new_text(&original.messages, &self.chat.messages);
+            let chat = Chat { messages: original.messages, ..self.chat.clone() };
+            let change = format!("With the earlier conversation as it was in {place}");
+            if self.try_change(&chat, change)? {
+                self.result.quote = quote.map(|text| clean(&text, 160));
+                let summary = format!(
+                    "Your app changed the earlier conversation after {place}, probably to shorten it. Something that \
+                     the model needs was lost or came out wrong."
+                );
+                self.blame_app_for_history(summary);
+                return Ok(true);
+            }
         }
-        let change = format!("With the earlier conversation as it was in {place}");
-        let counts = self.lab.count(&chat, &change)?;
-        if !self.judge(change, counts) {
-            return Ok(false);
-        }
-        self.result.quote = first_new_text(&chat.messages, &self.chat.messages).map(|text| clean(&text, 160));
+        let Mistake::Lacks(words) = self.lab.mistake.clone() else { return Ok(false) };
+        let Some((turn, text)) = only_earlier(self.earlier, self.turn, &words) else { return Ok(false) };
         let summary = format!(
-            "Your app changed the earlier conversation after {place}, probably to shorten it. Something that the model \
-             needs was lost or came out wrong."
+            "The words that you expected were in the conversation until request {turn}, but this request does not have \
+             them any more. Your app left them out or changed them."
         );
+        self.result.quote = Some(clean(&text, 160));
+        let change = format!("With the text of request {turn} that had the expected words");
+        if let Some(chat) = into_last_message(&self.chat, &[text])
+            && self.try_change(&chat, change)?
+        {
+            self.blame_app_for_history(summary);
+            return Ok(true);
+        }
+        self.result.quote = None;
+        self.result.also.push(summary);
+        Ok(false)
+    }
+
+    fn blame_app_for_history(&mut self, summary: String) {
         let text = "Correct what the app writes in place of the old messages, or let it keep more of them.";
         self.conclude(CauseKind::Rewritten, summary, advice(FixKind::Request, text, true));
-        Ok(true)
+    }
+
+    /// Whether the mistake is gone with another request.
+    fn try_change(&mut self, chat: &Chat, change: String) -> Result<bool, Failure> {
+        (self.lab.progress)(&change);
+        if !self.lab.may_help(chat)? {
+            return Ok(false);
+        }
+        let counts = self.lab.count(chat, &change)?;
+        Ok(self.judge(change, counts))
     }
 
     /// Sends the tools that got lost before the others. Programs that pass on only some of them take the first ones.
@@ -123,7 +149,7 @@ impl Investigation<'_> {
         if units.is_empty() {
             return Ok(None);
         }
-        if self.seems_gone(&units, what)? {
+        if self.may_help(&units, what)? {
             return minimise(units, MAX_SEARCH, |some| self.seems_gone(some, what)).map(Some);
         }
         self.rule_out(&format!("the {what}"));
@@ -133,14 +159,9 @@ impl Investigation<'_> {
     /// Templates often leave out which result belongs to which call. Then the model has only the order.
     pub(super) fn name_results(&mut self) -> Result<bool, Failure> {
         let Some(chat) = parts::with_named_results(&self.chat) else { return Ok(false) };
-        (self.lab.progress)("saying which result belongs to which call");
-        if !self.lab.seems_gone(&chat)? {
-            self.rule_out("results of tools that are taken for each other");
-            return Ok(false);
-        }
         let change = "With the name and the arguments of the call in front of every result";
-        let counts = self.lab.count(&chat, change)?;
-        if !self.judge(change.to_owned(), counts) {
+        if !self.try_change(&chat, change.to_owned())? {
+            self.rule_out("results of tools that are taken for each other");
             return Ok(false);
         }
         let (order, text) = if parts::has_mixed_results(&self.chat) {
@@ -198,7 +219,7 @@ impl Investigation<'_> {
         };
         let is_gone = |lines: &[usize]| {
             (self.lab.progress)("leaving out what the chat template adds");
-            self.lab.seems_gone_with(|seed| fails(lines, seed))
+            self.lab.may_help_with(&|seed| fails(lines, seed))
         };
         // The answers to the bare prompt can be better for another reason.
         if is_gone(&[])? || !is_gone(&added)? {

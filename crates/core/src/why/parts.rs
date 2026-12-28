@@ -639,10 +639,14 @@ pub(crate) fn without(chat: &Chat, units: &[Unit]) -> Chat {
             items.retain(|item| !item.is_null());
         }
     }
-    if let Some((index, ..)) = lines.first().copied()
-        && let Some(text) = chat.messages.get(index).and_then(text_of)
-    {
-        let is_left_out = |line: usize| lines.iter().any(|(_, start, end)| (*start..*end).contains(&line));
+    let mut shortened: Vec<usize> = lines.iter().map(|(index, ..)| *index).collect();
+    shortened.sort_unstable();
+    shortened.dedup();
+    for index in shortened {
+        let Some(text) = chat.messages.get(index).and_then(text_of) else { continue };
+        let is_left_out = |line: usize| {
+            lines.iter().any(|(message, start, end)| *message == index && (*start..*end).contains(&line))
+        };
         let kept: Vec<_> =
             text.lines().enumerate().filter(|(line, _)| !is_left_out(*line)).map(|(_, text)| text).collect();
         let rest = kept.join("\n");
@@ -801,6 +805,15 @@ fn short_number(value: &Value) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
+/// Where a part of the conversation begins, to put several in their order.
+pub(crate) fn position(unit: &Unit) -> (usize, usize) {
+    match unit {
+        Unit::Message(index) | Unit::Calls(index) | Unit::Exchange(index) => (*index, 0),
+        Unit::Lines(index, start, _) => (*index, *start),
+        _ => (usize::MAX, 0),
+    }
+}
+
 /// Names several parts in one phrase.
 pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
     if units.len() > 4 && *units == *texts(chat) {
@@ -868,7 +881,10 @@ pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
         [one] => names.push(format!("the setting {one}")),
         many => names.push(format!("the settings {}", joined(many))),
     }
-    if let (Some((index, start, _)), Some((_, _, end))) = (lines.first(), lines.last()) {
+    for of_message in lines.chunk_by(|one, other| one.0 == other.0) {
+        let (Some((index, start, _)), Some((_, _, end))) = (of_message.first(), of_message.last()) else {
+            continue;
+        };
         let is_one = end - start == 1;
         // Pieces in between can be harmless, so the lines are only where to look.
         let place = if is_one { format!("line {end}") } else { format!("lines {} to {end}", start + 1) };
@@ -971,8 +987,9 @@ pub(crate) fn brief_names(chat: &Chat, units: &[Unit]) -> String {
             _ => None,
         })
         .collect();
-    if let Some((index, _)) = lines.first() {
-        let numbers: Vec<_> = lines.iter().flat_map(|(_, range)| range.clone()).collect();
+    for of_message in lines.chunk_by(|one, other| one.0 == other.0) {
+        let Some((index, _)) = of_message.first() else { continue };
+        let numbers: Vec<_> = of_message.iter().flat_map(|(_, range)| range.clone()).collect();
         names.push(format!("{} of {}", numbered("line", &numbers), name_of_message(chat, *index)));
     }
     joined(&names)

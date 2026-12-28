@@ -44,18 +44,29 @@ impl Investigation<'_> {
 
     /// Tries the parts first that have words of the wrong answer in them.
     pub(super) fn try_suspects(&mut self) -> Result<bool, Failure> {
+        /// How many of them are tried alone if leaving out all of them does not help.
+        const ALONE: usize = 2;
         let Some(recorded) = &self.lab.recorded else { return Ok(false) };
-        for suspect in suspects(&self.chat, &self.lab.mistake, recorded) {
+        let mut all = suspects(&self.chat, &self.lab.mistake, recorded);
+        all.retain(|unit| !self.is_needed(unit));
+        // A wrong word is often repeated in calls and results, so leaving out only one place may not be enough.
+        if all.len() > 1 && self.seems_gone(&all)? {
+            let mut found = minimise(all, MAX_SEARCH, |some| self.seems_gone(some))?;
+            found.sort_by_key(parts::position);
+            return self.confirm_suspects(&found);
+        }
+        for suspect in all.into_iter().take(ALONE) {
             let found = [suspect];
-            if self.is_data(&found[0]) || !self.seems_gone(&found)? {
-                continue;
-            }
-            let advice = parts::advice_for_text(&self.chat, &found);
-            if self.confirm(&found, CauseKind::Conversation, advice)? {
+            if self.seems_gone(&found)? && self.confirm_suspects(&found)? {
                 return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    fn confirm_suspects(&mut self, found: &[Unit]) -> Result<bool, Failure> {
+        let advice = parts::advice_for_text(&self.chat, found);
+        self.confirm(found, CauseKind::Conversation, advice)
     }
 
     /// Tries once more what a search has found. Returns whether it makes the difference.

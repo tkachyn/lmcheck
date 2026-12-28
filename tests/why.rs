@@ -312,6 +312,30 @@ fn an_answer_that_is_too_short_names_the_limit() {
     assert!(cause(&explanation).1.contains("cut off at 32 tokens"), "{explanation:#?}");
 }
 
+#[test]
+fn a_wrong_word_that_was_repeated_is_followed_to_where_it_came_from() {
+    // It follows the last place that names a runner.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let wrong = prompt.rfind("jest");
+        let is_wrong = wrong.is_some_and(|wrong| wrong > 0);
+        text(if is_wrong { "Install jest first." } else { "Run vitest." })
+    });
+    let rules = "Be kind.\nTests run with jest here.\nUse spaces.\nName things well.\nWrite short lines.";
+    let run = json!({"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function",
+        "function": {"name": "read", "arguments": "{\"path\": \"run jest\"}"}}]});
+    let request = json!({"tools": [tool("read")], "messages": [{"role": "system", "content": rules},
+        {"role": "user", "content": "What is this?"}, {"role": "assistant", "content": "A shop with a cart."},
+        {"role": "user", "content": "Run the tests, please"}, run,
+        {"role": "tool", "tool_call_id": "1", "content": "Command jest not found"}]});
+    let question = Question { expected: Some("vitest".to_owned()), ..default_question() };
+    let explanation = ask(&server, request, &question);
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Conversation, "{explanation:#?}");
+    assert!(summary.contains("line 2 of the system prompt"), "{summary}");
+    assert!(explanation.trials.iter().any(|trial| trial.change.starts_with("Without another part")));
+    assert_eq!(explanation.quote.as_deref(), Some("Tests run with jest here."));
+}
+
 /// Nothing in the program knows this setting.
 #[test]
 fn a_setting_that_nobody_has_heard_of_can_be_the_cause() {

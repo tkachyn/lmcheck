@@ -9,10 +9,12 @@ use crate::engine::Chat;
 use crate::session::{ModelAnswer, role, text_of};
 use crate::text::mentions;
 
-/// Every one of them takes at least one answer.
-const MOST: usize = 5;
+/// More of them would leave out too much at once.
+const MOST: usize = 6;
+/// A word in more places than this is what the conversation is about.
+const MOST_PLACES: usize = 4;
 
-/// Parts with words of the wrong answer that stand in no more than two places, the likeliest first.
+/// Parts with words of the wrong answer that stand in only a few places, the likeliest first.
 pub(crate) fn suspects(chat: &Chat, mistake: &Mistake, recorded: &ModelAnswer) -> Vec<Unit> {
     let words = match mistake {
         Mistake::Contains(words) | Mistake::Lacks(words) if is_tool(chat, words) => return Vec::new(),
@@ -24,7 +26,7 @@ pub(crate) fn suspects(chat: &Chat, mistake: &Mistake, recorded: &ModelAnswer) -
         }
         _ => return Vec::new(),
     };
-    let most_places = if matches!(mistake, Mistake::Contains(_)) { usize::MAX } else { 2 };
+    let most_places = if matches!(mistake, Mistake::Contains(_)) { usize::MAX } else { MOST_PLACES };
     let asked =
         parts::question(chat).and_then(|index| text_of(chat.messages.get(index)?)).unwrap_or_default();
     let pieces: Vec<Unit> = parts::texts(chat)
@@ -44,8 +46,9 @@ pub(crate) fn suspects(chat: &Chat, mistake: &Mistake, recorded: &ModelAnswer) -
         if count == 0 || count > most_places {
             continue;
         }
+        let each = 1.0 / f64::from(u32::try_from(count).unwrap_or(u32::MAX));
         for (weight, _) in weights.iter_mut().zip(&places).filter(|(_, has)| **has) {
-            *weight += 1.0 / f64::from(u32::try_from(count).unwrap_or(u32::MAX));
+            *weight += each;
         }
     }
     let mut found: Vec<_> = pieces.into_iter().zip(weights).filter(|(_, weight)| *weight > 0.0).collect();

@@ -259,9 +259,10 @@ pub(crate) fn mark_in(text: &str) -> Option<&'static str> {
     found.min().map(|(_, mark)| mark)
 }
 
-/// The same for an answer. Nothing if the conversation is about such marks. Earlier answers can have the same mistake.
+/// The same for an answer. Nothing if the conversation is about such marks, or if they are an example between backticks.
+/// Earlier answers can have the same mistake.
 pub(crate) fn written_mark(answer: &ModelAnswer, chat: &Chat) -> Option<&'static str> {
-    let mark = mark_in(&answer.text)?;
+    let mark = mark_in(&answer.text.split('`').step_by(2).collect::<String>())?;
     let mut others = chat.messages.iter().filter(|message| role(message) != "assistant").filter_map(text_of);
     (!others.any(|text| text.contains(mark))).then_some(mark)
 }
@@ -424,6 +425,7 @@ mod tests {
         let written = text("{\"name\": \"edit\", \"arguments\": {}}");
         assert_eq!(mistake(&written), Mistake::CallAsText("edit".to_owned()));
         assert_eq!(mistake(&text("Done.<|im_end|>\n<|im_start|>user")), Mistake::Marks);
+        assert_eq!(mistake(&text("A turn ends with `<|im_end|>`:\n```\nHi<|im_end|>\n```")), Mistake::NoTool);
         assert_eq!(mistake(&ModelAnswer { is_cut_off: true, ..text("Do") }), Mistake::NoTool);
         assert_eq!(mistake(&ModelAnswer { is_cut_off: true, ..text("") }), Mistake::CutOff);
     }

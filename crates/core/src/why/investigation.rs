@@ -286,6 +286,14 @@ impl<'a> Investigation<'a> {
             "Ask for one small step at a time and say exactly what to do, or try a larger model.{}",
             size.unwrap_or_default()
         );
+        let text = match self.engine.quantization().filter(|name| is_very_small(name)) {
+            Some(name) => format!(
+                "Try the same model with its numbers stored more exactly, such as Q4_K_M. This one is stored as {}, which \
+                 keeps very little of them, and that alone can be the reason.",
+                crate::text::clean(name, 20)
+            ),
+            None => text,
+        };
         self.result.fix = self.helps.take().or_else(|| Some(advice(FixKind::Model, &text, false)));
     }
 

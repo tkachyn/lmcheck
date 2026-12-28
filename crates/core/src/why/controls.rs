@@ -137,6 +137,21 @@ impl Investigation<'_> {
 
     /// Parts of the same kind and of about the same size, the most similar first, without those that the answer needs.
     fn other_parts(&self, found: &[Unit]) -> Vec<Vec<Unit>> {
+        let message = |unit: &Unit| parts::position(unit).0;
+        let is_one_kind = |pair: &[Unit]| matches!(pair, [one @ Unit::Lines(..), other @ Unit::Lines(..)] if message(one) == message(other));
+        if found.len() > 1 && !found.windows(2).all(is_one_kind) {
+            // For parts in several places, another one for each of them.
+            let others = found.iter().map(|unit| {
+                let mut others = self.other_parts(std::slice::from_ref(unit)).concat();
+                others.retain(|other| !found.contains(other));
+                others
+            });
+            let others: Vec<_> = others.collect();
+            let count = others.iter().map(Vec::len).max().unwrap_or(0);
+            let group =
+                |number: usize| others.iter().filter_map(|others| others.get(number)).cloned().collect();
+            return (0..count).map(group).collect();
+        }
         let all: Vec<Unit> = match found {
             [Unit::Lines(index, start, end), ..] => {
                 let size = found.len() * (end - start);

@@ -67,9 +67,9 @@ It is one program without dependencies, for Linux, macOS and Windows.
 ## Use
 
 `lmcheck record 11434 -- opencode` starts the app with the address of lmcheck instead of the server, for this run only
-and without a change to its files. That works with OpenCode, `ollama run` and every app that takes the address as an
-argument or from a variable. For all others, `lmcheck record 11434` shows an address to set in the app. It does not
-understand `/v1/responses` yet, which Codex uses. [More about apps](docs/apps.md)
+and without a change to its files. That works with OpenCode, `ollama run` and every app that takes the address as
+an argument or from a variable. For all others, `lmcheck record 11434` shows an address to set in the app. It understands
+`/v1/chat/completions`, `/v1/responses`, which Codex uses, and `/api/chat` of Ollama. [More about apps](docs/apps.md)
 
 `lmcheck why` asks what was wrong if it cannot see it. You can also say it at once:
 

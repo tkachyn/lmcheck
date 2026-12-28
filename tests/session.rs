@@ -47,9 +47,13 @@ fn forgetful_server() -> String {
 }
 
 fn send(port: u16, body: &Value) -> String {
+    send_to("/v1/chat/completions", port, body)
+}
+
+fn send_to(path: &str, port: u16, body: &Value) -> String {
     let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
     let body = body.to_string();
-    let head = "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer secret-key";
+    let head = format!("POST {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer secret-key");
     write!(stream, "{head}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
     let mut reply = String::new();
     stream.read_to_string(&mut reply).unwrap();
@@ -83,6 +87,76 @@ fn records_an_app_and_explains_its_wrong_answer() {
     assert_eq!(schema::violations_of("why", &explanation), Vec::<String>::new());
     assert_eq!(explanation["cause"]["kind"], "never-arrived");
     assert_eq!(explanation["fix"]["tried"], true);
+}
+
+#[test]
+fn records_the_requests_of_codex_as_chat_requests() {
+    let request = json!({
+        "model": "small",
+        "instructions": "You are careful.",
+        "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "What is in a.txt?"}]}],
+        "tools": [{"type": "function", "name": "read_file", "strict": false, "parameters": {"type": "object"}},
+            {"type": "web_search"}],
+        "tool_choice": "auto", "stream": true, "store": false, "include": [],
+    });
+    let arguments = "{\"path\":\"a.txt\"}";
+    let call = json!({"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "read_file", "arguments": arguments});
+    let events = [
+        json!({"type": "response.created", "response": {"status": "in_progress"}}),
+        json!({"type": "response.output_item.done", "output_index": 0, "item": call}),
+        json!({"type": "response.completed", "response":
+            {"status": "completed", "output": [call], "usage": {"input_tokens": 42, "output_tokens": 9}}}),
+    ];
+    let line = |event: &Value| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap());
+    let events: String = events.iter().map(line).collect();
+    let expected = request.clone();
+    let body = events.clone();
+    let server = serve(move |asked, stream| {
+        assert_eq!((asked.path.as_str(), &asked.body), ("/v1/responses", &expected));
+        fake::reply(stream, 200, &["Content-Type: text/event-stream"], &body);
+    });
+    let mut recorder = Recorder::start(&server, "responses");
+    let reply = send_to("/v1/responses", recorder.port(), &request);
+    assert_eq!(reply.split_once("\r\n\r\n").unwrap().1, events);
+    let line = recorder.wait_for("  1  ");
+    assert!(line.starts_with("  1  calls read_file a.txt (2 messages, 1 tool, "), "{line}");
+
+    // llama-server treats the pieces of a text differently from one text.
+    let server = serve(|_, stream| llama(stream, 200, r#"{"output": []}"#));
+    let mut other = Recorder::start(&server, "responses-of-llama");
+    send_to("/v1/responses", other.port(), &request);
+    other.wait_for("  1  ");
+    // The rest of this conversation is only on the server.
+    let mut next = request;
+    next["previous_response_id"] = json!("resp_1");
+    assert!(send_to("/v1/responses", other.port(), &next).ends_with(r#"{"output": []}"#));
+    other.wait_for("not recorded: /v1/responses");
+    let text = std::fs::read_to_string(other.stop()).unwrap();
+    assert_eq!(text.lines().count(), 2);
+    assert!(
+        text.contains(r#"{"role":"user","content":[{"type":"text","text":"What is in a.txt?"}]}"#),
+        "{text}"
+    );
+
+    let text = std::fs::read_to_string(recorder.stop()).unwrap();
+    assert_eq!(text.lines().count(), 2);
+    let mut turn: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    turn.as_object_mut().unwrap().remove("duration_ms");
+    let tool = json!({"name": "read_file", "strict": false, "parameters": {"type": "object"}});
+    let expected = json!({
+        "path": "/v1/chat/completions",
+        "request": {
+            "model": "small",
+            "messages": [{"role": "system", "content": "You are careful."},
+                {"role": "user", "content": "What is in a.txt?"}],
+            "tools": [{"type": "function", "function": tool}],
+            "tool_choice": "auto",
+            "stream": true,
+        },
+        "answer": {"status": 200, "text": "", "calls": [{"name": "read_file", "arguments": arguments}],
+            "is_cut_off": false, "prompt_tokens": 42},
+    });
+    assert_eq!(turn, expected);
 }
 
 #[test]

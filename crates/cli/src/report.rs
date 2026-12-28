@@ -83,11 +83,8 @@ fn markdown(explanation: &Explanation) -> String {
         row("Looked at", &format!("answer {turn} of {}", explanation.turns));
     }
     if let Some(model) = &explanation.model {
-        let place =
-            explanation.on_gpu_percent.map(|percent| format!("{percent} % on the GPU, as the server says"));
-        let details: Vec<_> = explanation.quantization.iter().chain(&place).map(String::as_str).collect();
-        let details = if details.is_empty() { String::new() } else { format!(" ({})", details.join(", ")) };
-        row("Model", &format!("{model}{details}"));
+        let quantization = explanation.quantization.as_ref().map(|name| format!(" ({name})"));
+        row("Model", &format!("{model}{}", quantization.unwrap_or_default()));
     }
     if let Some(engine) = &explanation.engine {
         row("Server", &format!("{} {}", engine.name, engine.version.as_deref().unwrap_or_default()));

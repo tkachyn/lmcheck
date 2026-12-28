@@ -1,0 +1,143 @@
+//! Hundreds of made-up models with a known fault, to measure how often `why` finds it and how often it blames something
+//! else. The models are noisy like real ones: they make the mistake without the fault as well, or not every time with it,
+//! and some change their mind with every other word of the request.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+mod agents;
+mod chats;
+#[path = "../support/made_up.rs"]
+mod made_up;
+
+use std::collections::BTreeMap;
+use std::fmt::Debug;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use lmcheck_core::Explanation;
+
+/// A number from 0 to 1 that depends only on what is given.
+pub fn draw(what: impl Hash) -> f64 {
+    let mut hasher = DefaultHasher::new();
+    what.hash(&mut hasher);
+    (hasher.finish() % 1_000_000) as f64 / 1_000_000.0
+}
+
+pub struct Random(pub u64);
+
+impl Random {
+    pub fn next(&mut self, below: usize) -> usize {
+        self.0 += 1;
+        (draw((self.0, "random")) * below as f64) as usize
+    }
+
+    pub fn sentence(&mut self) -> String {
+        const WORDS: [&str; 24] = [
+            "the", "shop", "opens", "early", "and", "every", "order", "leaves", "with", "a", "short", "note",
+            "that", "names", "one", "person", "who", "packed", "it", "in", "blue", "paper", "before", "noon",
+        ];
+        let count = 5 + self.next(12);
+        let words: Vec<_> = (0..count).map(|_| WORDS[self.next(WORDS.len())]).collect();
+        format!("{} k{}.", words.join(" "), self.next(1_000_000))
+    }
+
+    pub fn lines(&mut self, count: usize) -> Vec<String> {
+        (0..count).map(|_| self.sentence()).collect()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Verdict {
+    Right,
+    /// The guilty line, with more around it.
+    InPart,
+    /// No cause.
+    Open,
+    /// That it is chance or that the model is undecided.
+    Chance,
+    Wrong,
+}
+
+/// The lines that a summary names, by message and line, both counted from 1.
+pub fn named(summary: &str, lengths: &[usize]) -> Vec<(usize, usize)> {
+    let is_all = summary.contains("everything that was said");
+    let whole = |message: usize| (1..=lengths[message - 1]).map(move |line| (message, line));
+    if is_all {
+        return (1..=lengths.len()).flat_map(whole).collect();
+    }
+    let numbers = |words: &mut std::iter::Peekable<std::vec::IntoIter<&str>>| {
+        let mut found: Vec<usize> = Vec::new();
+        let mut is_range = false;
+        while let Some(word) = words.peek() {
+            match word.trim_end_matches([',', '.']).parse() {
+                Ok(number) if is_range => found.extend(found.last().unwrap() + 1..=number),
+                Ok(number) => found.push(number),
+                Err(_) if ["and", "to"].contains(word) => {}
+                Err(_) => break,
+            }
+            is_range = *word == "to";
+            words.next();
+        }
+        found
+    };
+    let mut words = summary.split(' ').collect::<Vec<_>>().into_iter().peekable();
+    let mut lines = None;
+    let mut found = Vec::new();
+    while let Some(word) = words.next() {
+        let messages = match word {
+            "line" | "lines" => {
+                lines = Some(numbers(&mut words));
+                continue;
+            }
+            "message" | "messages" => numbers(&mut words),
+            "system" => vec![1],
+            _ => continue,
+        };
+        match lines.take() {
+            Some(lines) => found.extend(lines.into_iter().map(|line| (messages[0], line))),
+            None => found.extend(messages.into_iter().flat_map(whole)),
+        }
+    }
+    found
+}
+
+/// Tries every kind of fault as often as the others. `run` explains one world and says how good that is.
+fn try_all<Fault: Copy + Ord + Debug>(
+    faults: &[Fault],
+    each: u32,
+    run: impl Fn(u64, Fault) -> (Explanation, Verdict),
+) -> BTreeMap<(Fault, Verdict), u32> {
+    let mut results = BTreeMap::new();
+    for (number, fault) in (0..each).flat_map(|_| faults).enumerate() {
+        let (explanation, verdict) = run(number as u64, *fault);
+        assert_eq!(explanation.error, None);
+        // For whoever looks at a test that failed.
+        if verdict == Verdict::Wrong {
+            let trials = explanation.trials.iter().map(|one| (&one.change, one.mistakes, one.answers));
+            let trials: Vec<_> = trials.collect();
+            println!(
+                "{number} {fault:?}\n  {:?}\n  {:?}\n  {trials:?}",
+                explanation.cause, explanation.quote
+            );
+        }
+        *results.entry((*fault, verdict)).or_insert(0) += 1;
+    }
+    results
+}
+
+/// Checks that a wrong cause is rare, and that at least `least(fault)` of 100 faults are found.
+fn check<Fault: Copy + Ord + Debug>(
+    faults: &[Fault],
+    run: impl Fn(u64, Fault) -> (Explanation, Verdict),
+    least: impl Fn(Fault) -> u32,
+) {
+    const EACH: u32 = 50;
+    let results = try_all(faults, EACH, run);
+    let count = |fault: &Fault, verdict| results.get(&(*fault, verdict)).copied().unwrap_or(0);
+    let wrong: u32 = faults.iter().map(|fault| count(fault, Verdict::Wrong)).sum();
+    let all: u32 = results.values().sum();
+    println!("{results:#?}");
+    assert!(wrong * 50 <= all, "more than 2 % are wrong: {results:#?}");
+    for fault in faults {
+        let found = count(fault, Verdict::Right) + count(fault, Verdict::InPart);
+        assert!(found * 100 >= EACH * least(*fault), "{fault:?} is found too rarely: {results:#?}");
+    }
+}

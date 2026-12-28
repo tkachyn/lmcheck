@@ -56,11 +56,12 @@ because every look would be another chance for luck. A change that only replaces
 
 ## How often it names a wrong cause
 
-A wrong cause costs more time than none. [A test](../tests/simulation.rs) runs the whole search on 500 made-up models
-with a known fault, such as one misleading line, a setting, a tool, a lost system prompt or a conversation that is too
-long. They are as unreliable as real ones: they fail without the fault too, or not every time with it. Some have no
-fault that could be found. The test fails if more than 2 of 100 results name a wrong cause. Real models are less regular
-than these, so the next section counts more.
+A wrong cause costs more time than none. [A test](../tests/simulation/main.rs) runs the whole search on 1,000 made-up
+sessions with a known fault: a misleading line in a rule, an answer or the result of a tool, a setting, a tool or its
+description, a text that got lost, was added or shortened on the way, a server that does not recognise a call, or a
+conversation that is too long. The made-up models are as unreliable as real ones: they fail without the fault too, or
+not every time with it. Some have no fault that could be found. The test fails if more than 2 of 100 results name a wrong
+cause. Real models are less regular than these, so the next section counts more.
 
 ## How often it finds the cause
 

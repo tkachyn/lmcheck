@@ -1,18 +1,12 @@
-//! Hundreds of made-up models with a known fault, to measure how often `why` finds it and how often it blames something
-//! else. The models are noisy like real ones: they make the mistake without the fault as well, or not every time with it,
-//! and some change their mind with every other word of the request.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-
-#[path = "support/made_up.rs"]
-mod made_up;
+//! Conversations without a tool call, and a question whose answer is a word.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
 
 use lmcheck_core::{CauseKind, Explanation, Options, Question, explain_with};
-use made_up::{FakeServer, answer, default_question, healthy, session, text, tool};
 use serde_json::{Value, json};
+
+use crate::made_up::{FakeServer, answer, default_question, healthy, session, text, tool};
+use crate::{Random, Verdict, check, draw, named};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Fault {
@@ -68,36 +62,6 @@ struct World {
 
 thread_local! {
     static WORLD: RefCell<Option<World>> = const { RefCell::new(None) };
-}
-
-/// A number from 0 to 1 that depends only on what is given.
-fn draw(what: impl Hash) -> f64 {
-    let mut hasher = DefaultHasher::new();
-    what.hash(&mut hasher);
-    (hasher.finish() % 1_000_000) as f64 / 1_000_000.0
-}
-
-struct Random(u64);
-
-impl Random {
-    fn next(&mut self, below: usize) -> usize {
-        self.0 += 1;
-        (draw((self.0, "random")) * below as f64) as usize
-    }
-
-    fn sentence(&mut self) -> String {
-        const WORDS: [&str; 24] = [
-            "the", "shop", "opens", "early", "and", "every", "order", "leaves", "with", "a", "short", "note",
-            "that", "names", "one", "person", "who", "packed", "it", "in", "blue", "paper", "before", "noon",
-        ];
-        let count = 5 + self.next(12);
-        let words: Vec<_> = (0..count).map(|_| WORDS[self.next(WORDS.len())]).collect();
-        format!("{} k{}.", words.join(" "), self.next(1_000_000))
-    }
-
-    fn lines(&mut self, count: usize) -> Vec<String> {
-        (0..count).map(|_| self.sentence()).collect()
-    }
 }
 
 fn model(prompt: &str, seed: u64) -> Value {
@@ -205,61 +169,6 @@ fn world(number: u64, fault: Fault) -> (World, Value) {
     (world, request)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Verdict {
-    Right,
-    /// The guilty line, with more around it.
-    InPart,
-    /// No cause.
-    Open,
-    /// That it is chance or that the model is undecided.
-    Chance,
-    Wrong,
-}
-
-/// The lines that a summary names, by message and line, both counted from 1.
-fn named(summary: &str, lengths: &[usize]) -> Vec<(usize, usize)> {
-    let is_all = summary.contains("everything that was said");
-    let whole = |message: usize| (1..=lengths[message - 1]).map(move |line| (message, line));
-    if is_all {
-        return (1..=lengths.len()).flat_map(whole).collect();
-    }
-    let numbers = |words: &mut std::iter::Peekable<std::vec::IntoIter<&str>>| {
-        let mut found: Vec<usize> = Vec::new();
-        let mut is_range = false;
-        while let Some(word) = words.peek() {
-            match word.trim_end_matches([',', '.']).parse() {
-                Ok(number) if is_range => found.extend(found.last().unwrap() + 1..=number),
-                Ok(number) => found.push(number),
-                Err(_) if ["and", "to"].contains(word) => {}
-                Err(_) => break,
-            }
-            is_range = *word == "to";
-            words.next();
-        }
-        found
-    };
-    let mut words = summary.split(' ').collect::<Vec<_>>().into_iter().peekable();
-    let mut lines = None;
-    let mut found = Vec::new();
-    while let Some(word) = words.next() {
-        let messages = match word {
-            "line" | "lines" => {
-                lines = Some(numbers(&mut words));
-                continue;
-            }
-            "message" | "messages" => numbers(&mut words),
-            "system" => vec![1],
-            _ => continue,
-        };
-        match lines.take() {
-            Some(lines) => found.extend(lines.into_iter().map(|line| (messages[0], line))),
-            None => found.extend(messages.into_iter().flat_map(whole)),
-        }
-    }
-    found
-}
-
 fn judge(world: &World, explanation: &Explanation) -> Verdict {
     let Some(cause) = &explanation.cause else { return Verdict::Open };
     if cause.kind == CauseKind::Chance {
@@ -294,48 +203,24 @@ fn judge(world: &World, explanation: &Explanation) -> Verdict {
     if is_right { Verdict::Right } else { Verdict::Wrong }
 }
 
-fn try_all(count: u64) -> BTreeMap<(Fault, Verdict), u32> {
+fn run(number: u64, fault: Fault) -> (Explanation, Verdict) {
     let options = Options::new("http://127.0.0.1:1").unwrap();
-    let mut results = BTreeMap::new();
-    for number in 0..count {
-        let fault = FAULTS[usize::try_from(number).unwrap() % FAULTS.len()];
-        let (world, request) = world(number, fault);
-        WORLD.set(Some(world.clone()));
-        let server = FakeServer::llama_server(template, model);
-        let mut session = session(&server, request);
-        session.turns[0].answer = Some(answer(&text("It is Oslo.")));
-        let question = Question { expected: Some("Zurich".to_owned()), ..default_question() };
-        let explanation = explain_with(&server, &options, &session, &question, &|_| {});
-        assert_eq!(explanation.error, None);
-        let verdict = judge(&world, &explanation);
-        // For whoever looks at a test that failed.
-        if verdict == Verdict::Wrong {
-            let trials: Vec<_> =
-                explanation.trials.iter().map(|one| (&one.change, one.mistakes, one.answers)).collect();
-            println!(
-                "{number} {world:?}\n  {:?}\n  {:?}\n  {trials:?}",
-                explanation.cause, explanation.quote
-            );
-        }
-        *results.entry((fault, verdict)).or_insert(0) += 1;
-    }
-    results
+    let (world, request) = world(number, fault);
+    WORLD.set(Some(world.clone()));
+    let server = FakeServer::llama_server(template, model);
+    let mut session = session(&server, request);
+    session.turns[0].answer = Some(answer(&text("It is Oslo.")));
+    let question = Question { expected: Some("Zurich".to_owned()), ..default_question() };
+    let explanation = explain_with(&server, &options, &session, &question, &|_| {});
+    let verdict = judge(&world, &explanation);
+    (explanation, verdict)
 }
 
 #[test]
-fn a_wrong_cause_is_rare_whatever_the_model_is_like() {
-    const EACH: u32 = 50;
-    let results = try_all(u64::from(EACH) * FAULTS.len() as u64);
-    let count = |fault, verdict| results.get(&(fault, verdict)).copied().unwrap_or(0);
-    let wrong: u32 = FAULTS.into_iter().map(|fault| count(fault, Verdict::Wrong)).sum();
-    assert!(wrong * 50 <= EACH * FAULTS.len() as u32, "more than 2 % are wrong: {results:#?}");
-    for fault in FAULTS {
-        let found = count(fault, Verdict::Right) + count(fault, Verdict::InPart);
-        let least = match fault {
-            Fault::Weak | Fault::Forgetful | Fault::Undecided => 0,
-            Fault::TooLong => EACH * 7 / 10,
-            _ => EACH * 9 / 10,
-        };
-        assert!(found >= least, "{fault:?} is found too rarely: {results:#?}");
-    }
+fn a_wrong_cause_is_rare_in_a_chat() {
+    check(&FAULTS, run, |fault| match fault {
+        Fault::Weak | Fault::Forgetful | Fault::Undecided => 0,
+        Fault::TooLong => 70,
+        _ => 90,
+    });
 }

@@ -870,8 +870,8 @@ impl<'a> Investigation<'a> {
             )
         } else {
             (
-                "The model gives a good answer if it gets the prompt directly. On the way through the chat API, the \
-                 answer or the settings are changed.",
+                "The model gives a good answer if it gets the prompt directly. On the way through the chat API, \
+                 the request, the settings or the answer are changed.",
                 advice(
                     FixKind::Option,
                     "Look at the options that the server was started with, and at any program between it and your app.",

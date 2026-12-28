@@ -6,7 +6,7 @@ use super::lab::Lab;
 use super::parts::{self, joined, with_other_words};
 use super::shortened::Shortened;
 use super::{CauseKind, Progress};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::account::{
     Account, Fate, Part, Role, account, helps, lost, missing_details, repeat_in_tool_descriptions,
@@ -105,9 +105,19 @@ fn may_cut(engine: &dyn Engine) -> bool {
 /// How many tokens the model gets in addition to the prompt that the server builds from this request, or how many fewer.
 /// Nothing if it is the same number, or if that cannot be told.
 pub(crate) fn added_tokens(engine: &dyn Engine, lab: &Lab, chat: &Chat) -> Result<Option<i64>, Failure> {
-    // Servers add marks of their own at the start.
-    const TOLERANCE: i64 = 4;
-    Ok(difference_in_tokens(engine, lab, chat)?.filter(|added| added.abs() > TOLERANCE))
+    /// Servers add marks of their own at the start.
+    const MOST_MARKS: i64 = 4;
+    let Some(added) = difference_in_tokens(engine, lab, chat)?.filter(|added| *added != 0) else {
+        return Ok(None);
+    };
+    if added.abs() > MOST_MARKS {
+        return Ok(Some(added));
+    }
+    // The same marks are there if nothing is said.
+    let messages = vec![json!({"role": "user", "content": "Hi"})];
+    let nothing = Chat { messages, tools: Vec::new(), ..chat.clone() };
+    let marks = difference_in_tokens(engine, lab, &nothing)?;
+    Ok(marks.map(|marks| added - marks).filter(|added| *added != 0))
 }
 
 /// The same, however small the difference is. Nothing only if it cannot be told.

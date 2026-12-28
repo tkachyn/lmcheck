@@ -39,7 +39,7 @@ path = "../../tests/false_causes.rs"
 
 [[test]]
 name = "simulation"
-path = "../../tests/simulation.rs"
+path = "../../tests/simulation/main.rs"
 
 [[example]]
 name = "schema"

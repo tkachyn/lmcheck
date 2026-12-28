@@ -66,8 +66,7 @@ than these, so the next section counts more.
 
 Faults were planted, without knowledge of the code, in recorded sessions of small models: in the template, the model
 file, the server, the settings, the tools, the conversation or a gateway in between. They were chosen so that the known
-checks do not catch them. Each set has 8 sessions with a fault and 4 healthy ones. These are the results of the first
-try, before anything was changed because of them:
+checks do not catch them. These are the results of the first try, before anything was changed because of them:
 
 | Set | Cause found | Wrong cause | Could not tell | False alarms in healthy sessions |
 | --- | --- | --- | --- | --- |
@@ -75,10 +74,12 @@ try, before anything was changed because of them:
 | 2 | 1 of 8 | 7 | 0 | 0 of 4 |
 | 3 | 4 of 8, one of them only the place | 4 | 0 | 0 of 4 |
 | 4 | 3 of 8, and 3 more in part | 2 | 0 | 1 of 4 |
+| 5 | 4 of 16, and 4 more in part | 4 | 4 | 0 of 6 |
 
 In 11 of the 15 wrong results of the first three sets, lmcheck blamed the model because nothing else had helped. It does
 not do that any more: it says that it cannot tell. lmcheck was extended after each set, so only a new set can be a test.
-The sets are small, and no sample of what goes wrong in practice.
+Set 5 also had two sessions without a fault in which the model was too weak for the task. lmcheck saw that in one, and
+named a wrong cause in the other. The sets are small, and no sample of what goes wrong in practice.
 
 ## Time
 

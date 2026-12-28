@@ -12,6 +12,7 @@ mod formats;
 mod investigation;
 mod lab;
 mod losses;
+mod missing;
 mod mistake;
 mod parts;
 mod refusal;

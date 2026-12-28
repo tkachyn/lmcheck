@@ -1,0 +1,315 @@
+//! Faults that no search by leaving something out can find, because it is already missing.
+
+use serde_json::{Value, json};
+
+use super::CauseKind;
+use super::investigation::{Investigation, advice};
+use super::mistake::{Mistake, is_tool};
+use super::parts;
+use crate::checks::calls_in;
+use crate::engine::{Chat, Remedy};
+use crate::http::Failure;
+use crate::options::tool_name;
+use crate::report::FixKind;
+use crate::session::{is_rules, text_of};
+use crate::text::{clean, mentions};
+
+impl Investigation<'_> {
+    /// Fills in a placeholder that the app has left in the text, such as one for the date.
+    pub(super) fn fill_placeholder(&mut self) -> Result<bool, Failure> {
+        let question = parts::question(&self.chat);
+        let messages = self.chat.messages.iter().enumerate();
+        let mut written = messages.filter(|(index, message)| is_rules(message) || Some(*index) == question);
+        let found = written.find_map(|(index, message)| Some((index, placeholder(&text_of(message)?)?)));
+        let Some((index, name)) = found else { return Ok(false) };
+        let place = parts::name_of_message(&self.chat, index);
+        let summary = format!("Your app did not fill in {} in {place}.", clean(&name, 60));
+        let values = match &self.lab.mistake {
+            Mistake::Lacks(words) if !is_tool(&self.chat, words) && !parts::has_words(&self.chat, words) => {
+                // For a question about tomorrow, it is the day before.
+                [day_before(words), Some(words.clone())].into_iter().flatten().collect()
+            }
+            _ => Vec::new(),
+        };
+        for value in values {
+            let mut chat = self.chat.clone();
+            if let Some(message) = chat.messages.get_mut(index) {
+                let text = text_of(message).unwrap_or_default().replace(&name, &value);
+                parts::set_text(message, &text);
+            }
+            if self.try_change(&chat, format!("With a value in place of {}", clean(&name, 60)))? {
+                let text = "Look why the app does not replace this placeholder before it sends the request.";
+                self.conclude(
+                    CauseKind::Conversation,
+                    format!("{summary} So the model never got what stands there, and makes it up."),
+                    advice(FixKind::Request, text, true),
+                );
+                return Ok(true);
+            }
+        }
+        self.result.also.push(summary);
+        Ok(false)
+    }
+
+    /// Whether the model had to make up a value, because nothing says which ones there are. It knows the right one as soon as
+    /// it can choose.
+    pub(super) fn offer_values(&mut self) -> Result<bool, Failure> {
+        /// A call can have several texts that the model wrote by itself.
+        const MOST: usize = 2;
+        let (Mistake::Lacks(words), Some(recorded)) = (self.lab.mistake.clone(), self.lab.recorded.clone())
+        else {
+            return Ok(false);
+        };
+        if is_tool(&self.chat, &words) || !is_unknown_name(&self.chat, &words) {
+            return Ok(false);
+        }
+        let mut invented = Vec::new();
+        for call in &recorded.calls {
+            let arguments = serde_json::from_str::<Value>(&call.arguments).unwrap_or_default();
+            let Some(tool) = self.chat.tools.iter().position(|tool| tool_name(tool) == Some(&call.name))
+            else {
+                continue;
+            };
+            for (field, value) in arguments.as_object().into_iter().flatten() {
+                let Some(value) = value.as_str() else { continue };
+                let schema = self.chat.tools.get(tool).and_then(|tool| tool.pointer(&place_of(field)));
+                let is_free = schema.is_some_and(|schema| schema.get("enum").is_none() && schema.is_object());
+                if is_free && !value.is_empty() && !parts::has_words(&self.chat, value) {
+                    invented.push((tool, call.name.clone(), field.clone(), value.to_owned()));
+                }
+            }
+        }
+        invented.sort_by_key(|(.., value)| value.split_whitespace().count());
+        for (tool, name, field, value) in invented.into_iter().take(MOST) {
+            let mut chat = self.chat.clone();
+            let place = chat.tools.get_mut(tool).and_then(|tool| tool.pointer_mut(&place_of(&field)));
+            if let Some(fields) = place.and_then(Value::as_object_mut) {
+                fields.insert("enum".to_owned(), json!([value, words]));
+            }
+            let (name, field) = (clean(&name, 60), clean(&field, 60));
+            let change = format!(
+                "With its own value and the right one to choose from, for {field} in the tool {name}"
+            );
+            if self.try_change(&chat, change)? {
+                self.conclude(
+                    CauseKind::Tools,
+                    format!(
+                        "The model has to make up the value of {field} in the tool {name}. What you expected is nowhere \
+                         in the request, and nothing says which values are allowed."
+                    ),
+                    advice(
+                        FixKind::Request,
+                        "List the allowed values in the definition of the tool, as enum or in the description.",
+                        true,
+                    ),
+                );
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Gives a tool a description that says what it is for, if it has none that says more than its name.
+    pub(super) fn describe_tool(&mut self) -> Result<bool, Failure> {
+        let Mistake::Lacks(words) = self.lab.mistake.clone() else { return Ok(false) };
+        let Some(tool) = self.chat.tools.iter().position(|tool| tool_name(tool) == Some(&words)) else {
+            return Ok(false);
+        };
+        let question = parts::question(&self.chat).and_then(|index| text_of(self.chat.messages.get(index)?));
+        let (Some(definition), Some(question)) = (self.chat.tools.get(tool), question) else {
+            return Ok(false);
+        };
+        let description = definition.pointer("/function/description").and_then(Value::as_str);
+        let description = description.unwrap_or_default().to_owned();
+        if !says_nothing(&description, &words) {
+            return Ok(false);
+        }
+        let mut chat = self.chat.clone();
+        if let Some(function) =
+            chat.tools.get_mut(tool).and_then(|tool| tool.get_mut("function")?.as_object_mut())
+        {
+            let text = format!("For questions like this one: {}", clean(&question, 300));
+            function.insert("description".to_owned(), text.into());
+        }
+        let name = clean(&words, 60);
+        if !self.try_change(&chat, format!("With a description that says what {name} is for"))? {
+            return Ok(false);
+        }
+        let what = if description.trim().is_empty() {
+            "has no description".to_owned()
+        } else {
+            format!("is described only as \"{}\"", clean(&description, 80))
+        };
+        self.conclude(
+            CauseKind::Tools,
+            format!("The model cannot know what the tool {name} is for: it {what}."),
+            advice(FixKind::Request, "Write into the descriptions of the tools what each one is for.", true),
+        );
+        Ok(true)
+    }
+
+    /// Whether every answer is a complete call that arrived as text. For servers that do not show what the model wrote.
+    pub(super) fn is_call_not_read(&mut self) -> bool {
+        let (Mistake::CallAsText(tool), Some(recorded)) = (&self.lab.mistake, &self.lab.recorded) else {
+            return false;
+        };
+        let has_read_calls = self.chat.messages.iter().any(|message| message.get("tool_calls").is_some());
+        let text = recorded.text.trim().trim_start_matches("```json").trim_matches('`').trim();
+        let is_call = text.starts_with('{')
+            && text.ends_with('}')
+            && calls_in(text).iter().any(|call| call.name == *tool);
+        if has_read_calls || !is_call || self.lab.before.0 < self.lab.before.1 {
+            return false;
+        }
+        let summary = format!(
+            "The model called {}, but the call arrived as ordinary text, every time. The server, or a program between it \
+             and your app, does not pass it on as a call.",
+            clean(tool, 60)
+        );
+        let fix = self.engine.fix(&Remedy::RecogniseToolCalls);
+        self.conclude(CauseKind::AnswerChanged, summary, fix);
+        self.is_only_likely();
+        true
+    }
+}
+
+fn place_of(field: &str) -> String {
+    format!("/function/parameters/properties/{}", field.replace('~', "~0").replace('/', "~1"))
+}
+
+/// The first mark for something that a program was meant to fill in. Text about such marks has them between backticks.
+fn placeholder(text: &str) -> Option<String> {
+    let is_plain = |name: &str| {
+        !name.is_empty()
+            && name.chars().all(|letter| letter.is_ascii_alphanumeric() || "_. -".contains(letter))
+    };
+    let is_constant = |name: &str| {
+        name.len() > 2 && name.chars().all(|letter| letter.is_ascii_uppercase() || letter == '_')
+    };
+    let forms: [(&str, &str, &dyn Fn(&str) -> bool); 3] =
+        [("{{", "}}", &is_plain), ("${", "}", &is_constant), ("{", "}", &is_constant)];
+    let mut is_code = false;
+    for line in text.lines() {
+        is_code ^= line.trim_start().starts_with("```");
+        if is_code || line.contains('`') {
+            continue;
+        }
+        for (start, end, is_name) in forms {
+            let found = line.split(start).skip(1).find_map(|rest| {
+                let (name, _) = rest.split_once(end)?;
+                is_name(name.trim()).then(|| format!("{start}{name}{end}"))
+            });
+            if found.is_some() {
+                return found;
+            }
+        }
+    }
+    None
+}
+
+/// Whether these words are a name of which at least a part is nowhere in the request. Then nobody could work it out.
+fn is_unknown_name(chat: &Chat, words: &str) -> bool {
+    let parts = words.split(|letter: char| !letter.is_alphanumeric()).filter(|part| part.chars().count() > 1);
+    let has_letters = |part: &str| part.chars().any(char::is_alphabetic);
+    let mut names = parts.filter(|part| has_letters(part));
+    !words.contains(char::is_whitespace)
+        && !parts::has_words(chat, words)
+        && names.any(|part| !parts::has_words(chat, part))
+}
+
+/// Whether a description of a tool has no word that is not in its name or part of an address.
+fn says_nothing(description: &str, name: &str) -> bool {
+    const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
+    let name = name.to_lowercase();
+    let description = description.to_lowercase();
+    let mut words = description.split(|letter: char| !letter.is_alphanumeric()).filter(|word| word.len() > 1);
+    words.all(|word| METHODS.contains(&word) || name.contains(word))
+}
+
+/// The day before a date such as 2026-11-18.
+fn day_before(date: &str) -> Option<String> {
+    let mut numbers = date.split('-').map(str::parse::<u32>);
+    let (year, month, day) = (numbers.next()?.ok()?, numbers.next()?.ok()?, numbers.next()?.ok()?);
+    if numbers.next().is_some() || date.len() != 10 || !(1..=12).contains(&month) || !(1..=31).contains(&day)
+    {
+        return None;
+    }
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let (year, month, day) = match (month, day) {
+        (_, 2..) => (year, month, day - 1),
+        (1, _) => (year.checked_sub(1)?, 12, 31),
+        (3, _) => (year, 2, if is_leap { 29 } else { 28 }),
+        (5 | 7 | 10 | 12, _) => (year, month - 1, 30),
+        _ => (year, month - 1, 31),
+    };
+    Some(format!("{year:04}-{month:02}-{day:02}"))
+}
+
+/// Whether two lines say the same with another value: apart from the words that were expected, one has a whole sentence of
+/// the other.
+pub(super) fn contradicts(right: &str, other: &str, words: &str) -> bool {
+    /// Letters of a sentence that can hardly be the same by chance.
+    const LEAST: usize = 12;
+    let (right, other, words) = (right.to_lowercase(), other.to_lowercase(), words.to_lowercase());
+    let sentences = |text: &str| -> Vec<String> {
+        text.split(['.', '!', '?', ';']).map(|sentence| sentence.trim().to_owned()).collect()
+    };
+    let others = sentences(&other);
+    sentences(&right).iter().filter(|sentence| mentions(sentence, &words)).any(|sentence| {
+        let Some((start, end)) = sentence.split_once(&words) else { return false };
+        let is_same = |other: &String| {
+            other.len() > start.len() + end.len()
+                && other.starts_with(start)
+                && other.ends_with(end)
+                && other.split_whitespace().count() <= sentence.split_whitespace().count() + 1
+        };
+        !start.is_empty()
+            && !end.is_empty()
+            && start.chars().count() + end.chars().count() >= LEAST
+            && others.iter().any(|other| other != sentence && is_same(other))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{contradicts, day_before, placeholder, says_nothing};
+
+    #[test]
+    fn finds_what_a_program_did_not_fill_in() {
+        assert_eq!(placeholder("Hi.\nIt is {{CURRENT_DATE}}, {{DAY}}.").as_deref(), Some("{{CURRENT_DATE}}"));
+        assert_eq!(placeholder("You help ${USER_NAME}.").as_deref(), Some("${USER_NAME}"));
+        assert_eq!(placeholder("You help {USER_NAME}.").as_deref(), Some("{USER_NAME}"));
+        for text in
+            ["Write `{{ name }}` there.", "```\n{{ name }}\n```", "{\"a\": {}}", "fn main() {}", "{{}}"]
+        {
+            assert_eq!(placeholder(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn knows_the_day_before() {
+        for (day, before) in
+            [("2026-11-18", "2026-11-17"), ("2024-03-01", "2024-02-29"), ("2026-01-01", "2025-12-31")]
+        {
+            assert_eq!(day_before(day).as_deref(), Some(before));
+        }
+        assert_eq!(day_before("10-11-12"), None);
+        assert_eq!(day_before("2026-13-01"), None);
+    }
+
+    #[test]
+    fn a_description_can_say_nothing() {
+        assert!(says_nothing("GET /api/v1/records", "api_v1_records_get"));
+        assert!(says_nothing("", "read"));
+        assert!(!says_nothing("Accounting records of a customer", "api_v1_records_get"));
+    }
+
+    #[test]
+    fn a_second_version_of_a_text_contradicts_it_and_another_row_does_not() {
+        let new = "Hotels are booked at the desk. Meals are refunded up to 60 pounds per day. Keep it.";
+        let old = "Hotels are booked by you. Meals are refunded up to 35 pounds per day.";
+        assert!(contradicts(new, old, "60"));
+        assert!(!contradicts("Cabin 3 costs 60 pounds per day.", "Cabin 4 costs 35 pounds per day.", "60"));
+        assert!(!contradicts("port: 60", "port: 35", "60"));
+    }
+}

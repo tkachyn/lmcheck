@@ -5,6 +5,7 @@
 
 use serde_json::Value;
 
+use super::missing::contradicts;
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Unit};
 use crate::engine::Chat;
@@ -155,7 +156,8 @@ pub(crate) fn lines_of_data(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
             // Rules also have a colon here and there, so among them only what is clearly a table counts.
             let is_table = !is_ruled || (rows > 2 && form_of(right).chars().count() > 1);
             let others = lines.iter().enumerate().filter(|(line, text)| {
-                *line == at || (is_table && has_same_form(text, right) && (is_list || !is_same(*line)))
+                let is_row = is_table && has_same_form(text, right) && (is_list || !is_same(*line));
+                *line == at || (is_row && !contradicts(right, text, words))
             });
             found.extend(others.map(|(line, _)| (index, line)));
         }
@@ -163,6 +165,24 @@ pub(crate) fn lines_of_data(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
     found.sort_unstable();
     found.dedup();
     found
+}
+
+/// The first line with these words, and one that says the same with another value.
+pub(crate) fn contradiction(chat: &Chat, words: &str) -> Option<(Unit, Unit)> {
+    let texts: Vec<_> = chat.messages.iter().map(|message| text_of(message).unwrap_or_default()).collect();
+    let lines = |texts: &[String]| -> Vec<(usize, usize, String)> {
+        let lines = texts.iter().enumerate().flat_map(|(index, text)| {
+            text.lines().enumerate().map(move |(line, text)| (index, line, text.to_owned()))
+        });
+        lines.collect()
+    };
+    let all = lines(&texts);
+    let unit = |(index, line, _): &(usize, usize, String)| Unit::Lines(*index, *line, line + 1);
+    all.iter().filter(|(.., right)| mentions(right, words)).find_map(|right| {
+        let other =
+            all.iter().find(|other| !mentions(&other.2, words) && contradicts(&right.2, &other.2, words))?;
+        Some((unit(right), unit(other)))
+    })
 }
 
 /// Whether all of these are single lines of a table or a list, each of which can be right.

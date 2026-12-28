@@ -38,8 +38,34 @@ impl Investigation<'_> {
         (*start..*end).all(|line| self.data.binary_search(&(*index, line)).is_ok())
     }
 
+    /// Whether these are points of a list that have nothing but the wrong word. Without a choice, nobody can choose it, and
+    /// that does not make it wrong.
+    fn is_only_named(&mut self, found: &[Unit]) -> bool {
+        let Mistake::Contains(words) = &self.lab.mistake else { return false };
+        let is_name = |unit: &Unit| {
+            let said = parts::said_by_each(&self.chat, std::slice::from_ref(unit)).join("");
+            let point = said.trim().trim_start_matches(['-', '*', '+', ' ']);
+            matches!(unit, Unit::Lines(..))
+                && point.trim_end_matches(['.', ',', ';']).eq_ignore_ascii_case(words)
+        };
+        if found.is_empty() || !found.iter().all(is_name) {
+            return false;
+        }
+        let names = parts::names(&self.chat, found);
+        let note = format!(
+            "What the model said stands in {names}, as one point of a list. Something else makes it choose that."
+        );
+        if !self.result.also.contains(&note) {
+            self.result.also.push(note);
+        }
+        true
+    }
+
     /// Notes that the model took its answer from the wrong place, if that is all that a part has to do with it.
     fn is_only_mixed_up(&mut self, found: &[Unit]) -> bool {
+        if self.is_only_named(found) {
+            return true;
+        }
         if found.is_empty() || !found.iter().all(|unit| self.is_data(unit)) {
             return false;
         }

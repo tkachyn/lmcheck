@@ -6,6 +6,7 @@ use super::CauseKind;
 use super::investigation::{Investigation, advice};
 use super::mistake::{Mistake, Problem, is_tool};
 use super::parts;
+use super::suspects::contradiction;
 use crate::report::FixKind;
 use crate::session::{role, text_of};
 use crate::text::clean;
@@ -40,6 +41,22 @@ impl Investigation<'_> {
                 .clone_into(&mut fix.summary);
             fix.kind = FixKind::Request;
             fix.needs_restart = false;
+        }
+    }
+
+    /// Names two lines that say the same with different values, if the model took the wrong one.
+    pub(super) fn note_contradiction(&mut self) {
+        let (Mistake::Lacks(words), Some(CauseKind::Conversation)) =
+            (&self.lab.mistake, self.result.cause.as_ref().map(|cause| cause.kind))
+        else {
+            return;
+        };
+        if let Some((right, other)) = contradiction(&self.chat, words) {
+            let (right, other) = (parts::names(&self.chat, &[right]), parts::names(&self.chat, &[other]));
+            self.result.also.push(format!(
+                "Two places contradict each other: {right} has what you expected, and {other} says the same with another \
+                 value. If one is out of date, remove it."
+            ));
         }
     }
 

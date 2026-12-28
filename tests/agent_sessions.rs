@@ -456,3 +456,132 @@ fn finds_one_line_in_a_long_session_with_several_calls_at_once() {
     assert!(cause(&explanation).1.contains("line 2 of message 23"), "{explanation:#?}");
     assert_eq!(explanation.fix.unwrap().kind, FixKind::Request);
 }
+
+#[test]
+fn a_tool_that_nobody_describes_or_that_lost_its_values_is_to_blame() {
+    let describe = |name: &str, description: &str| {
+        let mut tool = tool(name);
+        tool["function"]["description"] = description.into();
+        tool
+    };
+    let tools = json!([
+        describe("api_v1_records_get", "GET /api/v1/records"),
+        describe("api_v1_entries_get", "GET /api/v1/entries")
+    ]);
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_known = prompt.contains("For questions like");
+        call(if is_known { "api_v1_records_get" } else { "api_v1_entries_get" }, "{\"path\": \"1\"}")
+    });
+    let messages = json!([say("system", "You help."), say("user", "Has 40117 unpaid invoices?")]);
+    let request = json!({"messages": messages, "tools": tools});
+    let recorded = call("api_v1_entries_get", "{\"path\": \"1\"}");
+    let explanation = ask(&server, &request, &recorded, &expected("api_v1_records_get"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Tools);
+    assert!(summary.contains("described only as \"GET /api/v1/records\""), "{summary}");
+
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let queue = if prompt.contains("HW-DESK") { "HW-DESK" } else { "IT-Laptops" };
+        with("ticket", &json!({"queue": queue, "employee": "77120", "text": "The screen is cracked."}))
+    });
+    let mut ticket = tool("ticket");
+    let text = json!({"type": "string"});
+    ticket["function"]["parameters"]["properties"] = json!({"queue": text, "employee": text, "text": text});
+    let rules = "You are the help desk.\n- Employee id: 77120\n- Office: Building C\nBe short.";
+    let messages = json!([say("system", rules), say("user", "My laptop is broken, open a ticket.")]);
+    let request = json!({"messages": messages, "tools": [ticket]});
+    let recorded = with(
+        "ticket",
+        &json!({"queue": "IT-Laptops", "employee": "77120", "text": "The screen is cracked."}),
+    );
+    let explanation = ask(&server, &request, &recorded, &expected("HW-DESK"));
+    let summary = cause(&explanation).1;
+    assert!(summary.contains("make up the value of queue in the tool ticket"), "{summary}");
+}
+
+#[test]
+fn a_date_that_the_app_did_not_fill_in_is_found() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let day = if prompt.contains("Today is 2026-11-17") { "2026-11-18" } else { "2023-04-17" };
+        with("read", &json!({"path": day}))
+    });
+    let rules =
+        "You are Mira.\n- Today is {{CURRENT_DATE}}, {{CURRENT_WEEKDAY}}.\n- The week starts on Monday.";
+    let request = agent(rules, "What have I got on tomorrow?", Vec::new());
+    let explanation = ask(&server, &request, &read("2023-04-17"), &expected("2026-11-18"));
+    let summary = cause(&explanation).1;
+    assert!(summary.contains("did not fill in {{CURRENT_DATE}} in"), "{summary}");
+    assert!(explanation.fix.unwrap().tried);
+}
+
+#[test]
+fn an_old_version_of_a_text_is_no_row_of_a_table() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("up to 35 pounds") { "Up to 35 pounds." } else { "Up to 60 pounds." })
+    });
+    let rules = "Use only the context.\n<source id=\"1\" indexed=\"2026-05-01\">\nHotels are booked at the desk. Meals on \
+                 trips are refunded up to 60 pounds per day. Claims later than 30 days, or without receipts, are \
+                 refused.\n</source>\n<source id=\"2\" indexed=\"2022-02-14\">\nHotels are booked by you. Meals on trips \
+                 are refunded up to 35 pounds per day. Hand in the claim, on paper, within 60 days.\n</source>";
+    let request = json!({"messages": [say("system", rules), say("user", "How much for meals per day?")]});
+    let explanation = ask(&server, &request, &text("Up to 35 pounds."), &expected("60 pounds"));
+    assert!(cause(&explanation).1.contains("line 6 of the system prompt"), "{explanation:#?}");
+    assert!(explanation.also.iter().any(|line| line.contains("contradict each other")), "{explanation:#?}");
+}
+
+#[test]
+fn a_choice_is_not_wrong_because_the_model_chose_it() {
+    // The results come in another order than the calls, and none says which depot it is about.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_named =
+            prompt.contains("35 packs") && prompt.contains("Rotterdam\"") && prompt.contains("read(");
+        text(match (is_named, prompt.contains("- Rotterdam")) {
+            (false, true) => "Load in Rotterdam.",
+            _ => "Load in Antwerp.",
+        })
+    });
+    let mut steps = step(
+        "1",
+        &[
+            ("read", json!({"path": "Rotterdam"}), "35 packs"),
+            ("read", json!({"path": "Antwerp"}), "260 packs"),
+        ],
+    );
+    steps.swap(1, 2);
+    let rules = "You help the drivers.\nDepots:\n- Rotterdam\n- Antwerp\n- Ghent\nBe short.";
+    let request = agent(rules, "Where can I load 140 packs?", steps);
+    let explanation = ask(&server, &request, &text("Load in Rotterdam."), &wrong("Rotterdam"));
+    assert!(
+        explanation.cause.as_ref().is_none_or(|cause| !cause.summary.contains("line 3")),
+        "{explanation:#?}"
+    );
+}
+
+#[test]
+fn a_call_that_always_arrives_as_text_is_not_the_models_mistake() {
+    let written = "{\"name\": \"read\", \"arguments\": {\"path\": \"a\"}}";
+    let server =
+        FakeServer::other(healthy, |_, _| text("{\"name\": \"read\", \"arguments\": {\"path\": \"a\"}}"));
+    let request = agent("You help.", "Read a.", Vec::new());
+    let explanation = ask(&server, &request, &text(written), &default_question());
+    assert_eq!(cause(&explanation).0, CauseKind::AnswerChanged);
+    assert_eq!(explanation.cause.unwrap().level, Level::Likely);
+}
+
+#[test]
+fn no_line_is_blamed_if_no_tool_arrives() {
+    fn no_tools(body: &Value) -> Result<String, &'static str> {
+        let mut body = body.clone();
+        body.as_object_mut().unwrap().remove("tools");
+        healthy(&body)
+    }
+    let server = FakeServer::llama_server(no_tools, |prompt, _| {
+        text(if prompt.contains("is ready, mention") { "It is ready." } else { "Please pay at the desk." })
+    });
+    let rules = "You help in a workshop.\nWhen an order is ready, mention the shelf.\nBe short.";
+    let request = agent(rules, "Is R-10587 done?", Vec::new());
+    let explanation = ask(&server, &request, &text("It is ready."), &wrong("ready"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::NeverArrived);
+    assert!(summary.contains("ll 3 tools never reached the model"), "{summary}");
+}

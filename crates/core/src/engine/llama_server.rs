@@ -420,7 +420,7 @@ impl Engine for LlamaServer<'_> {
             Remedy::RestoreModel => Fix {
                 kind: FixKind::Option,
                 summary: "Start the server without the options that change how the model works: -ctk and -ctv with a \
-                          value below q8_0, --rope-freq-base, --rope-freq-scale and --yarn-*. If that does not help, \
+                          value below q8_0, --rope-scaling, --rope-scale, --rope-freq-* and --yarn-*. If that does not help, \
                           download the model again."
                     .into(),
                 command: None,
@@ -443,19 +443,17 @@ fn raise_context(needed: u64, context: &Context) -> Fix {
         return Fix::longer_context_model(trained);
     }
     let mut summary = "Start the server with a larger context. This uses more memory.".to_owned();
+    let mut command = format!("-c {}", round_up(needed));
     if context.slots > 1 {
+        // Some servers divide the context between the slots, and with one slot there is nothing to divide.
+        command += " -np 1";
         summary += &format!(
-            " The server has {} slots. If it divides its context between them, multiply the value by their number.",
+            " The server has {} slots, and may divide its context between them. If you need several conversations at \
+             a time, leave out -np 1 and multiply the value by their number.",
             context.slots
         );
     }
-    Fix {
-        kind: FixKind::Option,
-        summary,
-        command: Some(format!("-c {}", round_up(needed))),
-        needs_restart: true,
-        tried: false,
-    }
+    Fix { kind: FixKind::Option, summary, command: Some(command), needs_restart: true, tried: false }
 }
 
 fn round_up(tokens: u64) -> u64 {

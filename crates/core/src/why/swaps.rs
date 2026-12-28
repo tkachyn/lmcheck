@@ -32,6 +32,13 @@ impl Investigation<'_> {
         // A number stands in the place of a number, and a name in the place of a name.
         let has_digit = |text: &str| text.chars().any(|letter| letter.is_ascii_digit());
         words.sort_by_key(|(word, _)| has_digit(word) != has_digit(&expected));
+        if !parts::has_words(&self.chat, &expected) {
+            // The model may say the words only because it reads them somewhere, so they have to fit in this place.
+            let has_letter = |text: &str| text.chars().any(char::is_alphabetic);
+            words.retain(|(word, _)| {
+                has_digit(word) == has_digit(&expected) && has_letter(word) == has_letter(&expected)
+            });
+        }
         for (word, places) in words.into_iter().take(MOST_WORDS) {
             if self.swap_word(&word, &places, &expected)? {
                 return Ok(true);

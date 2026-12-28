@@ -135,6 +135,7 @@ impl<'a> Investigation<'a> {
     pub fn run(mut self) -> Result<(), Failure> {
         self.find_cause()?;
         self.mind_own_context();
+        self.note_contradiction();
         self.note_details();
         let has_other_cause =
             self.result.cause.as_ref().is_some_and(|cause| cause.kind != CauseKind::OtherModel);
@@ -148,6 +149,14 @@ impl<'a> Investigation<'a> {
         let is_by_request =
             self.result.cause.as_ref().is_none_or(|cause| cause.kind == CauseKind::Conversation);
         if self.lab.mistake == Mistake::NoTool && is_by_request {
+            if self.result.cause.is_none()
+                && let Some(fix) = self.result.fix.as_mut().filter(|fix| !fix.tried)
+            {
+                // Nobody has said that it needed one, so this may be the right answer of a good model.
+                "If this step needed a tool, name it with --expected, and the search can find more. A larger model may \
+                 also do better then."
+                    .clone_into(&mut fix.summary);
+            }
             self.result.also.push(
                 "Not every question needs a tool. If an answer in words is right here, nothing is wrong."
                     .to_owned(),
@@ -229,6 +238,7 @@ impl<'a> Investigation<'a> {
         // correct it, and the longest search comes last.
         if (is_replaced && self.explain_replaced()?)
             || self.has_lost_data()
+            || self.fill_placeholder()?
             || self.is_spoiled_in_pieces()?
             || self.has_mixed_up_name()?
             // If a program in between changes the request, everything else that helps may only do so by accident.
@@ -244,17 +254,21 @@ impl<'a> Investigation<'a> {
             // A model that keeps so little of its numbers is under suspicion, and everything else would take long with it.
             || (self.is_very_small() && self.is_damaged()?)
             // Few answers, and often most of the prompt stays the same, which matters if a prompt takes a minute.
+            || (parts::has_mixed_results(&self.chat) && self.name_results()?)
+            || self.describe_tool()?
+            || self.offer_values()?
             || self.try_suspects()?
             || self.swap_words()?
             // Without its type, a number may arrive as it is, but the type is right.
             || (self.is_rounded() && self.compare_with_written()?)
             || self.search_rules()?
             || (!is_changed && self.compare_with_written()?)
+            || self.is_call_not_read()
             || (self.lab.mistake != Mistake::Marks && self.try_other_format()?)
             || self.search_added_text()?
             || self.offer_missing_tool()?
             || (!self.is_very_small() && self.is_damaged()?)
-            || self.name_results()?
+            || (!parts::has_mixed_results(&self.chat) && self.name_results()?)
             // Every shorter request is easier for a model that is too small. So this comes before the searches that only
             // leave something out.
             || self.is_smaller_model()
@@ -993,14 +1007,18 @@ impl<'a> Investigation<'a> {
             }
         }
         let lost: Vec<_> = losses.lost_tools().iter().filter_map(|tool| self.chat.tools.get(*tool)).collect();
-        let is_needed = match &self.lab.mistake {
-            Mistake::NoTool => lost.len() == self.chat.tools.len(),
-            Mistake::Lacks(words) => lost.iter().any(|tool| tool_name(tool) == Some(words)),
-            _ => false,
-        };
+        let is_expected = matches!(&self.lab.mistake, Mistake::Lacks(words)
+            if lost.iter().any(|tool| tool_name(tool) == Some(words)));
+        // After the result of a tool, a good answer can do without another call.
+        let is_asked = self.chat.messages.last().is_some_and(|message| role(message) == "user");
+        let speaks = is_asked && self.lab.recorded.as_ref().is_some_and(|answer| answer.calls.is_empty());
+        let is_needed = is_expected || (!lost.is_empty() && lost.len() == self.chat.tools.len() && speaks);
         // This needs no experiment: nobody can call a tool that they never heard of.
         if is_needed {
             self.conclude(losses.kind(), losses.describe(&self.chat), losses.advice(self.engine, &self.chat));
+            if !is_expected && self.lab.mistake != Mistake::NoTool {
+                self.is_only_likely();
+            }
             return Ok(true);
         }
         Ok(false)

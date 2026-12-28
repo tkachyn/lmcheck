@@ -3,6 +3,8 @@
 //! Trying these first is quicker than a search. It also tells two things apart that look the same in an experiment: a
 //! text that is wrong, and a right one that the model should not have taken its answer from.
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 
 use super::missing::contradicts;
@@ -158,18 +160,33 @@ pub(crate) fn lines_of_data(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
     {
         let lines: Vec<&str> = text.lines().collect();
         let is_ruled = chat.messages.get(index).is_some_and(is_rules);
-        let is_right = |at: usize, line: &str| mentions(line, words) && !outdated.contains(&(index, at));
-        for (at, right) in lines.iter().enumerate().filter(|(at, line)| is_right(*at, line)) {
-            let about = subject(&lines, at, words);
-            let is_same = |other: usize| !about.is_empty() && subject(&lines, other, words) == about;
+        let is_right =
+            |at: usize, line: &str| mentions(line, words) && outdated.binary_search(&(index, at)).is_err();
+        let rights: Vec<_> = lines.iter().enumerate().filter(|(at, line)| is_right(*at, line)).collect();
+        if rights.is_empty() {
+            continue;
+        }
+        let subjects: Vec<_> = (0..lines.len()).map(|at| subject(&lines, at, words)).collect();
+        let forms: Vec<_> = lines.iter().map(|line| form_of(line)).collect();
+        let mut seen = HashSet::new();
+        for (at, right) in rights {
+            found.push((index, at));
+            let (Some(about), Some(form)) = (subjects.get(at), forms.get(at)) else { continue };
+            // The same line at another place says nothing new.
+            if form.is_empty() || !seen.insert((right, about)) {
+                continue;
+            }
+            let is_same = |other: usize| !about.is_empty() && subjects.get(other) == Some(about);
             // In a list of things that all have a name, every line with a name begins with the same word.
             let is_list = (0..lines.len()).filter(|line| is_same(*line)).count() > 2;
-            let rows = lines.iter().filter(|line| has_same_form(line, right)).count();
+            let rows = forms.iter().filter(|other| *other == form).count();
             // Rules also have a colon here and there, so among them only what is clearly a table counts.
-            let is_table = !is_ruled || (rows > 2 && form_of(right).chars().count() > 1);
-            let others = lines.iter().enumerate().filter(|(line, text)| {
-                let is_row = is_table && has_same_form(text, right) && (is_list || !is_same(*line));
-                *line == at || (is_row && !contradicts(right, text, words))
+            let is_table = !is_ruled || (rows > 2 && form.chars().count() > 1);
+            if !is_table {
+                continue;
+            }
+            let others = lines.iter().zip(&forms).enumerate().filter(|(line, (text, other))| {
+                *other == form && (is_list || !is_same(*line)) && !contradicts(right, text, words)
             });
             found.extend(others.map(|(line, _)| (index, line)));
         }
@@ -183,13 +200,25 @@ pub(crate) fn lines_of_data(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
 /// a sentence about another thing, by message and line. The answer does not need them.
 pub(crate) fn outdated_lines(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
     let texts: Vec<_> = chat.messages.iter().map(|message| text_of(message).unwrap_or_default()).collect();
-    let lines = texts
-        .iter()
-        .enumerate()
-        .flat_map(|(index, text)| text.lines().enumerate().map(move |(at, line)| (index, at, line)));
-    let lines: Vec<_> = lines.filter(|(.., line)| mentions(line, words)).collect();
-    let is_old = |line: &str| lines.iter().any(|(.., right)| is_older(line, right, words));
-    lines.iter().filter(|(.., line)| is_old(line)).map(|(index, at, _)| (*index, *at)).collect()
+    let rights = lines_with(&texts, words);
+    let mut found = Vec::new();
+    for (index, text) in texts.iter().enumerate() {
+        for (at, line) in text.lines().enumerate().filter(|(_, line)| mentions(line, words)) {
+            if rights.iter().any(|right| is_older(line, right, words)) {
+                found.push((index, at));
+            }
+        }
+    }
+    found
+}
+
+/// The different lines with these words, or the first of them. Common words stand in many lines of a long conversation, and
+/// each one is compared with every other line.
+fn lines_with<'a>(texts: &'a [String], words: &str) -> Vec<&'a str> {
+    const MOST: usize = 100;
+    let mut seen = HashSet::new();
+    let lines = texts.iter().flat_map(|text| text.lines()).filter(|line| mentions(line, words));
+    lines.filter(|line| seen.insert(*line)).take(MOST).collect()
 }
 
 /// Whether a line says the same as the right one with another value. If each has the words where the other has another
@@ -201,17 +230,16 @@ fn is_older(line: &str, right: &str, words: &str) -> bool {
 /// The first line with these words, and one that says the same with another value.
 pub(crate) fn contradiction(chat: &Chat, words: &str) -> Option<(Unit, Unit)> {
     let texts: Vec<_> = chat.messages.iter().map(|message| text_of(message).unwrap_or_default()).collect();
-    let lines = |texts: &[String]| -> Vec<(usize, usize, String)> {
-        let lines = texts.iter().enumerate().flat_map(|(index, text)| {
-            text.lines().enumerate().map(move |(line, text)| (index, line, text.to_owned()))
-        });
-        lines.collect()
+    let rights = lines_with(&texts, words);
+    let place = |is_it: &dyn Fn(&str) -> bool| {
+        texts.iter().enumerate().find_map(|(index, text)| {
+            let line = text.lines().position(is_it)?;
+            Some(Unit::Lines(index, line, line + 1))
+        })
     };
-    let all = lines(&texts);
-    let unit = |(index, line, _): &(usize, usize, String)| Unit::Lines(*index, *line, line + 1);
-    all.iter().filter(|(.., right)| mentions(right, words)).find_map(|right| {
-        let other = all.iter().find(|other| is_older(&other.2, &right.2, words))?;
-        Some((unit(right), unit(other)))
+    rights.iter().find_map(|right| {
+        let other = place(&|line| is_older(line, right, words))?;
+        Some((place(&|line| line == *right)?, other))
     })
 }
 

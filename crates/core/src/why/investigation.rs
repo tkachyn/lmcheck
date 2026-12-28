@@ -1,6 +1,7 @@
 //! The experiments, from the quickest and most certain to those that take many answers.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use serde_json::{Value, json};
@@ -173,6 +174,9 @@ impl<'a> Investigation<'a> {
         if self.lab.mistake == Mistake::NoTool && self.result.cause.is_none() {
             self.leave_to_person();
         }
+        // A search in a short copy can have come to the same notes.
+        let mut said = BTreeSet::new();
+        self.result.also.retain(|note| said.insert(note.clone()));
         Ok(self.lab.helped.take())
     }
 

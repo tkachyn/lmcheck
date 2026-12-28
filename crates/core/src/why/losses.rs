@@ -182,7 +182,7 @@ impl Delivery {
             template: None,
             summary: Some(format!(
                 "The model never learned which arguments the tools take. Your app sends them as \"{}\", which belongs \
-                 to another API, and the server ignores that without a warning.",
+                 to another API, and the server ignores that without telling your app.",
                 clean(field, 60)
             )),
         }
@@ -283,12 +283,12 @@ impl<'a> Losses<'a> {
         let reason = match &self.sight {
             Sight::Prompt(_, Some(cut)) => format!(
                 "The conversation is too long for the context of {} tokens. The server kept only the last {} of about \
-                 {} tokens, without a warning.",
+                 {} tokens, and did not tell your app.",
                 group(cut.context),
                 group(cut.got),
                 group(cut.all / 100 * 100)
             ),
-            _ => "The server accepted the request and left this out without a warning.".to_owned(),
+            _ => "The server accepted the request and left this out without telling your app.".to_owned(),
         };
         format!("{text} never reached the model. {reason}")
     }

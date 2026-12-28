@@ -18,11 +18,13 @@ mod search;
 mod shortened;
 mod size;
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::VERSION;
 use crate::engine::{Overflow, detect_any};
@@ -83,6 +85,15 @@ pub struct Explanation {
     /// Tokens that one conversation can have on this server, if it says so.
     #[serde(default)]
     pub context: Option<u64>,
+    /// How exactly the model's numbers are stored, such as "Q4_K_M", if the server says so.
+    #[serde(default)]
+    pub quantization: Option<String>,
+    /// How much of the model is in graphics memory, in percent, if the server says so.
+    #[serde(default)]
+    pub on_gpu_percent: Option<u64>,
+    /// The settings that the app sent with this request, such as the temperature. Only numbers and switches.
+    #[serde(default)]
+    pub settings: BTreeMap<String, Value>,
     /// The answer that is explained, counted from 1. Null if nothing is wrong with any of them, as far as can be seen.
     pub turn: Option<usize>,
     /// How many answers the session has.
@@ -215,6 +226,9 @@ pub fn explain_with(
         engine: None,
         model: None,
         context: None,
+        quantization: None,
+        on_gpu_percent: None,
+        settings: BTreeMap::new(),
         turn: answer_to_explain(session, question),
         turns: session.turns.len(),
         mistake: None,
@@ -232,9 +246,18 @@ pub fn explain_with(
     // The prompt can only be looked at while the model is loaded, and it is needed anyway.
     options.deep = true;
     let result = investigate(transport, options, session, question, progress, &mut explanation);
+    let turn = explanation.turn.and_then(|number| session.turns.get(number.checked_sub(1)?));
+    explanation.settings = turn.map(sent_settings).unwrap_or_default();
     explanation.error = result.err().as_ref().map(RunError::from);
     explanation.duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     explanation
+}
+
+/// Texts are left out, because they can contain words of the conversation.
+fn sent_settings(turn: &Turn) -> BTreeMap<String, Value> {
+    let extra = turn.chat().extra;
+    let options = extra.get("options").and_then(Value::as_object).cloned().unwrap_or_default();
+    extra.into_iter().chain(options).filter(|(_, value)| value.is_number() || value.is_boolean()).collect()
 }
 
 /// Describes what is visibly wrong with an answer, for a list of turns.
@@ -325,6 +348,9 @@ fn investigate(
     }
     result.engine = Some(engine.info());
     result.model = engine.model();
+    result.quantization = engine.quantization().map(str::to_owned);
+    result.on_gpu_percent =
+        engine.residency().ok().map(|place| place.on_gpu.saturating_mul(100) / place.total.max(1));
     result.context = engine.context().ok().map(|context| context.per_slot);
     let Some(number) = chosen else {
         progress(Progress::Step("comparing the requests with what the model receives"));

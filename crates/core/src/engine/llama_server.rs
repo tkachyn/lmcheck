@@ -275,6 +275,11 @@ impl Engine for LlamaServer<'_> {
         settings
     }
 
+    fn quantization(&self) -> Option<&str> {
+        let kind = self.text_prop("model_ftype")?;
+        Some(kind.trim_start_matches("(guessed)").trim())
+    }
+
     fn parameters(&self) -> Option<u64> {
         self.parameters
     }

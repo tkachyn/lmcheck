@@ -68,7 +68,7 @@ fn markdown(explanation: &Explanation) -> String {
     let mut text = format!("**The model {}**\n\n| | |\n| --- | --- |\n", cell(mistake));
     let mut row = |name: &str, value: &str| text += &format!("| {name} | {} |\n", cell(value));
     if let Some(cause) = &explanation.cause {
-        row("Cause", &cause.summary);
+        row(if is_seen(cause.kind) { "Cause" } else { "Likely cause" }, &cause.summary);
         row("How it is known", how_it_is_known(cause.kind));
     } else {
         row("Cause", "Not found");
@@ -83,13 +83,20 @@ fn markdown(explanation: &Explanation) -> String {
         row("Looked at", &format!("answer {turn} of {}", explanation.turns));
     }
     if let Some(model) = &explanation.model {
-        row("Model", model);
+        let place = explanation.on_gpu_percent.map(|percent| format!("{percent} % on the GPU"));
+        let details: Vec<_> = explanation.quantization.iter().chain(&place).map(String::as_str).collect();
+        let details = if details.is_empty() { String::new() } else { format!(" ({})", details.join(", ")) };
+        row("Model", &format!("{model}{details}"));
     }
     if let Some(engine) = &explanation.engine {
         row("Server", &format!("{} {}", engine.name, engine.version.as_deref().unwrap_or_default()));
     }
     if let Some(context) = explanation.context {
         row("Context", &format!("{} tokens", group(context)));
+    }
+    if !explanation.settings.is_empty() {
+        let settings = explanation.settings.iter().map(|(name, value)| format!("{name} {value}"));
+        row("Settings of the app", &settings.collect::<Vec<_>>().join(", "));
     }
     row("lmcheck", &format!("{} on {} {}", explanation.tool_version, OS, ARCH));
     if let Some(error) = &explanation.error {
@@ -113,14 +120,26 @@ fn markdown(explanation: &Explanation) -> String {
     text
 }
 
-/// Whoever reads a report was not there, and has to know what was seen and what is only a conclusion.
-fn how_it_is_known(kind: CauseKind) -> &'static str {
+/// Whether the cause itself was seen, and not only a change that helped.
+pub fn is_seen(kind: CauseKind) -> bool {
+    place_seen(kind).is_some()
+}
+
+fn place_seen(kind: CauseKind) -> Option<&'static str> {
     match kind {
         CauseKind::NeverArrived | CauseKind::ContextFull => {
-            "Seen in what the server gave to the model. Whether it matters was tried, see below"
+            Some("Seen in what the server gave to the model. Whether it matters was tried, see below")
         }
-        CauseKind::Refused => "Seen in the answer of the server",
-        CauseKind::Chance => "The same request was sent again, see below",
-        _ => "A conclusion from what was tried, see below. There can be other reasons",
+        CauseKind::AnswerChanged => Some("Seen by comparing what the model wrote with what the app received"),
+        CauseKind::Refused | CauseKind::Stored | CauseKind::OtherModel => {
+            Some("Seen in the answers of the server")
+        }
+        CauseKind::Chance => Some("The same request was sent again, see below"),
+        _ => None,
     }
+}
+
+/// Whoever reads a report was not there, and has to know what was seen and what is only a conclusion.
+fn how_it_is_known(kind: CauseKind) -> &'static str {
+    place_seen(kind).unwrap_or("A change there helped, see below. There can be other reasons")
 }

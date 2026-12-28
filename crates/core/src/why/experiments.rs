@@ -506,18 +506,21 @@ impl Investigation<'_> {
             Mistake::Lacks(words) => is_tool(&self.chat, words),
             _ => false,
         };
+        let count = added.len();
         if !wants_call && !self.chat.tools.is_empty() {
             // Without them the model answers in words, but only because it cannot call a tool any more.
             added.retain(|line| !added::texts(&prompt, &[*line]).into_iter().any(is_about_tools));
         }
+        // What the change is called says so if only some of the lines were tried.
+        let lines_of_template = if added.len() < count { "lines about other things" } else { "lines" };
         let all = added.len();
         let fails =
             |lines: &[usize], seed: u32| self.writes_badly(&added::without(&prompt, lines), seed, &is_fine);
         let is_gone = |lines: &[usize]| {
             let change = match lines.len() {
                 0 => "The prompt without a chat API".to_owned(),
-                count if count == all => "Without the lines that the template adds".to_owned(),
-                count => format!("Without {count} of the {all} lines that the template adds"),
+                count if count == all => format!("Without the {lines_of_template} that the template adds"),
+                count => format!("Without {count} of the {all} {lines_of_template} that the template adds"),
             };
             self.lab.may_help_with(&change, &|seed| fails(lines, seed))
         };

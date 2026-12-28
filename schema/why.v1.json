@@ -39,6 +39,30 @@
       "description": "Tokens that one conversation can have on this server, if it says so.",
       "default": null
     },
+    "quantization": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "How exactly the model's numbers are stored, such as \"Q4_K_M\", if the server says so.",
+      "default": null
+    },
+    "on_gpu_percent": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0,
+      "description": "How much of the model is in graphics memory, in percent, if the server says so.",
+      "default": null
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "The settings that the app sent with this request, such as the temperature. Only numbers and switches.",
+      "default": {}
+    },
     "turn": {
       "type": [
         "integer",
@@ -138,6 +162,9 @@
     "engine",
     "model",
     "context",
+    "quantization",
+    "on_gpu_percent",
+    "settings",
     "turn",
     "turns",
     "mistake",

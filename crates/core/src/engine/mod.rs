@@ -68,6 +68,11 @@ pub(crate) trait Engine {
     /// The context of the running model, or why it is not known.
     fn context(&self) -> Result<Context, &'static str>;
 
+    /// How exactly the model's numbers are stored, such as "Q4_K_M", if the server says so.
+    fn quantization(&self) -> Option<&str> {
+        None
+    }
+
     /// How many parameters the model has, if the server says so.
     fn parameters(&self) -> Option<u64>;
 

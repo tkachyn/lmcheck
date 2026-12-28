@@ -165,7 +165,9 @@ fn text(
     write_verdict(&mut page, explanation, file);
     page.gap();
     if let Some(cause) = &explanation.cause {
-        page.labelled((STRONG, "Why"), INDENT, &[(PLAIN, &clean(&cause.summary, 600))]);
+        // That a change helps does not prove that the changed part is the whole reason.
+        let label = if report::is_seen(cause.kind) { "Why" } else { "Likely" };
+        page.labelled((STRONG, label), INDENT, &[(PLAIN, &clean(&cause.summary, 600))]);
         if let Some(quote) = &explanation.quote {
             page.labelled((PLAIN, ""), INDENT, &[(QUIET, &format!("\"{}\"", clean(quote, 200)))]);
         }

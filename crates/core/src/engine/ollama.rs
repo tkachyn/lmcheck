@@ -40,6 +40,7 @@ pub(super) struct Ollama<'a> {
     configured_context: Option<u64>,
     own_settings: Vec<OwnSetting>,
     supports_tools: bool,
+    quantization: Option<String>,
     /// In the language of Go templates.
     template: Option<String>,
     /// Identifies the file with the weights.
@@ -108,6 +109,10 @@ impl<'a> Ollama<'a> {
                 .and_then(Value::as_array)
                 // Versions without this list decide when a request arrives.
                 .is_none_or(|list| list.iter().any(|capability| capability == "tools")),
+            quantization: details
+                .pointer("/details/quantization_level")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
             template: details.get("template").and_then(Value::as_str).map(str::to_owned),
             weights: weights(&details).map(str::to_owned),
             state: State::NotLoaded,
@@ -344,6 +349,10 @@ impl Engine for Ollama<'_> {
         let reply = self.api.send(&Request::get("/api/tags"))?;
         let list = if reply.is_success() { reply.json() } else { None };
         Ok(list.and_then(|list| next_larger(&list, self.model)))
+    }
+
+    fn quantization(&self) -> Option<&str> {
+        self.quantization.as_deref()
     }
 
     fn parameters(&self) -> Option<u64> {

@@ -169,7 +169,7 @@ fn kind_of(change: &str) -> Option<String> {
     }
     if let Some((some, whole)) = rest.split_once(" of the ")
         && is_place(some)
-        && whole.ends_with(" lines that the template adds")
+        && whole.ends_with(" that the template adds")
     {
         return Some("Without other lines that the template adds".to_owned());
     }

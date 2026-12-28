@@ -132,7 +132,7 @@ fn explains_in_words() {
     Answer 1 of 1: the model answered without using a tool.
 
     Why    Your system prompt and the tool never reached the model. The server
-           accepted the request and left this out without a warning.
+           accepted the request and left this out without telling your app.
 
     Wrong  5 of 5  As your app sent it
            0 of 5  With the system prompt at the start of the first user message,
@@ -168,7 +168,7 @@ fn a_result_can_go_into_a_bug_report() {
 
     | | |
     | --- | --- |
-    | Cause | Your system prompt and the tool never reached the model. The server accepted the request and left this out without a warning. |
+    | Cause | Your system prompt and the tool never reached the model. The server accepted the request and left this out without telling your app. |
     | How it is known | Seen in what the server gave to the model. Whether it matters was tried, see below |
     | Advice | In the app, put the text of the system prompt at the start of the first user message. If you cannot change the app, use another model or correct the chat template. Worked in the count below. |
     | Looked at | answer 1 of 1 |

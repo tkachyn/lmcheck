@@ -4,11 +4,15 @@ use super::controls::Reason;
 use super::investigation::{Investigation, MAX_SEARCH, advice};
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, RuleKind, Unit};
-use super::search::minimise;
+use super::search::{isolate, minimise};
 use super::suspects::suspects;
 use super::{CauseKind, Progress};
 use crate::http::Failure;
 use crate::report::{Fix, FixKind};
+use crate::session::role;
+
+/// Seeds that no other experiment uses.
+const SEEDS: u32 = 5000;
 
 impl Investigation<'_> {
     /// Whether the answer cannot be good without this part.
@@ -243,12 +247,52 @@ impl Investigation<'_> {
             return self.confirm(&texts, CauseKind::Conversation, advice);
         }
         self.stays_without("everything that was said before the last question");
+        self.shorten(texts)?;
         Ok(false)
+    }
+
+    /// Goes on without the parts of the conversation that make no difference, because a server has to read everything again
+    /// that stands behind a change. The system prompt stays, because it is searched later.
+    fn shorten(&mut self, texts: Vec<Unit>) -> Result<(), Failure> {
+        let mut spare = match &self.lab.mistake {
+            Mistake::Lacks(words) => parts::texts_without(&self.chat, words, &self.data),
+            _ => texts,
+        };
+        if self.chat.messages.first().is_some_and(|first| role(first) == "system") {
+            spare.retain(|unit| parts::position(unit).0 != 0);
+        }
+        if spare.is_empty() {
+            return Ok(());
+        }
+        let short = parts::without(&self.chat, &spare);
+        let change = format!("Without {}", parts::brief_names(&self.chat, &spare));
+        self.lab.checks += 1;
+        if !self.lab.is_usually_good(&short, &change, SEEDS + self.lab.checks)? {
+            self.short = Some(short);
+        }
+        Ok(())
+    }
+
+    /// Searches the rest of the request once more without having left out anything. Something that the model needs may have
+    /// been missing. If it cannot even answer the question alone, that would be in vain.
+    pub(super) fn search_whole_request(&mut self) -> Result<bool, Failure> {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return Ok(false) };
+        if self.short.take().is_none() {
+            return Ok(false);
+        }
+        let Some(chat) = parts::alone(&self.chat, words, is_tool(&self.chat, words)) else {
+            return Ok(false);
+        };
+        Ok(self.lab.may_help(&chat, "With nothing but the question and what it needs")?
+            && (self.search_descriptions()? || self.search_tools()? || self.search_system_prompt()?))
     }
 
     /// The few of these parts without which the mistake is gone. A single answer can go wrong for another reason, so what is
     /// left is looked at once more with other seeds.
     fn smallest(&mut self, units: Vec<Unit>) -> Result<Vec<Unit>, Failure> {
+        if let Some(found) = self.isolated(&units)? {
+            return Ok(found);
+        }
         let count = units.len();
         let mut found = minimise(units, MAX_SEARCH, |some| self.seems_gone(some))?;
         if (2..count).contains(&found.len()) {
@@ -256,6 +300,38 @@ impl Investigation<'_> {
             found = minimise(found, MAX_SEARCH, |some| self.seems_gone(some))?;
         }
         Ok(found)
+    }
+
+    /// The same, but with all harmless parts left out while it searches. That is much quicker in a long conversation. Nothing
+    /// if more parts than a few matter.
+    fn isolated(&mut self, units: &[Unit]) -> Result<Option<Vec<Unit>>, Failure> {
+        const MOST_PARTS: usize = 3;
+        let divided = |unit: &Unit| match unit {
+            Unit::Message(index) => parts::lines(&self.chat, *index),
+            _ => parts::one_by_one(unit),
+        };
+        let mut found: Vec<Unit> = Vec::new();
+        for _ in 0..MOST_PARTS {
+            let is_rest = |unit: &Unit| !found.iter().any(|one| one == unit);
+            let rest = units.iter().filter(|unit| is_rest(unit)).cloned().collect();
+            let mut gone = found.clone();
+            let mut seed = SEEDS + self.lab.checks;
+            let next = isolate(rest, &mut gone, divided, |some| {
+                let mut some = some.to_vec();
+                some.sort_by_key(parts::position);
+                let change = format!("Without {}", parts::brief_names(&self.chat, &some));
+                seed += 1;
+                self.lab.is_usually_good(&parts::without(self.shortest(), &some), &change, seed)
+            })?;
+            self.lab.checks += 1;
+            let Some(next) = next else { return Ok(None) };
+            found.push(next);
+            found.sort_by_key(parts::position);
+            if self.seems_gone(&found)? {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
     }
 
     /// The lines that matter in whole messages, if leaving out all of their lines helps as well.

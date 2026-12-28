@@ -45,6 +45,8 @@ const NO_STORE: &str = "Switch off the store of answers in the program between y
 pub(crate) struct Investigation<'a> {
     pub(super) engine: &'a dyn Engine,
     pub(super) lab: Lab<'a>,
+    /// The request without the parts of the conversation that make no difference.
+    pub(super) short: Option<Chat>,
     /// Nothing if it cannot be found out what the model receives.
     sight: Option<Sight<'a>>,
     pub(super) chat: Chat,
@@ -93,6 +95,7 @@ impl<'a> Investigation<'a> {
         Ok(Self {
             engine,
             lab,
+            short: None,
             sight,
             chat,
             turn,
@@ -221,6 +224,7 @@ impl<'a> Investigation<'a> {
             || self.leave_out_all_tools()?
             || self.search_last_message()?
             || self.search_system_prompt()?
+            || self.search_whole_request()?
             || self.allow_an_answer()?
         {
             return Ok(());
@@ -465,7 +469,9 @@ impl<'a> Investigation<'a> {
     }
 
     pub(super) fn rule_out(&mut self, what: &str) {
-        self.result.ruled_out.push(what.to_owned());
+        if !self.result.ruled_out.iter().any(|one| one == what) {
+            self.result.ruled_out.push(what.to_owned());
+        }
     }
 
     pub(super) fn stays_without(&mut self, what: &str) {
@@ -883,9 +889,14 @@ impl<'a> Investigation<'a> {
         Ok(true)
     }
 
+    /// The request with the mistake in which a search has the least to read.
+    pub(super) fn shortest(&self) -> &Chat {
+        self.short.as_ref().unwrap_or(&self.chat)
+    }
+
     pub(super) fn seems_gone(&self, units: &[Unit]) -> Result<bool, Failure> {
         let change = format!("Without {}", parts::brief_names(&self.chat, units));
-        self.lab.seems_gone(&parts::without(&self.chat, units), &change)
+        self.lab.seems_gone(&parts::without(self.shortest(), units), &change)
     }
 
     pub(super) fn say(&self, progress: Progress) {
@@ -895,7 +906,7 @@ impl<'a> Investigation<'a> {
     /// The same for the first step of a search, which decides whether there is a search at all.
     pub(super) fn may_help(&self, units: &[Unit]) -> Result<bool, Failure> {
         let change = format!("Without {}", parts::brief_names(&self.chat, units));
-        self.lab.may_help(&parts::without(&self.chat, units), &change)
+        self.lab.may_help(&parts::without(self.shortest(), units), &change)
     }
 
     /// Repeats the instructions where models pay the most attention. A model that is too weak also does better like this, so

@@ -6,7 +6,7 @@ use lmcheck_core::{CauseKind, Explanation, Options, Question, explain_with};
 use serde_json::{Value, json};
 
 use crate::made_up::{FakeServer, answer, default_question, healthy, session, text, tool};
-use crate::{Random, Verdict, check, draw, named};
+use crate::{Random, Verdict, check, draw, named, read};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Fault {
@@ -65,6 +65,7 @@ thread_local! {
 }
 
 fn model(prompt: &str, seed: u64) -> Value {
+    read(prompt);
     let world = WORLD.with_borrow(|world| world.clone().unwrap());
     let is_there = match world.fault {
         Fault::Line | Fault::TwoLines | Fault::HarmlessLoss => {

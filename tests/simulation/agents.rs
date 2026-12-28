@@ -6,7 +6,7 @@ use lmcheck_core::{CauseKind, Explanation, Options, Question, explain_with};
 use serde_json::{Value, json};
 
 use crate::made_up::{FakeServer, answer, call, default_question, healthy, session, text, tool};
-use crate::{Random, Verdict, check, draw, named};
+use crate::{Random, Verdict, check, draw, named, read};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Fault {
@@ -69,6 +69,7 @@ fn current() -> World {
 }
 
 fn model(prompt: &str, seed: u64) -> Value {
+    read(prompt);
     let world = current();
     let is_misled = match world.fault {
         Fault::Weak => true,
@@ -205,7 +206,11 @@ fn run(number: u64, fault: Fault) -> (Explanation, Verdict) {
     let recorded = if fault == Fault::Unread { text("") } else { call("run", "{\"command\": \"npm test\"}") };
     session.turns[0].answer = Some(answer(&recorded));
     let question = Question { expected: Some("pytest".to_owned()), ..default_question() };
-    let explanation = explain_with(&server, &options, &session, &question, &|_| {});
+    let explanation = explain_with(&server, &options, &session, &question, &|step| {
+        if std::env::var("TRACE").is_ok_and(|n| n == number.to_string()) {
+            println!("{:>7} {step:?}", crate::READ.get());
+        }
+    });
     let verdict = judge(&world, &explanation);
     (explanation, verdict)
 }

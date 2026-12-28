@@ -8,6 +8,7 @@ mod chats;
 #[path = "../support/made_up.rs"]
 mod made_up;
 
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -99,6 +100,23 @@ pub fn named(summary: &str, lengths: &[usize]) -> Vec<(usize, usize)> {
     found
 }
 
+thread_local! {
+    static SEEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static READ: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Counts the letters that a server has to read. It remembers the prompts that it has read before.
+fn read(prompt: &str) {
+    const BLOCK: usize = 64;
+    let same = |seen: &String| {
+        let blocks = seen.as_bytes().chunks(BLOCK).zip(prompt.as_bytes().chunks(BLOCK));
+        BLOCK * blocks.take_while(|(one, other)| one == other).count()
+    };
+    let known = SEEN.with_borrow(|seen| seen.iter().map(same).max().unwrap_or(0));
+    SEEN.with_borrow_mut(|seen| seen.push(prompt.to_owned()));
+    READ.set(READ.get() + prompt.len().saturating_sub(known));
+}
+
 /// Tries every kind of fault as often as the others. `run` explains one world and says how good that is.
 fn try_all<Fault: Copy + Ord + Debug>(
     faults: &[Fault],
@@ -106,8 +124,12 @@ fn try_all<Fault: Copy + Ord + Debug>(
     run: impl Fn(u64, Fault) -> (Explanation, Verdict),
 ) -> BTreeMap<(Fault, Verdict), u32> {
     let mut results = BTreeMap::new();
+    let mut costs: BTreeMap<Fault, Vec<usize>> = BTreeMap::new();
     for (number, fault) in (0..each).flat_map(|_| faults).enumerate() {
+        READ.set(0);
+        SEEN.take();
         let (explanation, verdict) = run(number as u64, *fault);
+        costs.entry(*fault).or_default().push(READ.get());
         assert_eq!(explanation.error, None);
         // For whoever looks at a test that failed.
         if verdict == Verdict::Wrong {
@@ -119,6 +141,9 @@ fn try_all<Fault: Copy + Ord + Debug>(
             );
         }
         *results.entry((*fault, verdict)).or_insert(0) += 1;
+    }
+    for (fault, costs) in costs {
+        println!("COST {fault:?} {}", costs.iter().sum::<usize>() / costs.len());
     }
     results
 }

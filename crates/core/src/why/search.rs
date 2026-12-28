@@ -51,6 +51,37 @@ pub(crate) fn minimise<T: Clone + PartialEq, E>(
     Ok(items)
 }
 
+/// Finds one item that makes the difference while `without` it and `gone` are left out, but not while only `gone` is.
+/// Whatever makes no difference is left out as well from then on, so every test is smaller than the one before. An item that
+/// is found can be `divided` into smaller ones. Leaves the items without a difference in `gone`.
+pub(crate) fn isolate<T: Clone, E>(
+    items: Vec<T>,
+    gone: &mut Vec<T>,
+    divided: impl Fn(&T) -> Vec<T>,
+    mut holds: impl FnMut(&[T]) -> Result<bool, E>,
+) -> Result<Option<T>, E> {
+    let mut rest = items;
+    loop {
+        if let [one] = rest.as_slice() {
+            let smaller = divided(one);
+            if smaller.len() < 2 {
+                return Ok(rest.pop());
+            }
+            rest = smaller;
+        }
+        if rest.is_empty() {
+            return Ok(None);
+        }
+        let last = rest.split_off(rest.len() / 2);
+        let count = gone.len();
+        gone.extend(last.iter().cloned());
+        if holds(gone)? {
+            gone.truncate(count);
+            rest = last;
+        }
+    }
+}
+
 /// Whether `after` mistakes in `after_runs` answers are fewer than `before` in `before_runs` for a better reason than
 /// luck: such a difference, or a larger one, would come up in less than 1 % of all cases if nothing had changed
 /// (Fisher's exact test, one-sided). One search looks at many changes, so 5 % would name a harmless one too often.

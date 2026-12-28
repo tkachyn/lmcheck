@@ -88,7 +88,8 @@ pub struct Explanation {
     /// How exactly the model's numbers are stored, such as "Q4_K_M", if the server says so.
     #[serde(default)]
     pub quantization: Option<String>,
-    /// How much of the model is in graphics memory, in percent, if the server says so.
+    /// How much of the model is in graphics memory, in percent, as the server says. Some versions of Ollama count
+    /// ordinary memory as well on some processors.
     #[serde(default)]
     pub on_gpu_percent: Option<u64>,
     /// The settings that the app sent with this request, such as the temperature. Only numbers and switches.

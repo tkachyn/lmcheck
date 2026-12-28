@@ -802,7 +802,7 @@ fn a_template_that_leaves_no_choice_but_a_call_gets_the_missing_sentence() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
     assert!(summary.contains("not that it may also answer in words"), "{summary}");
-    assert_eq!(explanation.quote.as_deref(), Some(ORDER));
+    assert!(summary.contains(ORDER), "{summary}");
     assert!(explanation.fix.unwrap().tried);
     assert_eq!(
         explanation.corrected_template.unwrap(),
@@ -820,8 +820,9 @@ fn a_sentence_that_stops_the_model_from_calling_tools_is_no_fix() {
         if may_answer { text("Paris.") } else { call("search", "{\"path\": \"France\"}") }
     });
     let explanation = ask_for_the_capital(&server);
-    assert_eq!(cause(&explanation).0, CauseKind::Tools, "{explanation:#?}");
-    assert_eq!(explanation.quote.as_deref(), Some(ORDER));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
+    assert!(summary.contains(ORDER), "{summary}");
     assert_eq!(explanation.corrected_template, None);
 }
 

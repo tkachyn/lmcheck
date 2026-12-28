@@ -419,8 +419,10 @@ impl Investigation<'_> {
                            with the tools that it gets this wrong."
                 .to_owned();
         if let Some(order) = orders.first() {
-            summary += " The chat template on the server also tells it what to do with them, which your app never sees:";
-            self.result.quote = Some(clean(order, QUOTE));
+            summary += &format!(
+                " The chat template on the server also tells it what to do with them, which your app never sees: \"{}\"",
+                clean(order, QUOTE)
+            );
         }
         let text = "Let the app offer tools only where a question needs them, or choose a model that can decide by \
                     itself whether it needs one.";
@@ -455,7 +457,6 @@ impl Investigation<'_> {
             if !self.judge(change.to_owned(), counts) {
                 continue;
             }
-            self.result.quote = Some(clean(order, QUOTE));
             let template = self.engine.own_template(true);
             self.result.corrected_template = template
                 .filter(|template| template.contains(order.as_str()))
@@ -473,9 +474,13 @@ impl Investigation<'_> {
                 fix.summary
             );
             fix.tried = true;
-            let summary = "The chat template on the server tells the model to call a tool, and not that it may also \
-                           answer in words. Your app never sees this line:";
-            self.conclude(CauseKind::Added, summary.to_owned(), fix);
+            // The line is not from the conversation, so it can be in every kind of result.
+            let summary = format!(
+                "The chat template on the server tells the model to call a tool, and not that it may also answer in \
+                 words. Your app never sees this line: \"{}\"",
+                clean(order, QUOTE)
+            );
+            self.conclude(CauseKind::Added, summary, fix);
             return Ok(true);
         }
         Ok(false)

@@ -54,7 +54,7 @@
       ],
       "format": "uint64",
       "minimum": 0,
-      "description": "How much of the model is in graphics memory, in percent, if the server says so.",
+      "description": "How much of the model is in graphics memory, in percent, as the server says. Some versions of Ollama count\nordinary memory as well on some processors.",
       "default": null
     },
     "settings": {

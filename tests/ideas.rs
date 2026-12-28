@@ -63,6 +63,23 @@ fn a_change_without_an_effect_is_no_cause() {
     assert_eq!(attempt.example_answer, None);
 }
 
+/// A weak model finds a line best at the end. That does not make its old place wrong.
+#[test]
+fn a_line_that_only_moves_is_no_cause() {
+    let server = FakeServer::llama_server(healthy, |prompt, seed| {
+        let is_last = prompt.contains("Dogs travel for free.\nThe ferry to Uta");
+        if is_last { time_of_ferry(prompt, seed) } else { text("It leaves at 9:10.") }
+    });
+    let line = "The ferry to Uta leaves at 14:20.";
+    let edits = json!([
+        {"in": "m1", "replace": format!("{line}\n"), "with": ""},
+        {"in": "m1", "add": format!("\n{line}"), "after": "Dogs travel for free."}
+    ]);
+    let attempt = try_edits(&server, &ferry(), &expected("14:20"), &edits);
+    assert_eq!(result(&attempt), (Verdict::Helps, Some(Control::OnlyAdds)), "{attempt:#?}");
+    assert!(attempt.say.contains("another place"), "{}", attempt.say);
+}
+
 #[test]
 fn words_that_give_the_answer_away_show_nothing() {
     fn model(prompt: &str, _: u64) -> Value {

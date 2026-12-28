@@ -152,6 +152,17 @@ impl<'a> Words<'a> {
         words
     }
 
+    /// Whether the same lines only stand at another place now.
+    fn are_moved(&self) -> bool {
+        let lines = |texts: &[&'a str]| {
+            let lines = texts.iter().flat_map(|text| text.lines()).map(str::trim);
+            let mut lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
+            lines.sort_unstable();
+            lines
+        };
+        !self.removed.is_empty() && lines(&self.removed) == lines(&self.added)
+    }
+
     fn adds(&self, words: &str) -> bool {
         self.added.iter().any(|text| mentions(text, words))
     }
@@ -232,6 +243,9 @@ impl Investigation<'_> {
             return Ok(Finding::failed(Control::OtherModel, text));
         }
         let words = Words::of(changes);
+        if words.are_moved() && changes.iter().all(|change| matches!(change, Change::Text { .. })) {
+            return Ok(Finding::failed(Control::OnlyAdds, MOVED));
+        }
         if words.added.is_empty() {
             if let Some(finding) = self.find_help(chat, changes)? {
                 return Ok(finding);
@@ -304,10 +318,7 @@ impl Investigation<'_> {
     fn find_help(&mut self, chat: &Chat, changes: &[Change]) -> Result<Option<Finding>, Failure> {
         let helps = |text: &str| Ok(Some(Finding::failed(Control::OnlyAdds, text)));
         if changes.iter().all(|change| matches!(change, Change::Moved { is_result: false })) {
-            return helps(
-                "The same words help at another place. Models follow some places more than others, so this does not show that \
-                 the old place was wrong.",
-            );
+            return helps(MOVED);
         }
         let names = changes.iter().map(|change| match change {
             Change::Setting(name) if name != "num_ctx" => Some(format!("/{name}")),
@@ -435,6 +446,8 @@ impl Investigation<'_> {
     }
 }
 
+const MOVED: &str = "The same words help at another place. Models follow some places more than others, so this does not \
+                     show that the old place was wrong.";
 const TOLD: &str = "The new words say what the answer should be, and the model repeats them. If your app should have sent \
                     them, that they are missing or wrong is probably the cause. Otherwise this shows nothing.";
 const CAUSE: &str =

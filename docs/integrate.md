@@ -81,6 +81,7 @@ result contains this:
   "mistake": { "id": "lacks-words", "summary": "did not write the words that were expected" },
   "cause": {
     "kind": "tools",
+    "level": "likely",
     "summary": "Your app says that zip_code of find_shop is an integer, and that keeps the model from the right value."
   },
   "trials": [
@@ -100,6 +101,8 @@ result contains this:
 - The model has to answer many times, so this takes minutes and keeps the server busy. Start it only if a person asks.
 - `cause` is `null` if no cause was found. If there is a `fix` with `tried` nevertheless, that change helped, but it is not
   known why.
+- `cause.level` is `proven` if it was seen, such as a text that never reached the model, and `likely` if a change there
+  ended the mistake.
 - `cause.summary` can name tools, parameters and settings, but never quotes the conversation.
 - The exit code is 0 if the search was completed, whatever it found, and 2 if not. `error` then says why, and the other
   fields hold what was known by then.

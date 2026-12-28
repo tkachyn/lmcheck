@@ -8,7 +8,7 @@
 <text x="78.8" y="114.4" textLength="579.6" xml:space="preserve">Your system prompt, 4 of 10 tools and 4 parts of the tool definitions</text>
 <text x="78.8" y="134.4" textLength="604.8" xml:space="preserve">never reached the model. The conversation is too long for the context of</text>
 <text x="78.8" y="154.4" textLength="604.8" xml:space="preserve">4,096 tokens. The server kept only the last 2,050 of about 6,500 tokens,</text>
-<text x="78.8" y="174.4" textLength="151.2" xml:space="preserve">without a warning.</text>
+<text x="78.8" y="174.4" textLength="218.4" xml:space="preserve">and did not tell your app.</text>
 <text x="20.0" y="214.4" textLength="109.2" font-weight="600" fill="#ff7b72" xml:space="preserve">Wrong  5 of 5</text>
 <text x="146.0" y="214.4" textLength="159.6" xml:space="preserve">As your app sent it</text>
 <text x="78.8" y="234.4" textLength="50.4" font-weight="600" fill="#7ee787" xml:space="preserve">0 of 5</text>

@@ -12,17 +12,17 @@ Say "hi" to [OpenCode](https://opencode.ai) with qwen2.5-coder 7B on Ollama, and
 {"name": "write", "arguments": {"content": "Hello, how can I assist you today?", "filePath": "/path/to/assistant/greeting.txt"}}
 ```
 
-Someone [reported a similar answer](https://github.com/anomalyco/opencode/issues/6223) from the 14B model, and the report
-was closed before anybody found the reason. To look for it:
+Someone [reported a similar answer](https://github.com/anomalyco/opencode/issues/6223) from the 14B model, and the
+report was closed before anybody found the reason. To look for it:
 
 ```sh
 lmcheck record 11434 -- opencode    # 11434 is the port of the model server
 lmcheck why                         # looks for the reason of a wrong answer
 ```
 
-<img src="docs/greeting.svg" alt="The output of lmcheck why. The model called write, but the call arrived as ordinary text. As the app sent the request, that happened 5 of 5 times. With a context of 16384 instead of 4096 tokens, 0 of 5 times. The reason: the system prompt and 4 of 10 tools never reached the model, because the server kept only the last 2,050 of about 6,500 tokens, without a warning. The fix: start Ollama with OLLAMA_CONTEXT_LENGTH=16384, which worked in the count.">
+<img src="docs/greeting.svg" alt="The output of lmcheck why. The model called write, but the call arrived as ordinary text. As the app sent the request, that happened 5 of 5 times. With a context of 16384 instead of 4096 tokens, 0 of 5 times. The reason: the system prompt and 4 of 10 tools never reached the model, because the server kept only the last 2,050 of about 6,500 tokens and did not tell the app. The fix: start Ollama with OLLAMA_CONTEXT_LENGTH=16384, which worked in the count.">
 
-The model never saw its instructions. Ollama had cut them off, and nothing in the app says so. With the setting that
+The model never saw its instructions. Ollama had cut them off, which only a line in its log says. With the setting that
 lmcheck suggests, the same model says hello, in OpenCode too. The search took 5 to 6 minutes on 4 processor cores,
 without a graphics card. It repeats the request, but never runs the tools that the model asks for.
 
@@ -30,18 +30,29 @@ without a graphics card. It repeats the request, but never runs the tools that t
 
 Ask Llama 3.1 8B for the capital of France in an app that also offers it two tools, one for the weather and one for web
 search. It calls one of them, although the system prompt says "Use a tool only if you need it to answer". People have
-[reported this since 2024](https://github.com/ollama/ollama/issues/6127). Everything that the app sent reached the model,
-so lmcheck tries one change after another:
+[reported this since 2024](https://github.com/ollama/ollama/issues/6127). Such an answer does not look broken, so you
+tell lmcheck what should have been in it. Nothing was lost on the way, so it tries one change after another:
 
-<img src="docs/capital.svg" alt="The output of lmcheck why. Everything that the app sent reached the model. As the app sent the request, the answer is wrong 5 of 5 times. Without the system prompt, without the descriptions of the tools and without either tool it stays wrong. Without any tools it is good, and so it is with one more sentence in the chat template. Asked to call get_weather, the model still does. The reason: the chat template tells the model to call a tool, and not that it may also answer in words. The fix is a command that creates a model with the corrected template. It worked 5 of 5 times.">
+<img src="docs/capital.svg" alt="The output of lmcheck why. Everything that the app sent reached the model. As the app sent the request, the answer is wrong 5 of 5 times. Without the system prompt, without the descriptions of the tools and without either tool it stays wrong. Without any tools it is good, and so it is with one more sentence in the chat template. Asked to call get_weather, the model still does. The likely reason: the chat template tells the model to call a tool, and not that it may also answer in words. The fix is a command that creates a model with the corrected template. It worked 5 of 5 times.">
 
-The reason is a line that is neither in the app nor in its settings. The chat template of the model adds it to every
-question. lmcheck tries one more sentence behind it, makes sure that the model still calls a tool when somebody asks for
-one, and writes the corrected model file. We created that model and asked it five questions, five times each: it
-answered in words or called a tool, whichever was right, 25 of 25 times. The original did 17 of 25 times.
+The likely reason is a line that is neither in the app nor in its settings: the chat template of the model adds it to
+every question. Taking away that line alone does not help, and without all its lines about tools the model calls none at
+all. So lmcheck adds a sentence that allows an answer in words, checks that the model still calls a tool when asked to,
+and writes the corrected model file.
 
-Nothing in lmcheck knows this model or this line. In the same way it finds a wrong type in the definition of a tool, one
-line of a long system prompt or a setting. [Try the examples yourself](examples/README.md)
+To test that file, we asked both models [five questions](examples/README.md#a-question-that-becomes-a-web-search), five
+times each. The corrected one answered in words or called a tool, whichever was right, 25 of 25 times, the original 17
+of 25 times. lmcheck brings the sentence along, but it knows neither this model nor the line that needs it.
+
+## How often is it right?
+
+Less often than we want. 32 faults were planted without knowledge of the code, in four sets, and lmcheck was improved
+after each set. At the first try it found 10 of them, found 3 more in part, named a wrong cause for 17 and could not
+tell for 2. It also blamed something in 1 of 16 healthy sessions.
+
+So it shows how it got there. "Why" stands before a cause that was seen, such as a text that never reached the model.
+"Likely" stands before a conclusion: a change there made the mistake go away. The numbers below say how often. [The
+method, all results, and what it cannot do](docs/how-it-works.md)
 
 ## Install
 
@@ -75,13 +86,14 @@ lmcheck why 3 --wrong write         # answer 3 should not have used the tool wri
 >
 > | | |
 > | --- | --- |
-> | Cause | Your system prompt, 4 of 10 tools and 4 parts of the tool definitions never reached the model. The conversation is too long for the context of 4,096 tokens. The server kept only the last 2,050 of about 6,500 tokens, without a warning. |
+> | Cause | Your system prompt, 4 of 10 tools and 4 parts of the tool definitions never reached the model. The conversation is too long for the context of 4,096 tokens. The server kept only the last 2,050 of about 6,500 tokens, and did not tell your app. |
 > | How it is known | Seen in what the server gave to the model. Whether it matters was tried, see below |
 > | Advice | Raise the context length in the settings of the Ollama app, or quit Ollama and start it with this environment variable. If the app sends num_ctx, raise it there, because it has priority. This uses more memory. Worked in the count below. `OLLAMA_CONTEXT_LENGTH=16384` |
 > | Looked at | answer 2 of 2 |
-> | Model | qwen2.5-coder:7b |
+> | Model | qwen2.5-coder:7b (Q4_K_M) |
 > | Server | ollama 0.40.26 |
 > | Context | 4,096 tokens |
+> | Settings of the app | max_tokens 32000 |
 > | lmcheck | 0.1.0 on linux x86_64 |
 >
 > | Request | Wrong answers |
@@ -104,16 +116,11 @@ chat template at fault, it writes a corrected one.
 ## How it works
 
 1. It repeats the request, to see how often the answer is wrong. One wrong answer can be bad luck.
-2. It compares the request with the prompt that the server made of it. Servers often leave things out without a warning.
+2. It compares the request with the prompt that the server made of it. Servers often leave things out and do not tell the app.
 3. It leaves out half of the request, then smaller and smaller pieces, until a small part is left that makes the
    difference ([delta debugging](https://en.wikipedia.org/wiki/Delta_debugging)).
 4. It counts the best change once more, and shows only this count. 5 of 5 wrong answers against 0 of 5 is enough for a
    verdict, 5 of 5 against 3 of 10 is not.
-
-How often is it right? In four blind tests, people who had not seen the code hid 8 faults each. lmcheck found 2, 1, 4
-and 3 of them at the first try, and often named a wrong cause for the others. It also blamed something in 1 of 16
-healthy sessions. So read the numbers next to a cause: they show what was tried and what it changed. [The method, all
-results, and what it cannot do](docs/how-it-works.md)
 
 "Good" means that the mistake is gone, not that the answer is the best one. It cannot judge whether a program that the
 model wrote is correct. To compare models, use a benchmark.
@@ -125,8 +132,8 @@ lmcheck 9931                              # llama-server
 lmcheck 11434 --model qwen3:4b --deep     # Ollama
 ```
 
-Without a recorded session, lmcheck looks for [19 known faults](docs/checks.md) of a server, such as a template that loses
-your tools. [Apps and scripts](docs/integrate.md) can read the result as JSON.
+Without a recorded session, lmcheck looks for [19 known faults](docs/checks.md) of a server, such as a template that
+loses your tools. [Apps and scripts](docs/integrate.md) can read the result as JSON.
 
 ## Your data
 

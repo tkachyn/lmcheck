@@ -51,7 +51,18 @@ lmcheck why examples/capital.json --server 11434 --expected Paris
 ```
 
 It takes 4 to 5 minutes on 4 processor cores without a graphics card, and less with one. lmcheck then prints the command
-that creates a corrected model next to the original one. `ollama rm llama3.1:8b-fixed` removes it.
+that creates a corrected model next to the original one. With the same two tools, both models were then asked these
+questions, five times each with different random numbers:
+
+| Question | Right | Original | Corrected |
+| --- | --- | --- | --- |
+| What is the capital of France? | in words | 1 of 5 | 5 of 5 |
+| Write a haiku about rain. | in words | 3 of 5 | 5 of 5 |
+| Thanks, that is all! | in words | 3 of 5 | 5 of 5 |
+| What is the weather in Paris right now? | a call | 5 of 5 | 5 of 5 |
+| Search the web for the newest Rust release. | a call | 5 of 5 | 5 of 5 |
+
+These are five questions and no benchmark. `ollama rm llama3.1:8b-fixed` removes it.
 
 ## A ZIP code that becomes 0
 

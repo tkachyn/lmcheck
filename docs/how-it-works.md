@@ -45,10 +45,10 @@ mistake by another does not count.
 
 ## How often it finds the cause
 
-Someone who had not seen the code hid faults in recorded sessions of small models: in the template, the model file, the
-server, the settings, the tools, the conversation or a gateway in between. They were chosen so that the known checks do
-not catch them. Each set has 8 sessions with a fault and 4 healthy ones. These are the results of the first try, before
-anything was changed because of them:
+Faults were planted, without knowledge of the code, in recorded sessions of small models: in the template, the model
+file, the server, the settings, the tools, the conversation or a gateway in between. They were chosen so that the known
+checks do not catch them. Each set has 8 sessions with a fault and 4 healthy ones. These are the results of the first
+try, before anything was changed because of them:
 
 | Set | Cause found | Wrong cause | Could not tell | False alarms in healthy sessions |
 | --- | --- | --- | --- | --- |
@@ -58,8 +58,8 @@ anything was changed because of them:
 | 4 | 3 of 8, and 3 more in part | 2 | 0 | 1 of 4 |
 
 In 11 of the 15 wrong results of the first three sets, lmcheck blamed the model because nothing else had helped. It does
-not do that any more: it says that it cannot tell. lmcheck was extended after each set, so only a new set can be a test. The sets are small,
-and no sample of what goes wrong in practice.
+not do that any more: it says that it cannot tell. lmcheck was extended after each set, so only a new set can be a test.
+The sets are small, and no sample of what goes wrong in practice.
 
 ## Time
 

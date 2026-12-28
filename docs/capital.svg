@@ -1,76 +1,77 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 838 800" width="838" height="800">
-<rect width="838" height="800" rx="8" fill="#0d1117"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 838 820" width="838" height="820">
+<rect width="838" height="820" rx="8" fill="#0d1117"/>
 <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" fill="#e6edf3">
-<text x="20.0" y="34.4" textLength="33.6" font-weight="600" xml:space="preserve">Seen</text>
-<text x="78.8" y="34.4" textLength="403.2" xml:space="preserve">Everything that your app sent reached the model.</text>
-<text x="36.8" y="74.4" textLength="168.0" xml:space="preserve">As your app sent it:</text>
-<text x="213.2" y="74.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="263.6" y="74.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="314.0" y="74.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="364.4" y="74.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="414.8" y="74.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="36.8" y="94.4" textLength="394.8" xml:space="preserve">Without the types and limits of city and query:</text>
-<text x="440.0" y="94.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="490.4" y="94.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="36.8" y="114.4" textLength="403.2" xml:space="preserve">What the model wrote, before the server read it:</text>
-<text x="448.4" y="114.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="498.8" y="114.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="549.2" y="114.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="36.8" y="134.4" textLength="277.2" fill="#9198a1" xml:space="preserve">asking the model to repeat a list</text>
-<text x="36.8" y="154.4" textLength="252.0" xml:space="preserve">The prompt without a chat API:</text>
-<text x="297.2" y="154.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="347.6" y="154.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="36.8" y="174.4" textLength="344.4" xml:space="preserve">Without the lines that the template adds:</text>
-<text x="389.6" y="174.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="440.0" y="174.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="36.8" y="194.4" textLength="218.4" xml:space="preserve">Without the system prompt:</text>
-<text x="263.6" y="194.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="314.0" y="194.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="36.8" y="214.4" textLength="546.0" xml:space="preserve">Without the descriptions of the tools get_weather and search_web:</text>
-<text x="591.2" y="214.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="641.6" y="214.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="36.8" y="234.4" textLength="403.2" xml:space="preserve">Without the description of the tool get_weather:</text>
-<text x="448.4" y="234.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="36.8" y="254.4" textLength="394.8" xml:space="preserve">Without the description of the tool search_web:</text>
-<text x="440.0" y="254.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="36.8" y="274.4" textLength="243.6" xml:space="preserve">Without the tool get_weather:</text>
-<text x="288.8" y="274.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="36.8" y="294.4" textLength="235.2" xml:space="preserve">Without the tool search_web:</text>
-<text x="280.4" y="294.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
-<text x="36.8" y="314.4" textLength="151.2" xml:space="preserve">Without any tools:</text>
-<text x="196.4" y="314.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
-<text x="238.4" y="314.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
-<text x="36.8" y="334.4" textLength="327.6" xml:space="preserve">With one more sentence in the template:</text>
-<text x="372.8" y="334.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
-<text x="414.8" y="334.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
-<text x="36.8" y="354.4" textLength="386.4" xml:space="preserve">Asked to call get_weather, with that sentence:</text>
-<text x="431.6" y="354.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
-<text x="473.6" y="354.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
-<text x="36.8" y="374.4" textLength="252.0" fill="#9198a1" xml:space="preserve">counting once more, to be sure</text>
-<text x="36.8" y="394.4" textLength="327.6" xml:space="preserve">With one more sentence in the template:</text>
-<text x="372.8" y="394.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
-<text x="414.8" y="394.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
-<text x="456.8" y="394.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
-<text x="498.8" y="394.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
-<text x="540.8" y="394.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
-<text x="20.0" y="434.4" textLength="394.8" font-weight="600" xml:space="preserve">Answer 1 of 1: the model did not write &quot;Paris&quot;.</text>
-<text x="20.0" y="474.4" textLength="25.2" font-weight="600" xml:space="preserve">Why</text>
-<text x="78.8" y="474.4" textLength="596.4" xml:space="preserve">The chat template on the server tells the model to call a tool, and not</text>
-<text x="78.8" y="494.4" textLength="537.6" xml:space="preserve">that it may also answer in words. Your app never sees this line:</text>
-<text x="78.8" y="514.4" textLength="537.6" fill="#9198a1" xml:space="preserve">&quot;Given the following functions, please respond with a JSON for a</text>
-<text x="78.8" y="534.4" textLength="562.8" fill="#9198a1" xml:space="preserve">function call with its proper arguments that best answers the given</text>
-<text x="78.8" y="554.4" textLength="67.2" fill="#9198a1" xml:space="preserve">prompt.&quot;</text>
-<text x="20.0" y="594.4" textLength="109.2" font-weight="600" fill="#ff7b72" xml:space="preserve">Wrong  5 of 5</text>
-<text x="146.0" y="594.4" textLength="159.6" xml:space="preserve">As your app sent it</text>
-<text x="78.8" y="614.4" textLength="50.4" font-weight="600" fill="#7ee787" xml:space="preserve">0 of 5</text>
-<text x="146.0" y="614.4" textLength="319.2" xml:space="preserve">With one more sentence in the template</text>
-<text x="20.0" y="654.4" textLength="25.2" font-weight="600" xml:space="preserve">Fix</text>
-<text x="78.8" y="654.4" textLength="546.0" xml:space="preserve">Let the template say so: &quot;If the prompt can be answered without a</text>
-<text x="78.8" y="674.4" textLength="571.2" xml:space="preserve">function, answer it in plain words instead.&quot; With this sentence, the</text>
-<text x="78.8" y="694.4" textLength="596.4" xml:space="preserve">model still called a tool when it was asked to. Create a model with the</text>
-<text x="78.8" y="714.4" textLength="436.8" xml:space="preserve">corrected template, and choose that one in your app.</text>
-<text x="524.0" y="714.4" textLength="159.6" font-weight="600" fill="#7ee787" xml:space="preserve">Worked in the count</text>
-<text x="78.8" y="734.4" textLength="50.4" font-weight="600" fill="#7ee787" xml:space="preserve">above.</text>
-<text x="78.8" y="774.4" textLength="739.2" font-weight="600" xml:space="preserve">ollama create llama3.1:8b-fixed -f &quot;/home/user/.local/state/lmcheck/corrected.Modelfile&quot;</text>
+<text x="20.0" y="34.4" textLength="8.4" fill="#9198a1" xml:space="preserve">$</text>
+<text x="36.8" y="34.4" textLength="470.4" font-weight="600" xml:space="preserve">lmcheck why capital.json --server 11434 --expected Paris</text>
+<text x="20.0" y="74.4" textLength="33.6" font-weight="600" xml:space="preserve">Seen</text>
+<text x="78.8" y="74.4" textLength="403.2" xml:space="preserve">Everything that your app sent reached the model.</text>
+<text x="36.8" y="114.4" textLength="168.0" xml:space="preserve">As your app sent it:</text>
+<text x="213.2" y="114.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="263.6" y="114.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="314.0" y="114.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="364.4" y="114.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="414.8" y="114.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="36.8" y="134.4" textLength="394.8" xml:space="preserve">Without the types and limits of city and query:</text>
+<text x="440.0" y="134.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="490.4" y="134.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="36.8" y="154.4" textLength="403.2" xml:space="preserve">What the model wrote, before the server read it:</text>
+<text x="448.4" y="154.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="498.8" y="154.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="549.2" y="154.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="36.8" y="174.4" textLength="277.2" fill="#9198a1" xml:space="preserve">asking the model to repeat a list</text>
+<text x="36.8" y="194.4" textLength="252.0" xml:space="preserve">The prompt without a chat API:</text>
+<text x="297.2" y="194.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="347.6" y="194.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="36.8" y="214.4" textLength="504.0" xml:space="preserve">Without the lines about other things that the template adds:</text>
+<text x="549.2" y="214.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="599.6" y="214.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="36.8" y="234.4" textLength="218.4" xml:space="preserve">Without the system prompt:</text>
+<text x="263.6" y="234.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="314.0" y="234.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="36.8" y="254.4" textLength="546.0" xml:space="preserve">Without the descriptions of the tools get_weather and search_web:</text>
+<text x="591.2" y="254.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="641.6" y="254.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="36.8" y="274.4" textLength="403.2" xml:space="preserve">Without the description of the tool get_weather:</text>
+<text x="448.4" y="274.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="36.8" y="294.4" textLength="394.8" xml:space="preserve">Without the description of the tool search_web:</text>
+<text x="440.0" y="294.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="36.8" y="314.4" textLength="243.6" xml:space="preserve">Without the tool get_weather:</text>
+<text x="288.8" y="314.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="36.8" y="334.4" textLength="235.2" xml:space="preserve">Without the tool search_web:</text>
+<text x="280.4" y="334.4" textLength="42.0" font-weight="600" fill="#ff7b72" xml:space="preserve">wrong</text>
+<text x="36.8" y="354.4" textLength="151.2" xml:space="preserve">Without any tools:</text>
+<text x="196.4" y="354.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="238.4" y="354.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="36.8" y="374.4" textLength="327.6" xml:space="preserve">With one more sentence in the template:</text>
+<text x="372.8" y="374.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="414.8" y="374.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="36.8" y="394.4" textLength="386.4" xml:space="preserve">Asked to call get_weather, with that sentence:</text>
+<text x="431.6" y="394.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="473.6" y="394.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="36.8" y="414.4" textLength="252.0" fill="#9198a1" xml:space="preserve">counting once more, to be sure</text>
+<text x="36.8" y="434.4" textLength="327.6" xml:space="preserve">With one more sentence in the template:</text>
+<text x="372.8" y="434.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="414.8" y="434.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="456.8" y="434.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="498.8" y="434.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="540.8" y="434.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
+<text x="20.0" y="474.4" textLength="394.8" font-weight="600" xml:space="preserve">Answer 1 of 1: the model did not write &quot;Paris&quot;.</text>
+<text x="20.0" y="514.4" textLength="50.4" font-weight="600" xml:space="preserve">Likely</text>
+<text x="78.8" y="514.4" textLength="596.4" xml:space="preserve">The chat template on the server tells the model to call a tool, and not</text>
+<text x="78.8" y="534.4" textLength="596.4" xml:space="preserve">that it may also answer in words. Your app never sees this line: &quot;Given</text>
+<text x="78.8" y="554.4" textLength="596.4" xml:space="preserve">the following functions, please respond with a JSON for a function call</text>
+<text x="78.8" y="574.4" textLength="520.8" xml:space="preserve">with its proper arguments that best answers the given prompt.&quot;</text>
+<text x="20.0" y="614.4" textLength="109.2" font-weight="600" fill="#ff7b72" xml:space="preserve">Wrong  5 of 5</text>
+<text x="146.0" y="614.4" textLength="159.6" xml:space="preserve">As your app sent it</text>
+<text x="78.8" y="634.4" textLength="50.4" font-weight="600" fill="#7ee787" xml:space="preserve">0 of 5</text>
+<text x="146.0" y="634.4" textLength="319.2" xml:space="preserve">With one more sentence in the template</text>
+<text x="20.0" y="674.4" textLength="25.2" font-weight="600" xml:space="preserve">Fix</text>
+<text x="78.8" y="674.4" textLength="546.0" xml:space="preserve">Let the template say so: &quot;If the prompt can be answered without a</text>
+<text x="78.8" y="694.4" textLength="571.2" xml:space="preserve">function, answer it in plain words instead.&quot; With this sentence, the</text>
+<text x="78.8" y="714.4" textLength="596.4" xml:space="preserve">model still called a tool when it was asked to. Create a model with the</text>
+<text x="78.8" y="734.4" textLength="436.8" xml:space="preserve">corrected template, and choose that one in your app.</text>
+<text x="524.0" y="734.4" textLength="159.6" font-weight="600" fill="#7ee787" xml:space="preserve">Worked in the count</text>
+<text x="78.8" y="754.4" textLength="50.4" font-weight="600" fill="#7ee787" xml:space="preserve">above.</text>
+<text x="78.8" y="794.4" textLength="739.2" font-weight="600" xml:space="preserve">ollama create llama3.1:8b-fixed -f &quot;/home/user/.local/state/lmcheck/corrected.Modelfile&quot;</text>
 </g>
 </svg>

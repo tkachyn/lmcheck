@@ -7,7 +7,7 @@ use super::investigation::{Investigation, MAX_SEARCH, advice};
 use super::lab::MOST_TOKENS;
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, RuleKind, Unit};
-use super::search::{isolate, minimise};
+use super::search::{is_fewer, isolate, minimise};
 use super::suspects::{are_rows, suspects};
 use super::{CauseKind, Progress};
 use crate::http::Failure;
@@ -119,11 +119,30 @@ impl Investigation<'_> {
         self.confirm(found, CauseKind::Conversation, advice)
     }
 
+    /// The one of a few parts that makes the difference, if there is exactly one. A search keeps the others if the mistake
+    /// comes up a single time without that one.
+    fn only_one(&self, found: &[Unit]) -> Result<Vec<Unit>, Failure> {
+        /// More of them were hardly kept by chance.
+        const FEW: usize = 3;
+        let mut helps = Vec::new();
+        if (2..=FEW).contains(&found.len()) {
+            for one in found.iter().map(std::slice::from_ref) {
+                let change = format!("Without only {}", parts::brief_names(&self.chat, one));
+                let (mistakes, answers) = self.lab.count(&self.without(one), &change)?;
+                if is_fewer(self.lab.before, (mistakes, answers)) && mistakes * 2 < answers {
+                    helps.push(one);
+                }
+            }
+        }
+        Ok(if let [one] = helps.as_slice() { one.to_vec() } else { found.to_vec() })
+    }
+
     /// Tries once more what a search has found. Returns whether it makes the difference.
     fn confirm(&mut self, found: &[Unit], kind: CauseKind, advice_text: &str) -> Result<bool, Failure> {
         if kind == CauseKind::Conversation && self.is_only_mixed_up(found) {
             return Ok(false);
         }
+        let found = &self.only_one(found)?;
         let names = parts::names(&self.chat, found);
         if let (Mistake::Contains(words), CauseKind::Conversation) = (&self.lab.mistake, kind)
             && !is_tool(&self.chat, words)

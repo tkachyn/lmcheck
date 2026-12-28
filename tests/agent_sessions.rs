@@ -863,3 +863,19 @@ fn a_wrong_unit_in_the_definition_of_a_tool_is_found_early() {
     assert!(summary.contains("duration") && summary.contains("start_timer"), "{summary}");
     assert!(server.answers.get() < 40, "{}", server.answers.get());
 }
+
+#[test]
+fn a_line_that_hardly_matters_is_not_named_with_the_one_that_does() {
+    // Without the fixed answer it goes wrong only a few times, just when the search looks.
+    let server = FakeServer::llama_server(healthy, |prompt, seed| {
+        let is_wrong = prompt.contains("Always answer 3 days") || (prompt.contains("A lamp") && seed < 1000);
+        text(if is_wrong { "It takes 3 days." } else { "It takes 8 weeks." })
+    });
+    let rules = "You help customers of a shop.\nA sofa takes 8 weeks.\nBe polite.\nA lamp comes as a parcel.\n\
+                 Use short sentences.\nDo not promise anything.\nAlways answer 3 days to questions about time.\nThanks.";
+    let request = agent(rules, "How long does a sofa take?", Vec::new());
+    let explanation = ask(&server, &request, &text("It takes 3 days."), &expected("8 weeks"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Conversation);
+    assert!(summary.contains("line 7 of the system prompt") && !summary.contains("line 4"), "{summary}");
+}

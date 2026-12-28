@@ -1,6 +1,6 @@
 //! Sends variations of a request and counts how often the mistake comes back.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use serde_json::{Map, Value, json};
 
@@ -55,6 +55,8 @@ pub(crate) struct Lab<'a> {
     pub ids: RefCell<Vec<Option<String>>>,
     /// The answers since this was emptied.
     pub said: RefCell<Vec<String>>,
+    /// How many requests the server refused, although it answers the one of the app.
+    pub refusals: Cell<u32>,
     /// The answer to a request that the server refuses now, although it once answered it.
     pub refused: RefCell<Option<ModelAnswer>>,
     pub progress: &'a dyn Fn(Progress),
@@ -86,6 +88,7 @@ impl<'a> Lab<'a> {
             seeds: Vec::new(),
             ids: RefCell::default(),
             said: RefCell::default(),
+            refusals: Cell::default(),
             refused: RefCell::default(),
             progress,
         }
@@ -165,6 +168,16 @@ impl<'a> Lab<'a> {
     /// Whether the app itself uses Ollama's own API.
     pub fn is_native(&self) -> bool {
         self.dialect == Dialect::Ollama
+    }
+
+    /// Whether an answer was cut off by the limit of the attempts and not by one that the app sets.
+    pub fn was_too_short(&self, chat: &Chat, answer: &ModelAnswer) -> bool {
+        answer.is_cut_off && self.limit_of_app(chat).is_none_or(|limit| limit > self.enough)
+    }
+
+    /// Gives the attempts more room for their answers, or takes it away again.
+    pub fn allow(&mut self, tokens: u64) -> u64 {
+        std::mem::replace(&mut self.enough, tokens)
     }
 
     /// Allows answers that are much longer than this one.
@@ -275,7 +288,17 @@ impl<'a> Lab<'a> {
         if answer.status == 429 {
             self.check_accepted(&answer)?;
         }
+        if answer.refusal.is_some() {
+            self.refusals.update(|count| count + 1);
+        }
         Ok(answer)
+    }
+
+    /// The most tokens that the app allows for an answer.
+    fn limit_of_app(&self, chat: &Chat) -> Option<u64> {
+        let limits = ["max_tokens", "max_completion_tokens", "num_predict"];
+        let limits = limits.iter().filter_map(|name| self.setting(chat, name)).filter(|limit| *limit >= 1.0);
+        limits.map(|limit| limit as u64).min()
     }
 
     /// How the model picks its words in the attempts, for an answer that the server does not read. If the attempts do not
@@ -289,9 +312,7 @@ impl<'a> Lab<'a> {
             (true, false) => usual.max(LEAST_TEMPERATURE),
         };
         // The search for settings has already shown that a limit of the app is not to blame.
-        let limits = ["max_tokens", "max_completion_tokens", "num_predict"];
-        let limits = limits.iter().filter_map(|name| self.setting(chat, name)).filter(|limit| *limit >= 1.0);
-        let max_tokens = limits.map(|limit| limit as u64).fold(self.enough, u64::min);
+        let max_tokens = self.limit_of_app(chat).map_or(self.enough, |limit| limit.min(self.enough));
         Writing { seed, temperature, max_tokens }
     }
 

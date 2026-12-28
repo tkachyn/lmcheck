@@ -5,11 +5,12 @@ use super::investigation::{Investigation, MAX_SEARCH, advice};
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, RuleKind, Unit};
 use super::search::{isolate, minimise};
-use super::suspects::suspects;
+use super::suspects::{are_rows, suspects};
 use super::{CauseKind, Progress};
 use crate::http::Failure;
 use crate::report::{Fix, FixKind};
-use crate::session::role;
+use crate::session::is_rules;
+use crate::text::mentions;
 
 /// Seeds that no other experiment uses.
 const SEEDS: u32 = 5000;
@@ -21,10 +22,19 @@ impl Investigation<'_> {
         parts::says(&self.chat, unit, words) || self.is_data(unit)
     }
 
+    /// The parts that the answer does not need.
+    pub(super) fn without_needed(&self, units: Vec<Unit>) -> Vec<Unit> {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return units };
+        let said = parts::said_by_each(&self.chat, &units);
+        let units = units.into_iter().zip(said);
+        let units = units.filter(|(unit, said)| !mentions(said, words) && !self.is_data(unit));
+        units.map(|(unit, _)| unit).collect()
+    }
+
     /// Whether these are lines of the same table or list as the right answer. Then the model only took the wrong one.
     fn is_data(&self, unit: &Unit) -> bool {
         let Unit::Lines(index, start, end) = unit else { return false };
-        (*start..*end).all(|line| self.data.contains(&(*index, line)))
+        (*start..*end).all(|line| self.data.binary_search(&(*index, line)).is_ok())
     }
 
     /// Notes that the model took its answer from the wrong place, if that is all that a part has to do with it.
@@ -52,8 +62,7 @@ impl Investigation<'_> {
         /// How many of them are tried alone if leaving out all of them does not help.
         const ALONE: usize = 2;
         let Some(recorded) = &self.lab.recorded else { return Ok(false) };
-        let mut all = suspects(&self.chat, &self.lab.mistake, recorded);
-        all.retain(|unit| !self.is_needed(unit));
+        let all = self.without_needed(suspects(&self.chat, &self.lab.mistake, recorded));
         // A wrong word is often repeated in calls and results, so leaving out only one place may not be enough.
         if all.len() > 1 && self.seems_gone(&all)? {
             self.shorten_around(&all)?;
@@ -88,9 +97,10 @@ impl Investigation<'_> {
         let names = parts::names(&self.chat, found);
         if let (Mistake::Contains(words), CauseKind::Conversation) = (&self.lab.mistake, kind)
             && !is_tool(&self.chat, words)
-            && !parts::say(&self.chat, found, words)
+            && (!parts::say(&self.chat, found, words) || are_rows(&self.chat, found))
         {
-            // Without the numbers, a model cannot add them up wrongly. That does not make the numbers wrong.
+            // Without the numbers, a model cannot add them up wrongly, and without a row, it cannot take it for another one.
+            // That does not make them wrong.
             let summary = format!("The mistake comes up only together with {names}.");
             let text = "Look whether this text is right. If it is, the model draws the wrong conclusion from it: ask \
                         again with --expected and the right answer, and lmcheck can look for what helps.";
@@ -112,6 +122,11 @@ impl Investigation<'_> {
         let counts = self.lab.count(&parts::without(&self.chat, found), &change)?;
         if !self.judge(change, counts)? {
             return Ok(false);
+        }
+        let is_tool =
+            |unit: &Unit| matches!(unit, Unit::Tool(_) | Unit::Descriptions(_) | Unit::Description(..));
+        if kind == CauseKind::Tools && found.iter().all(is_tool) && self.are_too_many_tools(found)? {
+            return Ok(true);
         }
         if kind == CauseKind::Conversation {
             match self.find_reason(found)? {
@@ -260,7 +275,7 @@ impl Investigation<'_> {
             Mistake::Lacks(words) => parts::texts_without(&self.chat, words, &self.data),
             _ => texts,
         };
-        if self.chat.messages.first().is_some_and(|first| role(first) == "system") {
+        if self.chat.messages.first().is_some_and(is_rules) {
             spare.retain(|unit| parts::position(unit).0 != 0);
         }
         if spare.is_empty() {
@@ -277,9 +292,8 @@ impl Investigation<'_> {
 
     /// Leaves out everything else that these parts do not need to make the difference, for as long as they are searched.
     fn shorten_around(&mut self, found: &[Unit]) -> Result<(), Failure> {
-        let is_spare =
-            |unit: &Unit| !found.iter().any(|one| parts::contains(one, unit)) && !self.is_needed(unit);
-        let spare: Vec<_> = parts::pieces(&self.chat).into_iter().filter(is_spare).collect();
+        let mut spare = self.without_needed(parts::pieces(&self.chat));
+        spare.retain(|unit| !found.iter().any(|one| parts::contains(one, unit)));
         if spare.is_empty() {
             return Ok(());
         }

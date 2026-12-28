@@ -292,3 +292,24 @@ pub fn cause(explanation: &Explanation) -> (CauseKind, &str) {
     let cause = explanation.cause.as_ref().unwrap_or_else(|| panic!("{explanation:#?}"));
     (cause.kind, &cause.summary)
 }
+
+pub fn turn(request: Value, answer: ModelAnswer) -> Turn {
+    Turn { path: "/v1/chat/completions".to_owned(), request, answer: Some(answer), duration_ms: 1 }
+}
+
+pub fn explain(server: &FakeServer, turns: Vec<Turn>, question: &Question) -> Explanation {
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    explain_with(server, &options, &Session { server: None, turns }, question, &|_| {})
+}
+
+pub fn expected(words: &str) -> Question {
+    Question { expected: Some(words.to_owned()), ..default_question() }
+}
+
+pub fn wrong(words: &str) -> Question {
+    Question { wrong: Some(words.to_owned()), ..default_question() }
+}
+
+pub fn say(role: &str, content: &str) -> Value {
+    json!({"role": role, "content": content})
+}

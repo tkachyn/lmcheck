@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Unit};
 use crate::engine::Chat;
-use crate::session::{ModelAnswer, role, text_of};
+use crate::session::{ModelAnswer, is_rules, role, text_of};
 use crate::text::mentions;
 
 /// More of them would leave out too much at once.
@@ -38,7 +38,11 @@ pub(crate) fn places_of_words(
     };
     let most_places = if matches!(mistake, Mistake::Contains(_)) { usize::MAX } else { MOST_PLACES };
     let pieces = parts::pieces(chat);
-    let places = |word: &str| pieces.iter().filter(|piece| parts::says(chat, piece, word)).cloned().collect();
+    let said = parts::said_by_each(chat, &pieces);
+    let places = |word: &str| {
+        let places = pieces.iter().zip(&said).filter(|(_, said)| mentions(said, word));
+        places.map(|(piece, _)| piece.clone()).collect()
+    };
     let mut found: Vec<(String, Vec<Unit>)> =
         words.into_iter().map(|word| (places(&word), word)).map(|(places, word)| (word, places)).collect();
     found.retain(|(_, places)| (1..=most_places).contains(&places.len()));
@@ -155,6 +159,20 @@ pub(crate) fn lines_of_data(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
     found.sort_unstable();
     found.dedup();
     found
+}
+
+/// Whether all of these are single lines of a table or a list, each of which can be right.
+pub(crate) fn are_rows(chat: &Chat, units: &[Unit]) -> bool {
+    /// Fewer than this look alike by accident.
+    const ROWS: usize = 3;
+    !units.is_empty()
+        && units.iter().all(|unit| {
+            let Unit::Lines(index, start, end) = unit else { return false };
+            let text = chat.messages.get(*index).filter(|message| !is_rules(message)).and_then(text_of);
+            let text = text.unwrap_or_default();
+            let Some(row) = text.lines().nth(*start).filter(|_| *end == start + 1) else { return false };
+            text.lines().filter(|line| has_same_form(line, row)).count() >= ROWS
+        })
 }
 
 /// Whether two lines are divided in the same way, such as by commas or bars.

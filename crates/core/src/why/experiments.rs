@@ -323,8 +323,22 @@ impl Investigation<'_> {
         if self.try_as_text(&found)? {
             return Ok(true);
         }
+        // The model can also pick a wrong value although the right one is allowed. If only the wrong one is known, or the right
+        // one is in the list, nothing shows that the definition is wrong.
+        let forbids = match &self.lab.mistake {
+            Mistake::Lacks(words) => !parts::allow(&self.chat, &found, words),
+            _ => false,
+        };
         let only = if let [one] = found.as_slice() { parts::rule(&self.chat, one) } else { None };
         let (summary, text) = match only {
+            _ if !forbids => (
+                format!(
+                    "The model makes the mistake only because of {}, which your app sends.",
+                    parts::names(&self.chat, &found)
+                ),
+                "Look whether these definitions allow the right value, and correct them if they do not. If they do, the \
+                 model picks the wrong one: say in the description of the argument when each value is right.",
+            ),
             Some(Rule { argument, kind: RuleKind::Type(name) }) => (
                 format!(
                     "Your app says that {argument} is {name}, and that keeps the model from the right value."

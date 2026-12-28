@@ -19,19 +19,34 @@ enum Gap {
     CutOff,
 }
 
+impl Gap {
+    /// Whether nobody could want this. A tool that only does something has nothing to say, and one that reads a file often
+    /// shows only a part of it.
+    fn is_certain(&self) -> bool {
+        matches!(self, Self::Placeholder(_) | Self::Object)
+    }
+}
+
+/// Before the experiments, only what is certain counts. After them, nothing else explains the mistake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum When {
+    First,
+    Last,
+}
+
 impl Investigation<'_> {
-    /// Whether the last tool that was asked gave nothing that the answer could come from.
-    pub(super) fn has_no_data(&mut self) -> bool {
+    /// Whether the tools that were asked last gave nothing that the answer could come from.
+    pub(super) fn has_no_data(&mut self, when: When) -> bool {
         let Mistake::Lacks(words) = &self.lab.mistake else { return false };
         if is_tool(&self.chat, words) || parts::has_words(&self.chat, words) {
             return false;
         }
         let steps = self.chat.messages.iter().enumerate().rev();
-        let mut results = steps.take_while(|(_, message)| role(message) != "user");
-        let found = results.find_map(|(index, message)| {
-            (role(message) == "tool").then(|| Some((index, gap(&text_of(message)?)?)))?
-        });
-        let Some((index, gap)) = found else { return false };
+        let mut results = steps.take_while(|(_, message)| role(message) == "tool");
+        let found = results.find_map(|(index, message)| Some((index, gap(&text_of(message)?)?)));
+        let Some((index, gap)) = found.filter(|(_, gap)| when == When::Last || gap.is_certain()) else {
+            return false;
+        };
         let name = parts::name_of_message(&self.chat, index);
         let nowhere = "What you expected is nowhere in the request, so the model could not know it.";
         let (summary, text) = match gap {

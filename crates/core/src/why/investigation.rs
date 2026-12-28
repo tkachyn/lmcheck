@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 
+use super::facts::When;
 use super::lab::Lab;
 use super::losses::{Arrival, Losses, Sight, added_tokens, into_last_message};
 use super::mistake::{Mistake, is_tool};
@@ -59,6 +60,8 @@ pub(crate) struct Investigation<'a> {
     /// Whether the model also makes the mistake if it gets the prompt without a chat API.
     pub(super) has_mistake_in_prompt: Cell<bool>,
     question: &'a Question,
+    /// Whether it was tried if the model needs more room for its answers than the recorded one had.
+    has_room: bool,
     /// Whether the mistake went away without a part, but not with a text that says nothing in its place.
     pub(super) may_be_too_long: bool,
     /// A change that helps without telling why, for the case that nothing explains the mistake.
@@ -99,6 +102,7 @@ impl<'a> Investigation<'a> {
             lab,
             spare: Vec::new(),
             may_be_too_long: false,
+            has_room: false,
             sight,
             chat,
             turn,
@@ -197,7 +201,7 @@ impl<'a> Investigation<'a> {
         // shorter can hide a fault of the server. A search that leaves out a whole part comes after those that only
         // correct it, and the longest search comes last.
         if (is_replaced && self.explain_replaced()?)
-            || self.has_no_data()
+            || self.has_no_data(When::First)
             || self.is_spoiled_in_pieces()?
             // If a program in between changes the request, everything else that helps may only do so by accident.
             || (is_changed && self.compare_with_written()?)
@@ -233,6 +237,7 @@ impl<'a> Investigation<'a> {
             || self.search_system_prompt()?
             || self.search_whole_request()?
             || self.allow_an_answer()?
+            || self.has_no_data(When::Last)
         {
             return Ok(());
         }
@@ -559,6 +564,8 @@ impl<'a> Investigation<'a> {
     /// Counts the wrong answers to the request as it was. A mistake that is not made every time needs up to `most`
     /// answers before a difference means something.
     fn ask_again(&mut self, change: &str, runs: u32, most: u32) -> Result<(u32, u32), Failure> {
+        /// Tokens that are enough for most models that think before they answer.
+        const MUCH: u64 = 4096;
         self.lab.seeds.clear();
         self.lab.said.take();
         let mut mistakes = 0;
@@ -566,7 +573,16 @@ impl<'a> Investigation<'a> {
         self.say(Progress::Trying(change));
         while done < most && (done == 0 || (mistakes > 0 && !is_fewer((mistakes, done), (0, done)))) {
             for seed in done + 1..=done + runs {
-                let answer = self.lab.answer(&self.chat, seed)?;
+                let mut answer = self.lab.answer(&self.chat, seed)?;
+                if !self.has_room && self.lab.was_too_short(&self.chat, &answer) {
+                    self.has_room = true;
+                    // The recorded answer can be shorter than what the model usually thinks.
+                    let before = self.lab.allow(MUCH);
+                    answer = self.lab.answer(&self.chat, seed)?;
+                    if answer.is_cut_off {
+                        self.lab.allow(before);
+                    }
+                }
                 self.lab.check_accepted(&answer)?;
                 let is_wrong = !self.lab.mistake.is_corrected_by(&answer, &self.chat);
                 self.say(Progress::Answer { is_wrong });

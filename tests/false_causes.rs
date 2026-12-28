@@ -8,30 +8,15 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use lmcheck_core::{
-    CauseKind, Explanation, FixKind, ModelAnswer, Options, Question, Session, Turn, explain_with,
-    visible_mistake,
+    CauseKind, FixKind, ModelAnswer, Options, Question, Session, Turn, explain_with, visible_mistake,
 };
-use made_up::{FakeServer, answer, call, cause, default_question, healthy, text, tool};
+use made_up::{
+    FakeServer, answer, call, cause, default_question, expected, explain, healthy, say, text, tool, turn,
+    wrong,
+};
 use serde_json::{Value, json};
 
 const RULES: &str = "You are a coding agent. Use the tools to work on the files of the user.";
-
-fn turn(request: Value, answer: ModelAnswer) -> Turn {
-    Turn { path: "/v1/chat/completions".to_owned(), request, answer: Some(answer), duration_ms: 1 }
-}
-
-fn explain(server: &FakeServer, turns: Vec<Turn>, question: &Question) -> Explanation {
-    let options = Options::new("http://127.0.0.1:1").unwrap();
-    explain_with(server, &options, &Session { server: None, turns }, question, &|_| {})
-}
-
-fn expected(words: &str) -> Question {
-    Question { expected: Some(words.to_owned()), ..default_question() }
-}
-
-fn wrong(words: &str) -> Question {
-    Question { wrong: Some(words.to_owned()), ..default_question() }
-}
 
 /// The messages of an agent that has read a file.
 fn with_result(question: &str, result: &str) -> Value {
@@ -385,10 +370,6 @@ fn the_words_of_the_question_are_not_in_the_result_for_programs() {
         let detail = explanation.mistake.unwrap().detail.unwrap();
         assert!(detail.contains("Zanzibar") || detail.contains("Mallory"));
     }
-}
-
-fn say(role: &str, content: &str) -> Value {
-    json!({"role": role, "content": content})
 }
 
 #[test]

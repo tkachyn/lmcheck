@@ -99,8 +99,10 @@ impl Mistake {
             // The conversation may have been changed so that the earlier call looks different now.
             Self::Repeated(call) if answer.calls.iter().any(|other| is_same_call(other, call)) => false,
             Self::Contains(words) => !contains(answer, words) && !other.is_certain(),
-            Self::NoTool | Self::CallAsText(_) | Self::UnknownTool(_) | Self::BadArguments { .. } => {
-                matches!(other, Self::Calls(_))
+            Self::NoTool | Self::UnknownTool(_) => matches!(other, Self::Calls(_)),
+            // Another tool that is easier to call does not show that the model can call this one now.
+            Self::CallAsText(tool) | Self::BadArguments { tool, .. } => {
+                matches!(other, Self::Calls(_)) && answer.calls.iter().any(|call| call.name == *tool)
             }
             _ => !other.is_certain(),
         }

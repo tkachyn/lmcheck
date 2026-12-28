@@ -55,7 +55,7 @@ impl Investigation<'_> {
         let names = parts::names(&self.chat, &found);
         let change = format!("With what you expected in {names}");
         let counts = self.lab.count(&parts::with_words(&self.chat, &found, word, expected), &change)?;
-        if !self.judge(change, counts)? || !self.is_copied(word, places)? {
+        if !self.judge(change, counts)? || !self.is_copied(word, places)? || self.helps_anywhere(places)? {
             return Ok(false);
         }
         let text = "Correct this text if it is wrong or out of date. If it is right but about something else, the model \

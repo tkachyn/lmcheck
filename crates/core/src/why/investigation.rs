@@ -415,7 +415,11 @@ impl<'a> Investigation<'a> {
         }
         let is_found = match self.find_area()? {
             Area::Way => self.search_way((is_replaced, is_changed))? || self.blame_way()?,
-            Area::Content => self.search_content()?,
+            Area::Content => {
+                // Models of one family can have other forms for tools, and then nothing is good on the second way.
+                self.search_content()?
+                    || (!self.chat.tools.is_empty() && self.search_way((is_replaced, is_changed))?)
+            }
             Area::Unknown => self.search_everywhere((is_replaced, is_changed))?,
         };
         if is_found || self.is_copy {

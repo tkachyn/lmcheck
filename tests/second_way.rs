@@ -86,3 +86,19 @@ fn a_model_that_is_too_weak_is_not_blamed_on_the_way() {
     assert_eq!(second_way(&explanation), (3, 3));
     assert!(explanation.cause.is_none(), "{explanation:#?}");
 }
+
+#[test]
+fn a_model_with_its_own_form_for_tools_does_not_hide_a_fault_of_the_server() {
+    // The form that the family usually has says nothing to this model, and the server has a stop word that ends its call.
+    let mut server = server(chat_ml, |prompt, _| {
+        let is_known = prompt.contains("\"parameters\":") && !prompt.contains("<tools>");
+        if is_known { call("read", "{\"path\": \"a\"}") } else { text("I cannot read files.") }
+    });
+    server.pieces = |_| text("I cannot");
+    let request =
+        json!({"stream": true, "messages": [say("user", "Read a.")], "tools": [tool("read"), tool("write")]});
+    let turns = vec![made_up::turn(request, made_up::answer(&text("I cannot")))];
+    let explanation = made_up::explain(&server, turns, &expected("read"));
+    assert_eq!(second_way(&explanation).0, second_way(&explanation).1);
+    assert_eq!(cause(&explanation).0, CauseKind::AnswerChanged, "{explanation:#?}");
+}

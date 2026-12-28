@@ -29,13 +29,11 @@ pub(crate) fn explain_length(engine: &dyn Engine, refused: &ModelAnswer, result:
         return false;
     }
     result.quote = None;
-    result.cause = Some(Cause {
-        kind: CauseKind::ContextFull,
-        summary: format!(
-            "The conversation has {needed} tokens, but each conversation gets only {}.",
-            context.per_slot
-        ),
-    });
+    let summary = format!(
+        "The conversation has {needed} tokens, but each conversation gets only {}.",
+        context.per_slot
+    );
+    result.cause = Some(Cause::new(CauseKind::ContextFull, summary));
     // Room for the answer and the next few turns.
     let needed = (needed + needed / 4).next_multiple_of(1024);
     result.fix = Some(engine.fix(&Remedy::RaiseContext { needed, context }));
@@ -54,7 +52,7 @@ pub(crate) fn explain_refusal(
     // The server can repeat a part of the conversation in its words, so they are only for the person who asked.
     result.quote = (!last.trim().is_empty()).then(|| clean(last, 200));
     let said = "The server does not accept the request.".to_owned();
-    let refused = |summary: String| Some(Cause { kind: CauseKind::Refused, summary });
+    let refused = |summary: String| Some(Cause::new(CauseKind::Refused, summary));
     if engine.cannot_render(chat).is_some() || engine.render(chat)?.is_ok() {
         // The prompt can be built, so it is about its length or about something that happens later.
         if explain_length(engine, recorded, result) {

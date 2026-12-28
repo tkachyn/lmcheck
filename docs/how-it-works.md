@@ -20,8 +20,12 @@ lmcheck counts: it lets the model answer several times before and after each cha
    after another. If the model calls a tool where none is needed, it looks for the line that demands a call and adds
    that an answer in words is allowed. Then it asks the model to call a tool, because a change after which no tool is
    called any more would be no fix.
-7. **Confirm.** What the search has found is counted once more, and only that count is shown.
-8. **Try to prove itself wrong.** A mistake can go away for other reasons than the change:
+7. **Put the right words there.** Without a wrong rule, a model often makes another mistake, because it then has no rule
+   at all. So lmcheck looks where the words of the wrong answer stand in the conversation, and writes what you expected in
+   their place. If the model then gets it right, and does not write the wrong word any more once that text is left out,
+   it took its answer from there.
+8. **Confirm.** What the search has found is counted once more, and only that count is shown.
+9. **Try to prove itself wrong.** A mistake can go away for other reasons than the change:
    - Every attempt has other harmless words at the end of the question, such as a word of thanks. If these are enough to
      end the mistake, the model is undecided, and any change would look like the cause.
    - Leaving out another part of the same size must not be enough either. If there is no such part, or leaving it out

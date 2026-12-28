@@ -242,6 +242,48 @@ pub(crate) fn with_filler(chat: &Chat, units: &[Unit]) -> Chat {
     chat
 }
 
+/// The request with other words in the place of a word, only in these parts. Upper case does not matter.
+pub(crate) fn with_words(chat: &Chat, units: &[Unit], word: &str, others: &str) -> Chat {
+    let swap = |text: &str| {
+        // Some letters have another length in lower case. Then only the same spelling is found.
+        let lower = text.to_lowercase();
+        let searched = if lower.len() == text.len() { lower.as_str() } else { text };
+        let mut swapped = String::new();
+        let mut end = 0;
+        for (at, found) in searched.match_indices(word) {
+            swapped += text.get(end..at).unwrap_or_default();
+            swapped += others;
+            end = at + found.len();
+        }
+        swapped + text.get(end..).unwrap_or_default()
+    };
+    let mut chat = chat.clone();
+    for unit in units {
+        match unit {
+            Unit::Message(index) | Unit::Lines(index, ..) => {
+                let Some(text) = chat.messages.get(*index).and_then(text_of) else { continue };
+                let range = if let Unit::Lines(_, start, end) = unit { *start..*end } else { 0..usize::MAX };
+                let lines = text.lines().enumerate();
+                let lines = lines
+                    .map(|(line, text)| if range.contains(&line) { swap(text) } else { text.to_owned() });
+                let text = lines.collect::<Vec<_>>().join("\n");
+                replace(&mut chat, *index, &text);
+            }
+            Unit::Calls(index) => {
+                let message = chat.messages.get_mut(*index);
+                let calls = message.and_then(|message| message.get_mut("tool_calls")?.as_array_mut());
+                for call in calls.into_iter().flatten() {
+                    if let Some(Value::String(arguments)) = call.pointer_mut("/function/arguments") {
+                        *arguments = swap(arguments);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    chat
+}
+
 /// The request with other words wherever these words are said or stand in a call.
 pub(crate) fn with_other_words(chat: &Chat, words: &str, others: &str) -> Chat {
     let mut chat = chat.clone();
@@ -1032,10 +1074,13 @@ pub(crate) fn brief_names(chat: &Chat, units: &[Unit]) -> String {
     joined(&names)
 }
 
-/// Writes 1, 2, 3, 5 as "messages 1 to 3 and 5". `numbers` are in order.
+/// Writes 1, 2, 3, 5 as "messages 1 to 3 and 5".
 fn numbered(noun: &str, numbers: &[usize]) -> String {
+    let mut numbers = numbers.to_vec();
+    numbers.sort_unstable();
+    numbers.dedup();
     let mut ranges: Vec<(usize, usize)> = Vec::new();
-    for number in numbers {
+    for number in &numbers {
         match ranges.last_mut() {
             Some((_, last)) if *number <= *last + 1 => *last = *number,
             _ => ranges.push((*number, *number)),
@@ -1149,7 +1194,9 @@ pub(crate) fn quote(chat: &Chat, units: &[Unit]) -> Option<String> {
 mod tests {
     use serde_json::json;
 
-    use super::{Unit, brief_names, descriptions, lines, names, quote, spare_tools, texts, without};
+    use super::{
+        Unit, brief_names, descriptions, lines, names, quote, spare_tools, texts, with_words, without,
+    };
     use crate::engine::Chat;
     use crate::session::Call;
     use crate::why::mistake::Mistake;
@@ -1196,6 +1243,16 @@ mod tests {
         let function = &without(&chat, &units).tools[0]["function"];
         assert_eq!(function["parameters"]["properties"], json!({"description": {"type": "string"}}));
         assert_eq!(function.get("description"), None);
+    }
+
+    #[test]
+    fn a_word_is_replaced_only_in_the_given_parts() {
+        let text = json!({"role": "user", "content": "Use NPM here.\nUse npm there.\nNot jest."});
+        let chat = Chat { messages: vec![text], ..Chat::default() };
+        let changed = with_words(&chat, &[Unit::Lines(0, 0, 1), Unit::Lines(0, 2, 3)], "npm", "yarn");
+        assert_eq!(changed.messages[0]["content"], "Use yarn here.\nUse npm there.\nNot jest.");
+        let changed = with_words(&chat, &[Unit::Message(0)], "npm", "yarn");
+        assert_eq!(changed.messages[0]["content"], "Use yarn here.\nUse yarn there.\nNot jest.");
     }
 
     #[test]

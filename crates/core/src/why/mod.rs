@@ -21,6 +21,7 @@ mod searches;
 mod shortened;
 pub(crate) mod size;
 mod suspects;
+mod swaps;
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -34,7 +35,7 @@ use crate::VERSION;
 use crate::engine::{Overflow, detect_any};
 use crate::http::{Failure, HttpTransport, Transport};
 use crate::options::Options;
-use crate::report::{EngineInfo, ErrorCode, Fix, RunError};
+use crate::report::{EngineInfo, ErrorCode, Fix, Level, RunError};
 use crate::session::{Session, Turn};
 use investigation::Investigation;
 use lab::Lab;
@@ -144,8 +145,34 @@ pub struct MistakeInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Cause {
     pub kind: CauseKind,
+    /// `proven` if the cause itself was seen. `likely` if a change there ended the mistake, because there can be other
+    /// reasons.
+    pub level: Level,
     /// Names the parts of the request, but never quotes them.
     pub summary: String,
+}
+
+impl Cause {
+    pub(crate) fn new(kind: CauseKind, summary: String) -> Self {
+        let level = match kind {
+            CauseKind::NeverArrived
+            | CauseKind::ContextFull
+            | CauseKind::AnswerChanged
+            | CauseKind::Refused
+            | CauseKind::Stored
+            | CauseKind::OtherModel
+            | CauseKind::Chance => Level::Proven,
+            CauseKind::Settings
+            | CauseKind::Rewritten
+            | CauseKind::Added
+            | CauseKind::WrongFormat
+            | CauseKind::Conversation
+            | CauseKind::Tools
+            | CauseKind::Broken
+            | CauseKind::Model => Level::Likely,
+        };
+        Self { kind, level, summary }
+    }
 }
 
 /// Where the cause lies.

@@ -4,8 +4,8 @@ use std::io::{IsTerminal, stderr};
 use std::path::{Path, PathBuf};
 
 use lmcheck_core::{
-    ErrorCode, Explanation, Fix, InvalidOption, Question, RunError, Session, Trial, answer_to_explain, clean,
-    visibly_wrong,
+    ErrorCode, Explanation, Fix, InvalidOption, Level, Question, RunError, Session, Trial, answer_to_explain,
+    clean, visibly_wrong,
 };
 
 use crate::arguments::{Format, WhyArguments};
@@ -166,7 +166,7 @@ fn text(
     page.gap();
     if let Some(cause) = &explanation.cause {
         // That a change helps does not prove that the changed part is the whole reason.
-        let label = if report::is_seen(cause.kind) { "Why" } else { "Likely" };
+        let label = if cause.level == Level::Proven { "Why" } else { "Likely" };
         page.labelled((STRONG, label), INDENT, &[(PLAIN, &clean(&cause.summary, 600))]);
         if let Some(quote) = &explanation.quote {
             page.labelled((PLAIN, ""), INDENT, &[(QUIET, &format!("\"{}\"", clean(quote, 200)))]);

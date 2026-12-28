@@ -486,7 +486,8 @@ impl<'a> Investigation<'a> {
             Some(false) => self.blame_server(
                 "The model loses track of longer texts on this server: it failed twice to repeat a long list of \
                  words, which healthy models can do even when they are very small.",
-                "The server probably runs it with a setting that damages it.",
+                "Either the file of the model is damaged, such as after a download that broke off, or the server runs it \
+                 with a setting that does the same.",
             ),
             Some(true) => self.rule_out("The model can use long texts on this server: it repeats a long list."),
             None => {}

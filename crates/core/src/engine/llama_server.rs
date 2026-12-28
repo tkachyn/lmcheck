@@ -433,7 +433,7 @@ impl Engine for LlamaServer<'_> {
                 kind: FixKind::Option,
                 summary: "Start the server without the options that change how the model works: -ctk and -ctv with a \
                           value below q8_0, --rope-scaling, --rope-scale, --rope-freq-* and --yarn-*. If that does not help, \
-                          download the model again."
+                          compare the SHA-256 of the file with the one of the publisher, or download the model again."
                     .into(),
                 command: None,
                 needs_restart: true,

@@ -14,7 +14,7 @@ use super::refusal::{explain_length, explain_refusal};
 use super::sanity::{knows_simple_things, remembers_long_text};
 use super::search::is_fewer;
 use super::size::{billions, size_in_name};
-use super::suspects::lines_of_data;
+use super::suspects::{lines_of_data, outdated_lines};
 use super::{Cause, CauseKind, Explanation, Level, MistakeInfo, Progress, Question, Trial};
 use crate::checks::into_first_user_message;
 use crate::engine::{Chat, Engine, Remedy};
@@ -82,6 +82,8 @@ pub(crate) struct Investigation<'a> {
     helps: Option<Fix>,
     /// Lines with the same kind of data as the right answer, by message and line. They are not wrong.
     pub(super) data: Vec<(usize, usize)>,
+    /// Lines that have the expected words only in a sentence about something else, and another value in place of them.
+    pub(super) outdated: Vec<(usize, usize)>,
     /// Whether this is only a short copy of the conversation that the search is about.
     pub(super) is_copy: bool,
     pub(super) result: &'a mut Explanation,
@@ -142,6 +144,7 @@ impl<'a> Investigation<'a> {
             question,
             helps: None,
             data: Vec::new(),
+            outdated: Vec::new(),
             is_copy: false,
             result,
         })
@@ -760,6 +763,7 @@ impl<'a> Investigation<'a> {
         self.lab.recorded = Some(recorded.clone());
         if let Mistake::Lacks(words) = &self.lab.mistake {
             self.data = lines_of_data(&self.chat, words);
+            self.outdated = outdated_lines(&self.chat, words);
         }
         self.result.mistake = (!self.is_fine()).then(|| MistakeInfo {
             id: mistake.id().to_owned(),

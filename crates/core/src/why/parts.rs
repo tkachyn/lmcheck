@@ -105,8 +105,14 @@ pub(crate) fn allow(chat: &Chat, units: &[Unit], words: &str) -> bool {
     units.iter().all(allows)
 }
 
-/// The same as [`texts`], except for the lines that have these words in them, and for the lines `needed`.
-pub(crate) fn texts_without(chat: &Chat, words: &str, needed: &[(usize, usize)]) -> Vec<Unit> {
+/// The same as [`texts`], except for the lines that have these words in them, unless they are `outdated`, and for the
+/// lines `needed`.
+pub(crate) fn texts_without(
+    chat: &Chat,
+    words: &str,
+    needed: &[(usize, usize)],
+    outdated: &[(usize, usize)],
+) -> Vec<Unit> {
     let is_needed = |unit: &Unit| match unit {
         Unit::Message(index) | Unit::Calls(index) => {
             needed.iter().any(|(message, _)| message == index)
@@ -115,7 +121,12 @@ pub(crate) fn texts_without(chat: &Chat, words: &str, needed: &[(usize, usize)])
         Unit::Lines(index, start, end) => {
             let text = chat.messages.get(*index).and_then(text_of).unwrap_or_default();
             needed.iter().any(|(message, line)| message == index && (*start..*end).contains(line))
-                || text.lines().skip(*start).take(end - start).any(|line| mentions(line, words))
+                || text
+                    .lines()
+                    .enumerate()
+                    .skip(*start)
+                    .take(end - start)
+                    .any(|(line, text)| mentions(text, words) && !outdated.contains(&(*index, line)))
         }
         _ => false,
     };

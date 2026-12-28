@@ -152,15 +152,14 @@ fn is_part_of_word(letter: char) -> bool {
 /// table, by message and line. They are right, even if the model takes a wrong answer from them.
 pub(crate) fn lines_of_data(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
+    let outdated = outdated_lines(chat, words);
     for (index, text) in
         chat.messages.iter().enumerate().filter_map(|(at, message)| Some((at, text_of(message)?)))
     {
         let lines: Vec<&str> = text.lines().collect();
         let is_ruled = chat.messages.get(index).is_some_and(is_rules);
-        // An old version of a text can have the expected words by chance, in a sentence about something else.
-        let is_old = |line: &str| lines.iter().any(|right| is_older(line, right, words));
-        for (at, right) in lines.iter().enumerate().filter(|(_, line)| mentions(line, words) && !is_old(line))
-        {
+        let is_right = |at: usize, line: &str| mentions(line, words) && !outdated.contains(&(index, at));
+        for (at, right) in lines.iter().enumerate().filter(|(at, line)| is_right(*at, line)) {
             let about = subject(&lines, at, words);
             let is_same = |other: usize| !about.is_empty() && subject(&lines, other, words) == about;
             // In a list of things that all have a name, every line with a name begins with the same word.
@@ -178,6 +177,19 @@ pub(crate) fn lines_of_data(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
     found.sort_unstable();
     found.dedup();
     found
+}
+
+/// The lines that say something else than another line with the words that the person expected, but have those words in
+/// a sentence about another thing, by message and line. The answer does not need them.
+pub(crate) fn outdated_lines(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
+    let texts: Vec<_> = chat.messages.iter().map(|message| text_of(message).unwrap_or_default()).collect();
+    let lines = texts
+        .iter()
+        .enumerate()
+        .flat_map(|(index, text)| text.lines().enumerate().map(move |(at, line)| (index, at, line)));
+    let lines: Vec<_> = lines.filter(|(.., line)| mentions(line, words)).collect();
+    let is_old = |line: &str| lines.iter().any(|(.., right)| is_older(line, right, words));
+    lines.iter().filter(|(.., line)| is_old(line)).map(|(index, at, _)| (*index, *at)).collect()
 }
 
 /// Whether a line says the same as the right one with another value. If each has the words where the other has another

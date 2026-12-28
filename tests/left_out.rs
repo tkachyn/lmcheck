@@ -414,3 +414,23 @@ fn an_answer_about_calls_is_no_call() {
     let explanation = ask(&server, request, &default_question());
     assert_eq!((&explanation.mistake, &explanation.cause), (&None, &None), "{explanation:#?}");
 }
+
+/// Two versions of a page were found, and the old one says the expected number about something else.
+#[test]
+fn an_old_version_of_a_text_is_blamed_although_it_has_the_expected_words() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let meals = prompt.split("refunded up to ").skip(1).last().and_then(|rest| rest.split(' ').next());
+        text(&meals.map_or("Ask the travel desk.".to_owned(), |pounds| format!("Up to {pounds} pounds.")))
+    });
+    let new = "Meals are refunded up to 60 pounds per day. Hand in the claim within 30 days, later claims need a signature.";
+    let old = "Meals are refunded up to 35 pounds per day. Hand in the claim within 60 days on the paper form.";
+    let licence = "You may use the program for 60 days.\nAfter that, ask us.\n".repeat(5);
+    let request = json!({"messages": [
+        say("system", &format!("Answer with the context.\n<source>\n{new}\n</source>\n<source>\n{old}\n</source>")),
+        say("user", &licence), say("assistant", "I have read it."),
+        say("user", "How much can I claim for meals per day?")]});
+    let explanation = ask(&server, request, &expected("60"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Conversation, "{explanation:#?}");
+    assert!(summary.contains("line 6 of the system prompt"), "{summary}");
+}

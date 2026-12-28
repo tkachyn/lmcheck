@@ -23,7 +23,7 @@ impl Investigation<'_> {
     /// Whether the answer cannot be good without this part.
     pub(super) fn is_needed(&self, unit: &Unit) -> bool {
         let Mistake::Lacks(words) = &self.lab.mistake else { return false };
-        parts::says(&self.chat, unit, words) || self.is_data(unit)
+        (parts::says(&self.chat, unit, words) && !self.is_outdated(unit)) || self.is_data(unit)
     }
 
     /// The parts that the answer does not need.
@@ -31,8 +31,14 @@ impl Investigation<'_> {
         let Mistake::Lacks(words) = &self.lab.mistake else { return units };
         let said = parts::said_by_each(&self.chat, &units);
         let units = units.into_iter().zip(said);
-        let units = units.filter(|(unit, said)| !mentions(said, words) && !self.is_data(unit));
+        let units = units
+            .filter(|(unit, said)| (!mentions(said, words) || self.is_outdated(unit)) && !self.is_data(unit));
         units.map(|(unit, _)| unit).collect()
+    }
+
+    /// Whether this is an old version of a text, which has the expected words only in another sentence.
+    fn is_outdated(&self, unit: &Unit) -> bool {
+        matches!(unit, Unit::Lines(index, start, end) if end - start == 1 && self.outdated.contains(&(*index, *start)))
     }
 
     /// Whether these are lines of the same table or list as the right answer. Then the model only took the wrong one.
@@ -327,7 +333,7 @@ impl Investigation<'_> {
         let mut is_led = self.may_help(&searched)?;
         if !is_led && let Mistake::Lacks(words) = &self.lab.mistake {
             // Without the words themselves no answer can be good, whatever else is wrong.
-            let others = parts::texts_without(&self.chat, words, &self.data);
+            let others = parts::texts_without(&self.chat, words, &self.data, &self.outdated);
             if !others.is_empty() && others != searched && self.may_help(&others)? {
                 (searched, is_led) = (others, true);
             }
@@ -365,7 +371,7 @@ impl Investigation<'_> {
     /// that stands behind a change. The system prompt stays, because it is searched later.
     fn shorten(&mut self, texts: Vec<Unit>) -> Result<(), Failure> {
         let mut spare = match &self.lab.mistake {
-            Mistake::Lacks(words) => parts::texts_without(&self.chat, words, &self.data),
+            Mistake::Lacks(words) => parts::texts_without(&self.chat, words, &self.data, &self.outdated),
             _ => texts,
         };
         if self.chat.messages.first().is_some_and(is_rules) {

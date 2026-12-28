@@ -52,8 +52,8 @@ impl Investigation<'_> {
         let asked = last.and_then(|index| text_of(self.chat.messages.get(index)?)).unwrap_or_default();
         let numbers = numbers_in(&recorded.text).into_iter().filter(|number| !mentions(&asked, number));
         let place_of = |number: &str| {
-            let earlier = self.chat.messages.iter().enumerate().filter(|(index, _)| Some(*index) != last);
-            earlier.rev().find_map(|(index, message)| {
+            let mut earlier = self.chat.messages.iter().enumerate().filter(|(index, _)| Some(*index) != last);
+            earlier.find_map(|(index, message)| {
                 let line = text_of(message)?.lines().position(|line| mentions(line, number))?;
                 Some(Unit::Lines(index, line, line + 1))
             })

@@ -14,7 +14,7 @@ ollama pull qwen2.5-coder:7b
 lmcheck why examples/greeting.jsonl
 ```
 
-It takes about 5 minutes on 4 processor cores without a graphics card, and less with one.
+It takes 5 to 6 minutes on 4 processor cores without a graphics card, and less with one.
 
 ## A config file that is overwritten
 
@@ -36,6 +36,22 @@ it with `OLLAMA_CONTEXT_LENGTH=4096` to see it.
 
 Both recordings contain the system prompt and the tools of [OpenCode](https://github.com/anomalyco/opencode), which is
 under the MIT license.
+
+## A question that becomes a web search
+
+`capital.json` is one chat request, made for this page: "What is the capital of France?" with two tools, one for the
+weather and one for web search. Llama 3.1 8B calls a tool for it, as
+[others have reported](https://github.com/ollama/ollama/issues/6127).
+
+With Ollama running and 6 GB for the model:
+
+```sh
+ollama pull llama3.1:8b
+lmcheck why examples/capital.json --server 11434 --expected Paris
+```
+
+It takes 4 to 5 minutes on 4 processor cores without a graphics card, and less with one. lmcheck then prints the command
+that creates a corrected model next to the original one. `ollama rm llama3.1:8b-fixed` removes it.
 
 ## A ZIP code that becomes 0
 

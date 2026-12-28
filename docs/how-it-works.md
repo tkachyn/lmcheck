@@ -16,7 +16,11 @@ lmcheck counts: it lets the model answer several times before and after each cha
    can only be trusted after several answers. If the part is a long text, the search goes on with its lines.
 5. **Read the answer.** It looks at what the model wrote before the server made an answer of it, because a server can
    lose a tool call that was correct.
-6. **Confirm.** What the search has found is counted once more, and only that count is shown.
+6. **Read the template.** It finds the lines that the chat template adds to every conversation, and leaves them out one
+   after another. If the model calls a tool where none is needed, it looks for the line that demands a call and adds
+   that an answer in words is allowed. Then it asks the model to call a tool, because a change after which no tool is
+   called any more would be no fix.
+7. **Confirm.** What the search has found is counted once more, and only that count is shown.
 
 A change counts only if a difference that large would come up by luck in less than 1 of 100 cases (Fisher's exact
 test, one-sided). 5 wrong answers of 5 against 0 of 5 is enough. If a change helps, but not every time, it gets up to
@@ -53,8 +57,8 @@ anything was changed because of them:
 | 3 | 4 of 8, one of them only the place | 4 | 0 | 0 of 4 |
 | 4 | 3 of 8, and 3 more in part | 2 | 0 | 1 of 4 |
 
-In 11 of the 15 wrong results of the first three sets, lmcheck blamed the model because nothing else had helped. It does not do that any more:
-it says that it cannot tell. lmcheck was extended after each set, so only a new set can be a test. The sets are small,
+In 11 of the 15 wrong results of the first three sets, lmcheck blamed the model because nothing else had helped. It does
+not do that any more: it says that it cannot tell. lmcheck was extended after each set, so only a new set can be a test. The sets are small,
 and no sample of what goes wrong in practice.
 
 ## Time
@@ -70,6 +74,7 @@ Linux, `~/Library/Application Support/lmcheck/` on macOS and `%LOCALAPPDATA%\lmc
 conversation, so also the files that your agent has read. On Linux and macOS only your account can read it. Keys and other
 headers are not kept. The next recording replaces it; delete it at any time.
 
-Next to it are the last result of `lmcheck why`, for `lmcheck report`, and a corrected chat template if there was one.
+Next to it are the last result of `lmcheck why`, for `lmcheck report`, and the last corrected chat template or
+Modelfile if there was one.
 
 lmcheck talks only to the server that you name. The recorder listens on this computer only.

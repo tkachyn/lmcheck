@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Unit};
 use crate::engine::Chat;
-use crate::session::{ModelAnswer, role, text_of};
+use crate::session::{ModelAnswer, is_rules, role, text_of};
 use crate::text::mentions;
 
 /// More of them would leave out too much at once.
@@ -38,7 +38,11 @@ pub(crate) fn places_of_words(
     };
     let most_places = if matches!(mistake, Mistake::Contains(_)) { usize::MAX } else { MOST_PLACES };
     let pieces = parts::pieces(chat);
-    let places = |word: &str| pieces.iter().filter(|piece| parts::says(chat, piece, word)).cloned().collect();
+    let said = parts::said_by_each(chat, &pieces);
+    let places = |word: &str| {
+        let places = pieces.iter().zip(&said).filter(|(_, said)| mentions(said, word));
+        places.map(|(piece, _)| piece.clone()).collect()
+    };
     let mut found: Vec<(String, Vec<Unit>)> =
         words.into_iter().map(|word| (places(&word), word)).map(|(places, word)| (word, places)).collect();
     found.retain(|(_, places)| (1..=most_places).contains(&places.len()));
@@ -141,13 +145,17 @@ pub(crate) fn lines_of_data(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
         chat.messages.iter().enumerate().filter_map(|(at, message)| Some((at, text_of(message)?)))
     {
         let lines: Vec<&str> = text.lines().collect();
-        for right in lines.iter().filter(|line| mentions(line, words)) {
-            let about = subject(right, words);
-            let is_same = |line: &str| !about.is_empty() && subject(line, words) == about;
+        let is_ruled = chat.messages.get(index).is_some_and(is_rules);
+        for (at, right) in lines.iter().enumerate().filter(|(_, line)| mentions(line, words)) {
+            let about = subject(&lines, at, words);
+            let is_same = |other: usize| !about.is_empty() && subject(&lines, other, words) == about;
             // In a list of things that all have a name, every line with a name begins with the same word.
-            let is_list = lines.iter().filter(|line| is_same(line)).count() > 2;
-            let others = lines.iter().enumerate().filter(|(_, line)| {
-                *line == right || (has_same_form(line, right) && (is_list || !is_same(line)))
+            let is_list = (0..lines.len()).filter(|line| is_same(*line)).count() > 2;
+            let rows = lines.iter().filter(|line| has_same_form(line, right)).count();
+            // Rules also have a colon here and there, so among them only what is clearly a table counts.
+            let is_table = !is_ruled || (rows > 2 && form_of(right).chars().count() > 1);
+            let others = lines.iter().enumerate().filter(|(line, text)| {
+                *line == at || (is_table && has_same_form(text, right) && (is_list || !is_same(*line)))
             });
             found.extend(others.map(|(line, _)| (index, line)));
         }
@@ -157,17 +165,55 @@ pub(crate) fn lines_of_data(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
     found
 }
 
-/// Whether two lines are divided in the same way, such as by commas or bars.
-fn has_same_form(one: &str, other: &str) -> bool {
-    let marks =
-        |text: &str| text.chars().filter(|letter| ",;:|\t{}[]()=\"*#".contains(*letter)).collect::<String>();
-    let form = marks(one);
-    !form.is_empty() && form == marks(other)
+/// Whether all of these are single lines of a table or a list, each of which can be right.
+pub(crate) fn are_rows(chat: &Chat, units: &[Unit]) -> bool {
+    /// Fewer than this look alike by accident.
+    const ROWS: usize = 3;
+    !units.is_empty()
+        && units.iter().all(|unit| {
+            let Unit::Lines(index, start, end) = unit else { return false };
+            let text = chat.messages.get(*index).filter(|message| !is_rules(message)).and_then(text_of);
+            let text = text.unwrap_or_default();
+            let Some(row) = text.lines().nth(*start).filter(|_| *end == start + 1) else { return false };
+            text.lines().filter(|line| has_same_form(line, row)).count() >= ROWS
+        })
 }
 
-/// What a line is about: its words before the first mark that divides it. Two lines about the same thing contradict each
-/// other.
-fn subject(line: &str, words: &str) -> String {
+/// Whether two lines are divided in the same way, such as by commas or bars.
+fn has_same_form(one: &str, other: &str) -> bool {
+    let form = form_of(one);
+    !form.is_empty() && form == form_of(other)
+}
+
+/// The marks that divide a line. The one in front of a point in a list divides nothing.
+fn form_of(line: &str) -> String {
+    let line = line.trim_start().trim_start_matches(['*', '#']);
+    line.chars().filter(|letter| ",;:|\t{}[]()=\"*#".contains(*letter)).collect()
+}
+
+/// What a line is about: its words before the first mark that divides it, with those of the lines that it is indented
+/// under. Two lines about the same thing contradict each other.
+fn subject(lines: &[&str], at: usize, words: &str) -> String {
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let Some(line) = lines.get(at) else { return String::new() };
+    let mut depth = indent(line);
+    let mut subject = first_words(line, words);
+    if subject.is_empty() {
+        return subject;
+    }
+    for above in lines.iter().take(at).rev().filter(|line| !line.trim().is_empty()) {
+        if depth == 0 {
+            break;
+        }
+        if indent(above) < depth {
+            depth = indent(above);
+            subject = format!("{}/{subject}", first_words(above, words));
+        }
+    }
+    subject
+}
+
+fn first_words(line: &str, words: &str) -> String {
     let line = line.to_lowercase().replace(&words.to_lowercase(), " ");
     let end = line.find([',', ':', '|', '=', '\t', ';']).filter(|end| *end > 0).unwrap_or(line.len());
     let first = line.get(..end).unwrap_or_default();

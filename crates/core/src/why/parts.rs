@@ -1,5 +1,7 @@
 //! The parts of a conversation that can be left out to see whether they make the difference.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value, json};
 
 use super::mistake::{Mistake, known_call};
@@ -57,7 +59,7 @@ impl Definition {
 }
 
 /// Where engines and apps keep what the model thought.
-const REASONING: [&str; 3] = ["reasoning_content", "reasoning", "thinking"];
+pub(super) const REASONING: [&str; 3] = ["reasoning_content", "reasoning", "thinking"];
 
 /// The position of the last thing the user said.
 pub(crate) fn question(chat: &Chat) -> Option<usize> {
@@ -92,6 +94,17 @@ pub(crate) fn texts(chat: &Chat) -> Vec<Unit> {
     units
 }
 
+/// Whether the app allows an argument to have these words in its value.
+pub(crate) fn allow(chat: &Chat, units: &[Unit], words: &str) -> bool {
+    let allows = |unit: &Unit| {
+        let Unit::Rules(definition, place) = unit else { return true };
+        let schema = definition.of(chat).and_then(|value| value.pointer(place));
+        let list = schema.and_then(|schema| schema.get("enum")?.as_array());
+        list.is_some_and(|list| list.iter().any(|value| mentions(&value.to_string(), words)))
+    };
+    units.iter().all(allows)
+}
+
 /// The same as [`texts`], except for the lines that have these words in them, and for the lines `needed`.
 pub(crate) fn texts_without(chat: &Chat, words: &str, needed: &[(usize, usize)]) -> Vec<Unit> {
     let is_needed = |unit: &Unit| match unit {
@@ -116,9 +129,8 @@ pub(crate) fn texts_without(chat: &Chat, words: &str, needed: &[(usize, usize)])
 /// The request with more text at the end of the question.
 pub(crate) fn with_more_to_say(chat: &Chat, more: &str) -> Chat {
     let mut chat = chat.clone();
-    let text = question(&chat).and_then(|index| Some((index, text_of(chat.messages.get(index)?)?)));
-    if let Some((index, text)) = text {
-        replace(&mut chat, index, &format!("{text}{more}"));
+    if let Some(message) = question(&chat).and_then(|index| chat.messages.get_mut(index)) {
+        add_text(message, more);
     }
     chat
 }
@@ -160,8 +172,8 @@ fn last_text(chat: &Chat) -> Option<(usize, String)> {
 pub(crate) fn with_variation(chat: &Chat, number: u32) -> Chat {
     let words = variation(chat, number);
     let mut chat = chat.clone();
-    if let Some((index, text)) = last_text(&chat) {
-        replace(&mut chat, index, &format!("{text}{words}"));
+    if let Some(message) = last_text(&chat).and_then(|(index, _)| chat.messages.get_mut(index)) {
+        add_text(message, &words);
     }
     chat
 }
@@ -219,9 +231,42 @@ pub(crate) fn with_missing_tool(chat: &Chat, name: &str) -> Option<Chat> {
     Some(chat)
 }
 
-/// The request with sentences that say nothing in place of these messages, each as long as the text that it replaces.
-pub(crate) fn with_filler(chat: &Chat, units: &[Unit]) -> Chat {
-    const FILLER: &str = "The weather was mild that day, and nothing special happened in the small town. ";
+/// A text that says nothing.
+pub(crate) const FILLER: &str =
+    "The weather was mild that day, and nothing special happened in the small town. ";
+
+/// How many letters of plain English are about as long for a model as this text, for each of its letters.
+pub(crate) fn density_of(text: &str) -> f64 {
+    let weight = |letter: char| match letter {
+        ' ' | 'a'..='z' | 'A'..='Z' => 1.0,
+        // Models read numbers in pieces of one to three digits, and most other scripts letter by letter.
+        '0'..='9' => 2.0,
+        _ if letter.is_ascii() => 1.5,
+        '\u{80}'..='\u{2e7f}' => 2.0,
+        _ => 4.0,
+    };
+    let (sum, count) =
+        text.chars().fold((0.0, 0.0), |(sum, count), letter| (sum + weight(letter), count + 1.0));
+    // A little more, because the control means nothing if the text is shorter.
+    if count > 0.0 { sum / count * 1.2 } else { 1.0 }
+}
+
+/// How long a text that says nothing is, compared with the one that it replaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Length {
+    /// At least as long for a model.
+    Same,
+    Quarter,
+}
+
+/// The request with sentences that say nothing in place of these texts.
+///
+/// `density` says how many of its letters are as long for the model as one letter of these texts.
+pub(crate) fn with_filler(chat: &Chat, units: &[Unit], length: Length, density: f64) -> Chat {
+    let resized = |letters: usize| match length {
+        Length::Same => (letters as f64 * density).ceil() as usize,
+        Length::Quarter => (letters as f64 * density / 4.0) as usize,
+    };
     let mut chat = chat.clone();
     for unit in units {
         let (Unit::Message(index) | Unit::Lines(index, ..)) = unit else { continue };
@@ -230,8 +275,7 @@ pub(crate) fn with_filler(chat: &Chat, units: &[Unit]) -> Chat {
             if let Unit::Lines(_, start, end) = unit { (*start, *end) } else { (0, usize::MAX) };
         let lines = text.lines().enumerate().map(|(line, text)| {
             if (start..end).contains(&line) {
-                // Plain words need fewer tokens than numbers and code.
-                FILLER.chars().cycle().take(text.chars().count() * 4 / 3).collect()
+                FILLER.chars().cycle().take(resized(text.chars().count())).collect()
             } else {
                 text.to_owned()
             }
@@ -451,11 +495,31 @@ fn drop_descriptions(value: &mut Value) {
     }
 }
 
+/// The request with sentences that say nothing in place of what these tools are said to be for, just as long.
+pub(crate) fn with_filled_descriptions(chat: &Chat, tools: &[usize]) -> Chat {
+    fn fill(value: &mut Value) {
+        match value {
+            Value::Array(items) => items.iter_mut().for_each(fill),
+            Value::Object(fields) => fields.iter_mut().for_each(|(key, value)| match value {
+                Value::String(text) if key == "description" => {
+                    *text = FILLER.chars().cycle().take(text.chars().count()).collect();
+                }
+                _ => fill(value),
+            }),
+            _ => {}
+        }
+    }
+    let mut chat = chat.clone();
+    let tools = chat.tools.iter_mut().enumerate().filter(|(index, _)| tools.contains(index));
+    tools.for_each(|(_, tool)| fill(tool));
+    chat
+}
+
 /// Names of settings that hold other settings.
 const GROUPS: [&str; 3] = ["options", "chat_template_kwargs", "extra_body"];
 /// Settings that say where the answer comes from, that every attempt sets by itself, or that only matter for a
 /// conversation that is too long.
-const NEEDED: [&str; 5] = ["model", "seed", "keep_alive", "n", "truncate"];
+const NEEDED: [&str; 6] = ["model", "seed", "keep_alive", "n", "truncate", "num_ctx"];
 
 /// Everything else that the app sends, whatever it means.
 pub(crate) fn settings(chat: &Chat) -> Vec<Unit> {
@@ -575,8 +639,10 @@ pub(crate) fn limit(chat: &Chat, units: &[Unit]) -> Option<u64> {
 
 /// The lines of a message, in pieces. Nothing for a short text.
 pub(crate) fn lines(chat: &Chat, message: usize) -> Vec<Unit> {
+    // Apps add their own line to a question of one line.
+    let least = if question(chat) == Some(message) { 2 } else { 3 };
     let count = chat.messages.get(message).and_then(text_of).map_or(0, |text| text.lines().count());
-    if count < 3 {
+    if count < least {
         return Vec::new();
     }
     let size = count.div_ceil(MAX_PIECES);
@@ -748,15 +814,31 @@ pub(crate) fn without(chat: &Chat, units: &[Unit]) -> Chat {
 fn hide_texts(value: &mut Value) {
     match value {
         Value::String(text) => LEFT_OUT.clone_into(text),
+        Value::Number(number) => *number = 0.into(),
         Value::Array(items) => items.iter_mut().for_each(hide_texts),
         Value::Object(fields) => fields.values_mut().for_each(hide_texts),
-        _ => {}
+        // Some templates write these in another way than the model should.
+        Value::Bool(_) | Value::Null => *value = LEFT_OUT.into(),
     }
 }
 
 fn replace(chat: &mut Chat, message: usize, text: &str) {
     if let Some(message) = chat.messages.get_mut(message) {
         set_text(message, text);
+    }
+}
+
+/// Adds something to the end of a message. If it consists of several texts, they stay apart, because that can be what a
+/// server gets wrong.
+fn add_text(message: &mut Value, more: &str) {
+    let last = match message.get_mut("content") {
+        Some(Value::Array(pieces)) => {
+            pieces.iter_mut().rev().filter_map(|piece| piece.get_mut("text")).next()
+        }
+        content => content,
+    };
+    if let Some(Value::String(text)) = last {
+        text.push_str(more);
     }
 }
 
@@ -1109,6 +1191,9 @@ pub(crate) fn advice_for_text(chat: &Chat, units: &[Unit]) -> &'static str {
     } else if units.iter().all(|unit| message(unit).is_some_and(is_rules)) {
         "This text comes from the app or from one of its files with rules, such as AGENTS.md, and not from your question. \
          Change it there. If you cannot, say in your question what the model should do instead."
+    } else if units.iter().any(|unit| matches!(unit, Unit::Calls(_))) {
+        "Start a new conversation without this call, or correct it if it is wrong. If it is right, look how the server \
+         writes it into the prompt."
     } else {
         "Start a new conversation without this text, or correct it if it is yours."
     }
@@ -1129,6 +1214,23 @@ fn text_of_unit(chat: &Chat, unit: &Unit) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// What each of these parts says. Reading a long text again for each of its lines would take minutes.
+pub(crate) fn said_by_each(chat: &Chat, units: &[Unit]) -> Vec<String> {
+    let mut texts: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    let lines_of = |index: &usize| {
+        let text = chat.messages.get(*index).and_then(text_of).unwrap_or_default();
+        text.lines().map(str::to_owned).collect()
+    };
+    let mut said = |unit: &Unit| match unit {
+        Unit::Lines(index, start, end) => {
+            let lines = texts.entry(*index).or_insert_with(|| lines_of(index));
+            lines.get(*start..(*end).min(lines.len())).unwrap_or_default().join("\n")
+        }
+        _ => text_of_unit(chat, unit).unwrap_or_default(),
+    };
+    units.iter().map(&mut said).collect()
 }
 
 /// Whether these words stand in a part of the conversation.
@@ -1227,7 +1329,7 @@ mod tests {
         let less = without(&chat, &[Unit::Message(2), Unit::Calls(2)]);
         assert_eq!(less.messages[2].get("reasoning_content"), None);
         let arguments = &less.messages[2]["tool_calls"][0]["function"]["arguments"];
-        assert_eq!(arguments, "{\"path\":\"(left out)\",\"line\":3}");
+        assert_eq!(arguments, "{\"path\":\"(left out)\",\"line\":0}");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Experiments that change more than one part of a request, or something that is not in the request at all.
 
 use std::cmp::Reverse;
+use std::rc::Rc;
 
 use serde_json::{Value, json};
 
@@ -12,20 +13,29 @@ use super::search::minimise;
 use super::{CauseKind, added, formats};
 use crate::Progress;
 use crate::account::with_other_texts;
-use crate::checks::contains_call;
+use crate::checks::{calls_in, contains_call, names_in_calls};
 use crate::engine::{Chat, Remedy, Writing};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
 use crate::session::history::{Original, first_new_text, only_earlier, original, similar_word};
-use crate::session::{has_images, is_rules, role, text_of};
-use crate::text::{clean, mentions, without_thoughts};
+use crate::session::{ModelAnswer, has_images, is_rules, role, text_of};
+use crate::text::{clean, mentions, mentions_in_json, without_thoughts};
 use crate::tools::unusual_field;
 
 /// How many lines of a template about tools are tried.
 const MAX_ORDERS: usize = 3;
 /// Letters of a text from the template that are shown.
 const QUOTE: usize = 200;
+
+/// What the calls of models begin with.
+const CALL_MARKS: [&str; 7] =
+    ["<tool_call", "<|tool_call", "[TOOL_CALLS]", "<function", "<invoke", "<|python_tag|>", "<|channel|>"];
+
+/// Whether what the model wrote has these words, also in the arguments of a call.
+fn written_words(text: &str, words: &str) -> bool {
+    mentions(text, words) || calls_in(text).iter().any(|call| mentions_in_json(&call.arguments, words))
+}
 
 /// Tells whether what the model wrote, without its thoughts, is free of the mistake.
 type IsFine = Box<dyn Fn(&str) -> bool>;
@@ -41,8 +51,8 @@ impl Investigation<'_> {
                 let quote = first_new_text(&original.messages, &self.chat.messages);
                 self.result.quote = quote.map(|text| clean(&text, 160));
                 self.blame_app_for_history(format!(
-                    "Your app changed the earlier conversation after {place}, probably to shorten it. Something that \
-                     the model needs was lost or came out wrong."
+                    "Your app changed the earlier conversation after {place}. Something that the model needs was \
+                     lost or came out wrong."
                 ));
                 return Ok(true);
             }
@@ -159,7 +169,7 @@ impl Investigation<'_> {
     }
 
     /// Whether the mistake is gone with another request.
-    fn try_change(&mut self, chat: &Chat, change: String) -> Result<bool, Failure> {
+    pub(super) fn try_change(&mut self, chat: &Chat, change: String) -> Result<bool, Failure> {
         if !self.lab.may_help(chat, &change)? {
             return Ok(false);
         }
@@ -323,8 +333,22 @@ impl Investigation<'_> {
         if self.try_as_text(&found)? {
             return Ok(true);
         }
+        // The model can also pick a wrong value although the right one is allowed. If only the wrong one is known, or the right
+        // one is in the list, nothing shows that the definition is wrong.
+        let forbids = match &self.lab.mistake {
+            Mistake::Lacks(words) => !parts::allow(&self.chat, &found, words),
+            _ => false,
+        };
         let only = if let [one] = found.as_slice() { parts::rule(&self.chat, one) } else { None };
         let (summary, text) = match only {
+            _ if !forbids => (
+                format!(
+                    "The model makes the mistake only because of {}, which your app sends.",
+                    parts::names(&self.chat, &found)
+                ),
+                "Look whether these definitions allow the right value, and correct them if they do not. If they do, the \
+                 model picks the wrong one: say in the description of the argument when each value is right.",
+            ),
             Some(Rule { argument, kind: RuleKind::Type(name) }) => (
                 format!(
                     "Your app says that {argument} is {name}, and that keeps the model from the right value."
@@ -423,10 +447,20 @@ impl Investigation<'_> {
         let tools: Vec<_> = self.chat.tools.iter().filter_map(tool_name).map(str::to_owned).collect();
         Some(match self.lab.mistake.clone() {
             // The mark at the end of an answer is no answer.
-            Mistake::Empty => Box::new(|text| {
-                let text = text.trim();
-                !text.is_empty() && !(text.starts_with('<') && text.ends_with('>') && !text.contains(' '))
-            }),
+            // Neither is a call that the server cannot pass on, because the app does not offer the tool.
+            Mistake::Empty => {
+                let dropped = Rc::clone(&self.dropped);
+                Box::new(move |text| {
+                    let text = text.trim();
+                    let is_mark = text.starts_with('<') && text.ends_with('>') && !text.contains(' ');
+                    let unknown = names_in_calls(text).into_iter().find(|name| !tools.contains(name));
+                    let is_unknown = unknown.is_some() && !tools.is_empty();
+                    if is_unknown {
+                        dropped.replace(unknown);
+                    }
+                    !text.is_empty() && !is_mark && !is_unknown
+                })
+            }
             Mistake::Marks => Box::new(|text| {
                 // The one at the end only ends the answer.
                 let text = text.trim();
@@ -440,12 +474,29 @@ impl Investigation<'_> {
             Mistake::Lacks(words) if is_tool(&self.chat, &words) => {
                 Box::new(move |text| contains_call(text, &words))
             }
-            Mistake::Lacks(words) => Box::new(move |text| mentions(text, &words)),
+            Mistake::Lacks(words) => Box::new(move |text| written_words(text, &words)),
             Mistake::Contains(words) => {
-                Box::new(move |text| !text.trim().is_empty() && !mentions(text, &words))
+                Box::new(move |text| !text.trim().is_empty() && !written_words(text, &words))
             }
             _ => return None,
         })
+    }
+
+    /// The same for a call that is wrong in itself. Not every form in which models write calls can be read, so this is only
+    /// good for a comparison that stops when one was not understood.
+    pub(super) fn judge_of_calls(&self) -> Option<IsFine> {
+        let mistake = self.lab.mistake.clone();
+        if !matches!(mistake, Mistake::BadArguments { .. } | Mistake::UnknownTool(_)) {
+            return None;
+        }
+        let (chat, is_unread) = (self.chat.clone(), Rc::clone(&self.is_unread));
+        Some(Box::new(move |text| {
+            let calls = calls_in(text);
+            if calls.is_empty() && CALL_MARKS.iter().any(|mark| text.contains(mark)) {
+                is_unread.set(true);
+            }
+            mistake.is_corrected_by(&ModelAnswer { calls, ..ModelAnswer::default() }, &chat)
+        }))
     }
 
     /// Writes the conversation in the form that the model was trained with, if the server uses another one.

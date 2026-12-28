@@ -15,6 +15,7 @@ mod losses;
 mod mistake;
 mod parts;
 mod refusal;
+mod rendering;
 mod sanity;
 mod search;
 mod searches;

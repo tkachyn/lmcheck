@@ -1,0 +1,268 @@
+//! Faults in how earlier calls, thoughts and rules get from a request into the prompt.
+
+use serde_json::{Value, json};
+
+use super::CauseKind;
+use super::investigation::{Investigation, advice};
+use super::mistake::{Mistake, is_tool};
+use super::parts::{self, REASONING, Unit};
+use crate::checks::names_in_calls;
+use crate::engine::{Chat, Remedy};
+use crate::http::Failure;
+use crate::report::{FixKind, Level};
+use crate::session::history::with_thoughts;
+use crate::session::{is_rules, role, text_of};
+use crate::text::{clean, mentions, without_thoughts};
+
+impl Investigation<'_> {
+    /// Puts back what the model thought before its earlier calls. Some models need it until the question is answered.
+    pub(super) fn restore_thoughts(&mut self) -> Result<bool, Failure> {
+        let Some(messages) = with_thoughts(self.earlier, &self.chat.messages) else { return Ok(false) };
+        let chat = Chat { messages, ..self.chat.clone() };
+        if !self
+            .try_change(&chat, "With the thoughts that the model had before its earlier answers".to_owned())?
+        {
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::Rewritten,
+            "Your app does not send back what the model thought before its earlier answers, and this model needs it."
+                .to_owned(),
+            advice(
+                FixKind::Request,
+                "Let the app send the thoughts back with each earlier answer, in the field reasoning_content.",
+                true,
+            ),
+        );
+        Ok(true)
+    }
+
+    /// Sends no text with earlier calls instead of an empty one, which some templates write into the prompt.
+    pub(super) fn try_without_empty_texts(&mut self) -> Result<bool, Failure> {
+        let mut chat = self.chat.clone();
+        for message in &mut chat.messages {
+            let is_empty = message.get("content").and_then(Value::as_str) == Some("");
+            if is_empty
+                && message.get("tool_calls").is_some_and(Value::is_array)
+                && let Some(fields) = message.as_object_mut()
+            {
+                fields.insert("content".to_owned(), Value::Null);
+            }
+        }
+        if chat.messages == self.chat.messages {
+            return Ok(false);
+        }
+        let is_about_calls =
+            matches!(self.lab.mistake, Mistake::CallAsText(_) | Mistake::NoTool | Mistake::Empty);
+        let is_same = match (self.engine.render(&self.chat)?, self.engine.render(&chat)?) {
+            (Ok(one), Ok(other)) => one == other,
+            _ => !is_about_calls,
+        };
+        if is_same
+            || !self.try_change(&chat, "With null in place of the empty text of earlier calls".to_owned())?
+        {
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::Added,
+            "Your app sends an empty text with the earlier calls of tools. The chat template writes something else for \
+             it than for no text, and that leads the model to the mistake."
+                .to_owned(),
+            advice(
+                FixKind::Request,
+                "In the app, send null as the content of messages that have nothing but calls, or leave the field out.",
+                true,
+            ),
+        );
+        Ok(true)
+    }
+
+    /// Gives the model the system prompt that belongs to it, which is left out as soon as an app sends one.
+    pub(super) fn restore_own_rules(&mut self) -> Result<bool, Failure> {
+        let Some(own) = self.engine.own_rules().filter(|own| !own.trim().is_empty()) else {
+            return Ok(false);
+        };
+        let mut chat = self.chat.clone();
+        let Some(rules) = chat.messages.iter_mut().find(|message| is_rules(message)) else {
+            return Ok(false);
+        };
+        let text = text_of(rules).unwrap_or_default();
+        if text.contains(own.trim()) {
+            return Ok(false);
+        }
+        if let Some(fields) = rules.as_object_mut() {
+            fields.insert("content".to_owned(), json!(format!("{own}\n\n{text}")));
+        }
+        let own = clean(own, 160);
+        if !self
+            .try_change(&chat, "With the system prompt of the Modelfile in front of the app's".to_owned())?
+        {
+            return Ok(false);
+        }
+        self.result.quote = Some(own);
+        self.conclude(
+            CauseKind::NeverArrived,
+            "The Modelfile of this model has a system prompt of its own. It never reached the model, because Ollama \
+             leaves it out as soon as an app sends one."
+                .to_owned(),
+            advice(FixKind::Request, "Copy the system prompt of the Modelfile into the rules of the app.", true),
+        );
+        Ok(true)
+    }
+
+    /// Whether what a search has found is right, and only the server writes it wrongly into the prompt.
+    pub(super) fn is_written_differently(&mut self, found: &[Unit]) -> Result<bool, Failure> {
+        let calls =
+            |unit: &Unit| if let Unit::Calls(index) = unit { self.chat.messages.get(*index) } else { None };
+        let Some(messages) = found.iter().map(calls).collect::<Option<Vec<_>>>() else { return Ok(false) };
+        let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
+        let mut arguments = messages.iter().flat_map(|message| arguments_of(message));
+        let Some((sent, written)) = arguments.find_map(|arguments| other_form(&arguments, &prompt)) else {
+            return Ok(false);
+        };
+        self.result.quote = Some(match written {
+            Some(written) => format!("{} became {written}", clean(&sent, 80)),
+            None => clean(&sent, 120),
+        });
+        self.result.ruled_out.retain(|text| !text.starts_with("Everything that your app sent"));
+        let summary = format!(
+            "The server changes earlier calls when it writes them into the prompt, and the model imitates that. It is about \
+             {}.",
+            parts::names(&self.chat, found)
+        );
+        let fix = self.engine.fix(&Remedy::CorrectTemplate);
+        self.conclude(CauseKind::NeverArrived, summary, fix);
+        self.is_only_likely();
+        Ok(true)
+    }
+
+    /// Whether it is only about what the model thought before an earlier answer, and not about the answer.
+    pub(super) fn is_about_thoughts(&mut self, found: &[Unit]) -> Result<bool, Failure> {
+        let [Unit::Message(index) | Unit::Exchange(index)] = found else { return Ok(false) };
+        let index = index + usize::from(matches!(found, [Unit::Exchange(_)]));
+        let mut chat = self.chat.clone();
+        let Some(fields) = chat.messages.get_mut(index).and_then(Value::as_object_mut) else {
+            return Ok(false);
+        };
+        for key in REASONING {
+            fields.remove(key);
+        }
+        if chat.messages == self.chat.messages {
+            return Ok(false);
+        }
+        let place = format!("message {}", index + 1);
+        if !self.try_change(&chat, format!("Without the thoughts in {place}"))? {
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::Conversation,
+            format!("The model is led to the mistake by its own thoughts in {place}, which the app sends back."),
+            advice(
+                FixKind::Request,
+                "Let the app leave out the thoughts of earlier answers. If this model needs them, look whether the chat \
+                 template marks where they end.",
+                true,
+            ),
+        );
+        Ok(true)
+    }
+
+    /// Says so if what is missing in the answer arrived as thoughts. Most apps do not show those.
+    pub(super) fn note_thoughts(&mut self) {
+        let Some(recorded) = &self.lab.recorded else { return };
+        let text = without_thoughts("", &recorded.text);
+        if recorded.is_cut_off || !recorded.calls.is_empty() || !text.trim().is_empty() {
+            return;
+        }
+        let thoughts = &recorded.reasoning;
+        let call = names_in_calls(thoughts).into_iter().find(|name| is_tool(&self.chat, name));
+        let note = match (&self.lab.mistake, call) {
+            _ if thoughts.trim().is_empty() => return,
+            (_, Some(name)) => format!(
+                "The thoughts of the model have a call of {} in them. Either the model did not end its thoughts before \
+                 it, or the server does not see where they end.",
+                clean(&name, 60)
+            ),
+            (Mistake::Lacks(words), None) if mentions(thoughts, words) => {
+                "What you expected is in the thoughts of the model, and the answer itself is empty. The server may have \
+                 taken the answer for thoughts."
+                    .to_owned()
+            }
+            _ => "The answer is empty, but the model wrote something that arrived as its thoughts. Look there: the \
+                  server may have taken the answer for thoughts."
+                .to_owned(),
+        };
+        self.result.also.push(note);
+    }
+
+    pub(super) fn is_only_likely(&mut self) {
+        if let Some(cause) = &mut self.result.cause {
+            cause.level = Level::Likely;
+        }
+    }
+}
+
+/// What a model gave to the tools that it called in this message.
+fn arguments_of(message: &Value) -> Vec<Value> {
+    let calls = message.get("tool_calls").and_then(Value::as_array).into_iter().flatten();
+    let arguments = calls.filter_map(|call| call.pointer("/function/arguments"));
+    let read = |arguments: &Value| match arguments {
+        Value::String(text) => serde_json::from_str(text).ok(),
+        other => Some(other.clone()),
+    };
+    if role(message) == "assistant" { arguments.filter_map(read).collect() } else { Vec::new() }
+}
+
+/// The first value of a call that is not in the prompt as the app sent it, and what is there if that is known.
+fn other_form(arguments: &Value, prompt: &str) -> Option<(String, Option<String>)> {
+    let fields = arguments.as_object()?;
+    fields.iter().find_map(|(key, value)| match value {
+        Value::Bool(_) | Value::Null => {
+            let python = match value {
+                Value::Bool(true) => "True",
+                Value::Bool(false) => "False",
+                _ => "None",
+            };
+            let is_written = |value: &str| {
+                ["\": ", "\":", "': "]
+                    .iter()
+                    .any(|between| prompt.contains(&format!("{key}{between}{value}")))
+            };
+            (is_written(python) && !is_written(&value.to_string()))
+                .then(|| (format!("{key}: {value}"), Some(python.to_owned())))
+        }
+        Value::String(text) if text.contains(['\n', '"', '\\']) => {
+            let escaped = Value::from(text.trim()).to_string();
+            let escaped = escaped.trim_matches('"');
+            let is_written = prompt.contains(text.trim()) || prompt.contains(escaped);
+            // If not even its words are there, it is about something else.
+            let mut words =
+                text.split(|letter: char| !letter.is_alphanumeric()).filter(|word| word.len() > 1);
+            (!is_written && words.all(|word| prompt.contains(word))).then(|| (text.clone(), None))
+        }
+        _ => None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::other_form;
+
+    #[test]
+    fn sees_a_value_that_is_written_differently() {
+        let code = json!({"code": "x = 1\nprint(\"x\")"});
+        for prompt in ["x = 1\nprint(\"x\")", "{\"code\": \"x = 1\\nprint(\\\"x\\\")\"}", "nothing of it"] {
+            assert_eq!(other_form(&code, prompt), None, "{prompt}");
+        }
+        assert!(other_form(&code, "{\"code\": \"x = 1\\\nprint(\\\"x\\\")\"}").is_some());
+        assert!(other_form(&code, "{\\\"code\\\": \\\"x = 1\\\\nprint(\\\\\\\"x\\\\\\\")\\\"}").is_some());
+        let hidden = json!({"hidden": true});
+        assert_eq!(other_form(&hidden, "{\"hidden\": true}"), None);
+        assert_eq!(
+            other_form(&hidden, "{'hidden': True}"),
+            Some(("hidden: true".to_owned(), Some("True".to_owned())))
+        );
+    }
+}

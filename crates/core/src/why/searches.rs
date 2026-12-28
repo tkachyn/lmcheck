@@ -2,14 +2,16 @@
 
 use super::controls::Reason;
 use super::investigation::{Investigation, MAX_SEARCH, advice};
+use super::lab::MOST_TOKENS;
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, RuleKind, Unit};
 use super::search::{isolate, minimise};
-use super::suspects::suspects;
+use super::suspects::{are_rows, suspects};
 use super::{CauseKind, Progress};
 use crate::http::Failure;
 use crate::report::{Fix, FixKind};
-use crate::session::role;
+use crate::session::is_rules;
+use crate::text::mentions;
 
 /// Seeds that no other experiment uses.
 const SEEDS: u32 = 5000;
@@ -21,10 +23,19 @@ impl Investigation<'_> {
         parts::says(&self.chat, unit, words) || self.is_data(unit)
     }
 
+    /// The parts that the answer does not need.
+    pub(super) fn without_needed(&self, units: Vec<Unit>) -> Vec<Unit> {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return units };
+        let said = parts::said_by_each(&self.chat, &units);
+        let units = units.into_iter().zip(said);
+        let units = units.filter(|(unit, said)| !mentions(said, words) && !self.is_data(unit));
+        units.map(|(unit, _)| unit).collect()
+    }
+
     /// Whether these are lines of the same table or list as the right answer. Then the model only took the wrong one.
     fn is_data(&self, unit: &Unit) -> bool {
         let Unit::Lines(index, start, end) = unit else { return false };
-        (*start..*end).all(|line| self.data.contains(&(*index, line)))
+        (*start..*end).all(|line| self.data.binary_search(&(*index, line)).is_ok())
     }
 
     /// Notes that the model took its answer from the wrong place, if that is all that a part has to do with it.
@@ -52,8 +63,7 @@ impl Investigation<'_> {
         /// How many of them are tried alone if leaving out all of them does not help.
         const ALONE: usize = 2;
         let Some(recorded) = &self.lab.recorded else { return Ok(false) };
-        let mut all = suspects(&self.chat, &self.lab.mistake, recorded);
-        all.retain(|unit| !self.is_needed(unit));
+        let all = self.without_needed(suspects(&self.chat, &self.lab.mistake, recorded));
         // A wrong word is often repeated in calls and results, so leaving out only one place may not be enough.
         if all.len() > 1 && self.seems_gone(&all)? {
             self.shorten_around(&all)?;
@@ -88,12 +98,21 @@ impl Investigation<'_> {
         let names = parts::names(&self.chat, found);
         if let (Mistake::Contains(words), CauseKind::Conversation) = (&self.lab.mistake, kind)
             && !is_tool(&self.chat, words)
-            && !parts::say(&self.chat, found, words)
+            && (!parts::say(&self.chat, found, words) || are_rows(&self.chat, found))
         {
-            // Without the numbers, a model cannot add them up wrongly. That does not make the numbers wrong.
+            // Without the numbers, a model cannot add them up wrongly, and without a row, it cannot take it for another one.
+            // That does not make them wrong.
             let summary = format!("The mistake comes up only together with {names}.");
             let text = "Look whether this text is right. If it is, the model draws the wrong conclusion from it: ask \
                         again with --expected and the right answer, and lmcheck can look for what helps.";
+            return self.confirm_as(found, kind, summary, advice(FixKind::Request, text, false));
+        }
+        if self.lab.takes_any_form {
+            let summary = format!(
+                "The mistake comes up only together with {names}. Without that, the model gives another kind of answer."
+            );
+            let text = "Look whether this text is right, and correct it if it is not. If you do not want the other kind of \
+                        answer, ask again with --expected and the right one.";
             return self.confirm_as(found, kind, summary, advice(FixKind::Request, text, false));
         }
         let summary = format!("The model is led to the mistake by {names}.");
@@ -113,7 +132,15 @@ impl Investigation<'_> {
         if !self.judge(change, counts)? {
             return Ok(false);
         }
+        let is_tool =
+            |unit: &Unit| matches!(unit, Unit::Tool(_) | Unit::Descriptions(_) | Unit::Description(..));
+        if kind == CauseKind::Tools && found.iter().all(is_tool) && self.are_too_many_tools(found)? {
+            return Ok(true);
+        }
         if kind == CauseKind::Conversation {
+            if self.is_written_differently(found)? || self.is_about_thoughts(found)? {
+                return Ok(true);
+            }
             match self.find_reason(found)? {
                 Reason::Content => {}
                 Reason::Another => return Ok(true),
@@ -135,20 +162,18 @@ impl Investigation<'_> {
             return Ok(false);
         }
         let all = parts::names(&self.chat, &settings);
-        if self.may_help(&settings)? {
+        let cut_off = self.lab.cut_off.get();
+        let helps = self.may_help(&settings)?;
+        let limits =
+            settings.iter().filter(|unit| parts::limit(&self.chat, std::slice::from_ref(unit)).is_some());
+        let limits: Vec<_> = limits.cloned().collect();
+        if !helps && !limits.is_empty() && self.lab.cut_off.get() > cut_off {
+            return self.raise_limit(&limits);
+        }
+        if helps {
             let found = minimise(settings, MAX_SEARCH, |some| self.seems_gone(some))?;
-            if let Some(limit) = parts::limit(&self.chat, &found) {
-                let summary =
-                    format!("The answer was cut off at {limit} tokens, the limit that the app sets.");
-                let fix = "Raise the limit for the length of an answer in the settings of the app.";
-                if self.confirm_as(
-                    &found,
-                    CauseKind::Settings,
-                    summary,
-                    advice(FixKind::Request, fix, true),
-                )? {
-                    return Ok(true);
-                }
+            if self.blame_limit(&found)? {
+                return Ok(true);
             }
             let found = self.find_entry(found)?;
             if self.forbids_only_a_token(&found)? || self.limits_the_answer(&found)? {
@@ -158,6 +183,27 @@ impl Investigation<'_> {
             return self.confirm(&found, CauseKind::Settings, advice);
         }
         self.stays_without(&all);
+        Ok(false)
+    }
+
+    fn blame_limit(&mut self, found: &[Unit]) -> Result<bool, Failure> {
+        let Some(limit) = parts::limit(&self.chat, found) else { return Ok(false) };
+        let summary = format!("The answer was cut off at {limit} tokens, the limit that the app sets.");
+        let fix = "Raise the limit for the length of an answer in the settings of the app.";
+        self.confirm_as(found, CauseKind::Settings, summary, advice(FixKind::Request, fix, true))
+    }
+
+    /// Without the limit of the app, the model reached the one of the attempts. So nothing is known about it yet.
+    fn raise_limit(&mut self, limits: &[Unit]) -> Result<bool, Failure> {
+        let before = self.lab.allow(MOST_TOKENS);
+        if self.may_help(limits)? && self.blame_limit(limits)? {
+            return Ok(true);
+        }
+        self.lab.allow(before);
+        self.result.also.push(format!(
+            "The app limits the length of an answer. That is not all: the model did not get to a good answer with \
+             {MOST_TOKENS} tokens either."
+        ));
         Ok(false)
     }
 
@@ -237,6 +283,9 @@ impl Investigation<'_> {
                 if found == last || found == texts {
                     break;
                 }
+                if self.is_only_mixed_up(&found) {
+                    return Ok(false);
+                }
                 let advice = parts::advice_for_text(&self.chat, &found);
                 if self.confirm(&found, CauseKind::Conversation, advice)? {
                     return Ok(true);
@@ -260,7 +309,7 @@ impl Investigation<'_> {
             Mistake::Lacks(words) => parts::texts_without(&self.chat, words, &self.data),
             _ => texts,
         };
-        if self.chat.messages.first().is_some_and(|first| role(first) == "system") {
+        if self.chat.messages.first().is_some_and(is_rules) {
             spare.retain(|unit| parts::position(unit).0 != 0);
         }
         if spare.is_empty() {
@@ -277,9 +326,8 @@ impl Investigation<'_> {
 
     /// Leaves out everything else that these parts do not need to make the difference, for as long as they are searched.
     fn shorten_around(&mut self, found: &[Unit]) -> Result<(), Failure> {
-        let is_spare =
-            |unit: &Unit| !found.iter().any(|one| parts::contains(one, unit)) && !self.is_needed(unit);
-        let spare: Vec<_> = parts::pieces(&self.chat).into_iter().filter(is_spare).collect();
+        let mut spare = self.without_needed(parts::pieces(&self.chat));
+        spare.retain(|unit| !found.iter().any(|one| parts::contains(one, unit)));
         if spare.is_empty() {
             return Ok(());
         }
@@ -437,12 +485,35 @@ impl Investigation<'_> {
                     found = minimise(single, MAX_SEARCH, |some| self.seems_gone(some))?;
                 }
             }
-            let advice = "Correct what the app says about these tools, and look whether the texts of two tools were \
-                          mixed up.";
+            let advice = if found.len() > 3 {
+                "Look what the app says about these tools, switch off those that you do not need, or shorten the texts."
+            } else {
+                "Correct what the app says about these tools, and look whether the texts of two tools were mixed up."
+            };
             return self.confirm(&found, CauseKind::Tools, advice);
         }
         self.stays_without("what the app says about its tools");
         Ok(false)
+    }
+
+    /// Searches once more for words that should not be there, now with every answer that does not have them. Before, one of
+    /// another kind did not count, because it can also mean that the model no longer knows its task.
+    pub(super) fn search_other_forms(&mut self) -> Result<bool, Failure> {
+        if !matches!(self.lab.mistake, Mistake::Contains(_)) {
+            return Ok(false);
+        }
+        self.lab.takes_any_form = true;
+        self.spare.clear();
+        let ruled_out = self.result.ruled_out.clone();
+        let is_found =
+            self.search_conversation()? || self.search_system_prompt()? || self.search_last_message()?;
+        self.lab.takes_any_form = false;
+        self.result.ruled_out = ruled_out;
+        if is_found {
+            // It only stayed in the answers of the same kind.
+            self.result.ruled_out.retain(|text| !text.starts_with("The mistake stays without"));
+        }
+        Ok(is_found)
     }
 
     /// Apps add files and reminders to what the user said.

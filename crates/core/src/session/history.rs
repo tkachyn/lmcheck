@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Turn, is_rules, role, text_of};
+use super::{ModelAnswer, Turn, is_rules, role, text_of};
 
 /// Requests that are looked at, from the newest. An older one says less about what the app has just changed.
 const LOOKED_AT: usize = 8;
@@ -112,6 +112,48 @@ fn join(mut old: Vec<Value>, new: &[Value]) -> Option<Vec<Value>> {
     };
     old.extend_from_slice(rest);
     Some(old)
+}
+
+/// The conversation with what the model thought before its earlier answers. Nothing if the app sends it, or if there was
+/// none.
+pub(crate) fn with_thoughts(earlier: &[Turn], messages: &[Value]) -> Option<Vec<Value>> {
+    let has_thoughts = |message: &Value| {
+        ["reasoning_content", "reasoning", "thinking"].iter().any(|key| message.get(key).is_some())
+    };
+    let mut messages = messages.to_vec();
+    if messages.iter().any(has_thoughts) {
+        return None;
+    }
+    let mut is_changed = false;
+    for message in messages.iter_mut().filter(|message| role(message) == "assistant") {
+        let said = |answer: &&ModelAnswer| {
+            let calls = message.get("tool_calls").and_then(Value::as_array).into_iter().flatten();
+            let calls = calls.filter_map(|call| {
+                let function = call.get("function")?;
+                Some((function.get("name")?.as_str()?, function.get("arguments")?))
+            });
+            // Ollama's own API has objects in place of texts.
+            let arguments = |value: &Value| {
+                value
+                    .as_str()
+                    .and_then(|text| serde_json::from_str(text).ok())
+                    .unwrap_or_else(|| value.clone())
+            };
+            text_of(message).unwrap_or_default().trim() == answer.text.trim()
+                && calls.map(|(name, value)| (name.to_owned(), arguments(value))).eq(answer
+                    .calls
+                    .iter()
+                    .map(|call| (call.name.clone(), arguments(&Value::from(call.arguments.as_str())))))
+        };
+        let mut answers = earlier.iter().rev().filter_map(|turn| turn.answer.as_ref());
+        let thoughts = answers.find(said).map(|answer| answer.reasoning.clone());
+        let Some(thoughts) = thoughts.filter(|text| !text.trim().is_empty()) else { continue };
+        if let Some(fields) = message.as_object_mut() {
+            fields.insert("reasoning_content".to_owned(), thoughts.into());
+            is_changed = true;
+        }
+    }
+    is_changed.then_some(messages)
 }
 
 /// The last text of an earlier request that has these words, if the request itself has lost them. With the number of the

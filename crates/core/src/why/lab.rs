@@ -1,6 +1,6 @@
 //! Sends variations of a request and counts how often the mistake comes back.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use serde_json::{Map, Value, json};
 
@@ -18,7 +18,7 @@ const LEAST_TEMPERATURE: f64 = 0.4;
 /// Settings that can make every answer the same, and the least value that does not.
 const STEADY: [(&str, f64); 3] = [("temperature", LEAST_TEMPERATURE), ("top_k", 2.0), ("top_p", 0.3)];
 /// The most that an attempt may write if nothing is known about the answer.
-const MOST_TOKENS: u64 = 8192;
+pub(super) const MOST_TOKENS: u64 = 8192;
 /// Seeds from here on are used only to count.
 const FRESH_SEEDS: u32 = 1000;
 
@@ -55,6 +55,12 @@ pub(crate) struct Lab<'a> {
     pub ids: RefCell<Vec<Option<String>>>,
     /// The answers since this was emptied.
     pub said: RefCell<Vec<String>>,
+    /// Whether an answer without the wrong words is good even if it is of another kind, such as a call in place of a text.
+    pub takes_any_form: bool,
+    /// How many attempts were cut off by the limit of the attempts.
+    pub cut_off: Cell<u32>,
+    /// How many requests the server refused, although it answers the one of the app.
+    pub refusals: Cell<u32>,
     /// The answer to a request that the server refuses now, although it once answered it.
     pub refused: RefCell<Option<ModelAnswer>>,
     pub progress: &'a dyn Fn(Progress),
@@ -86,6 +92,9 @@ impl<'a> Lab<'a> {
             seeds: Vec::new(),
             ids: RefCell::default(),
             said: RefCell::default(),
+            takes_any_form: false,
+            cut_off: Cell::default(),
+            refusals: Cell::default(),
             refused: RefCell::default(),
             progress,
         }
@@ -165,6 +174,16 @@ impl<'a> Lab<'a> {
     /// Whether the app itself uses Ollama's own API.
     pub fn is_native(&self) -> bool {
         self.dialect == Dialect::Ollama
+    }
+
+    /// Whether an answer was cut off by the limit of the attempts and not by one that the app sets.
+    pub fn was_too_short(&self, chat: &Chat, answer: &ModelAnswer) -> bool {
+        answer.is_cut_off && self.limit_of_app(chat).is_none_or(|limit| limit > self.enough)
+    }
+
+    /// Gives the attempts more room for their answers, or takes it away again.
+    pub fn allow(&mut self, tokens: u64) -> u64 {
+        std::mem::replace(&mut self.enough, tokens)
     }
 
     /// Allows answers that are much longer than this one.
@@ -267,7 +286,8 @@ impl<'a> Lab<'a> {
     }
 
     fn keeps_form(&self, answer: &ModelAnswer) -> bool {
-        self.recorded.as_ref().is_none_or(|recorded| self.mistake.keeps_form(answer, recorded))
+        self.takes_any_form
+            || self.recorded.as_ref().is_none_or(|recorded| self.mistake.keeps_form(answer, recorded))
     }
 
     fn accepted_answer(&self, chat: &Chat, seed: u32) -> Result<ModelAnswer, Failure> {
@@ -275,7 +295,20 @@ impl<'a> Lab<'a> {
         if answer.status == 429 {
             self.check_accepted(&answer)?;
         }
+        if self.was_too_short(chat, &answer) {
+            self.cut_off.update(|count| count + 1);
+        }
+        if answer.refusal.is_some() {
+            self.refusals.update(|count| count + 1);
+        }
         Ok(answer)
+    }
+
+    /// The most tokens that the app allows for an answer.
+    fn limit_of_app(&self, chat: &Chat) -> Option<u64> {
+        let limits = ["max_tokens", "max_completion_tokens", "num_predict"];
+        let limits = limits.iter().filter_map(|name| self.setting(chat, name)).filter(|limit| *limit >= 1.0);
+        limits.map(|limit| limit as u64).min()
     }
 
     /// How the model picks its words in the attempts, for an answer that the server does not read. If the attempts do not
@@ -288,7 +321,9 @@ impl<'a> Lab<'a> {
             (true, true) => 0.0,
             (true, false) => usual.max(LEAST_TEMPERATURE),
         };
-        Writing { seed, temperature, max_tokens: self.enough }
+        // The search for settings has already shown that a limit of the app is not to blame.
+        let max_tokens = self.limit_of_app(chat).map_or(self.enough, |limit| limit.min(self.enough));
+        Writing { seed, temperature, max_tokens }
     }
 
     /// Counts the wrong answers with a variation. Stops as soon as it cannot be better than the request as it was, and
@@ -301,7 +336,8 @@ impl<'a> Lab<'a> {
     pub fn count_delivered(&self, chat: &Chat, what: &str) -> Result<(u32, u32), Failure> {
         self.count_with(what, |seed| {
             let answer = self.accepted_answer(chat, seed)?;
-            Ok(!self.mistake.is_corrected_by_delivery(&answer, chat) || !self.keeps_form(&answer))
+            // Now the model gets what the app sent, so an answer in another form is what the app would get.
+            Ok(!self.mistake.is_corrected_by_delivery(&answer, chat))
         })
     }
 
@@ -354,12 +390,17 @@ impl<'a> Lab<'a> {
         self.seeds.rotate_left(used);
     }
 
+    /// How many more answers of one kind than of the other say which one is usual. A model that makes the mistake every time
+    /// says more with each answer.
+    pub fn lead(&self) -> u32 {
+        if self.before.0 == self.before.1 { 2 } else { 3 }
+    }
+
     /// Whether good answers are usual with a change. For a search in which a wrong step in either direction leads astray, so
     /// it takes answers until one kind leads clearly.
     pub fn is_usually_good(&self, chat: &Chat, what: &str, first_seed: u32) -> Result<bool, Failure> {
         const MOST: u32 = 9;
-        // A model that makes the mistake every time says more with each answer.
-        let lead = if self.before.0 == self.before.1 { 2 } else { 3 };
+        let lead = self.lead();
         (self.progress)(Progress::Trying(what));
         let (mut good, mut wrong) = (0_u32, 0_u32);
         for seed in first_seed..first_seed + MOST {
@@ -468,7 +509,7 @@ fn enough_for(answer: &ModelAnswer) -> u64 {
     // A token has about four letters if the server does not say how many it wrote.
     let written = answer.pace.map_or(letters as u64 / 4, |pace| pace.written_tokens);
     if answer.is_cut_off {
-        return (written * 8).clamp(2048, MOST_TOKENS);
+        return (written * 4).clamp(2048, MOST_TOKENS);
     }
     (written * 2).clamp(512, MOST_TOKENS)
 }

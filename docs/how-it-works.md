@@ -30,7 +30,8 @@ lmcheck counts: it lets the model answer several times before and after each cha
      end the mistake, the model is undecided, and any change would look like the cause.
    - Leaving out another part of the same size must not be enough either. If there is no such part, or leaving it out
      helps as well, a text that says nothing takes the place of the part that was found. If the mistake then stays, what
-     the part says is not the reason: the conversation is too long for the model.
+     the part says is not the reason: the conversation is too long for the model. To be sure, all of it is replaced by
+     text that says nothing, once as long as before and once a quarter as long.
    - The unchanged request, sent once more at the end, must still go wrong.
    - A row of a table is not wrong because the model took its answer from there. If the right answer is in another row
      of the same table, lmcheck says that the two were mixed up, and goes on searching.
@@ -66,6 +67,10 @@ description, a text that got lost, was added or shortened on the way, a server t
 conversation that is too long. The made-up models are as unreliable as real ones: they fail without the fault too, or
 not every time with it. Some have no fault that could be found. The test fails if more than 2 of 100 results name a wrong
 cause. Real models are less regular than these, so the next section counts more.
+
+[Another test](../tests/reported.rs) rebuilds 40 faults that people reported for real servers and apps, such as Ollama,
+llama.cpp, vLLM, LiteLLM and Cline, with a link to each report. For about a third of them lmcheck cannot tell the cause.
+Six of them led it to a wrong one when they were first tried.
 
 ## How often it finds the cause
 

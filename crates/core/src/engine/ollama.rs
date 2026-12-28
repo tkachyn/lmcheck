@@ -10,6 +10,7 @@ use super::{
 use crate::http::{Failure, Request, Transport};
 use crate::options::Options;
 use crate::report::{EngineInfo, ErrorCode, Fix, FixKind};
+use crate::session::text_of;
 use crate::text::clean;
 use crate::why::size::size_in_name;
 
@@ -40,6 +41,7 @@ pub(super) struct Ollama<'a> {
     /// The context that the Modelfile sets. It has priority over the setting of the server.
     configured_context: Option<u64>,
     own_settings: Vec<OwnSetting>,
+    own_rules: Option<String>,
     supports_tools: bool,
     quantization: Option<String>,
     /// In the language of Go templates.
@@ -105,6 +107,7 @@ impl<'a> Ollama<'a> {
             own_settings: OwnSetting::unusual(&USUAL_SETTINGS, true, |name| {
                 serde_json::from_str(parameter(&details, name)?).ok()
             }),
+            own_rules: details.get("system").and_then(Value::as_str).map(str::to_owned),
             supports_tools: details
                 .get("capabilities")
                 .and_then(Value::as_array)
@@ -340,6 +343,10 @@ impl Engine for Ollama<'_> {
             loaded.context.ok_or("the server does not report its context")?
         };
         Ok(Context { per_slot, slots: 1, trained: self.trained_context, overflow: Overflow::DropsOldest })
+    }
+
+    fn own_rules(&self) -> Option<&str> {
+        self.own_rules.as_deref()
     }
 
     fn own_settings(&self) -> Vec<OwnSetting> {
@@ -640,6 +647,16 @@ pub(crate) fn native_message(message: &Value) -> Value {
             *arguments = parsed;
         }
     }
+    if message.get("content").is_some_and(Value::is_array) {
+        let images = images_of(&message);
+        let text = text_of(&message).unwrap_or_default();
+        if let Some(fields) = message.as_object_mut() {
+            fields.insert("content".into(), json!(text));
+            if !images.is_empty() {
+                fields.insert("images".into(), Value::Array(images));
+            }
+        }
+    }
     if let Some(fields) = message.as_object_mut()
         && fields.get("role").is_some_and(|role| role == "tool")
         && let Some(name) = fields.remove("name")
@@ -647,6 +664,13 @@ pub(crate) fn native_message(message: &Value) -> Value {
         fields.insert("tool_name".into(), name);
     }
     message
+}
+
+/// The images of a message in the form of the chat completions API, without the start that names their format.
+fn images_of(message: &Value) -> Vec<Value> {
+    let pieces = message.get("content").and_then(Value::as_array).into_iter().flatten();
+    let addresses = pieces.filter_map(|piece| piece.pointer("/image_url/url")?.as_str());
+    addresses.filter_map(|address| Some(json!(address.split_once(";base64,")?.1))).collect()
 }
 
 #[cfg(test)]

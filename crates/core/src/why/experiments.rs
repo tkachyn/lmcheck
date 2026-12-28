@@ -19,7 +19,7 @@ use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
 use crate::session::history::{Original, first_new_text, only_earlier, original, similar_word};
 use crate::session::{has_images, is_rules, role, text_of};
-use crate::text::{clean, without_thoughts};
+use crate::text::{clean, mentions, without_thoughts};
 use crate::tools::unusual_field;
 
 /// How many lines of a template about tools are tried.
@@ -307,7 +307,6 @@ impl Investigation<'_> {
             return None;
         }
         let tools: Vec<_> = self.chat.tools.iter().filter_map(tool_name).map(str::to_owned).collect();
-        let contains = |text: &str, words: &str| text.to_lowercase().contains(&words.to_lowercase());
         Some(match self.lab.mistake.clone() {
             // The mark at the end of an answer is no answer.
             Mistake::Empty => Box::new(|text| {
@@ -320,9 +319,9 @@ impl Investigation<'_> {
             Mistake::Lacks(words) if is_tool(&self.chat, &words) => {
                 Box::new(move |text| contains_call(text, &words))
             }
-            Mistake::Lacks(words) => Box::new(move |text| contains(text, &words)),
+            Mistake::Lacks(words) => Box::new(move |text| mentions(text, &words)),
             Mistake::Contains(words) => {
-                Box::new(move |text| !text.trim().is_empty() && !contains(text, &words))
+                Box::new(move |text| !text.trim().is_empty() && !mentions(text, &words))
             }
             _ => return None,
         })

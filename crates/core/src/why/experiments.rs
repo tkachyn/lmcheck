@@ -311,29 +311,36 @@ impl Investigation<'_> {
             Unit::OwnSetting(setting) => Some(format!("\"{}\": {}", setting.name, setting.neutral)),
             _ => None,
         });
-        let fix = Fix {
-            command: Some(values.collect::<Vec<_>>().join(", ")),
-            ..advice(
-                FixKind::Option,
-                "Start the server without this, or let the app send another value.",
-                true,
-            )
-        };
-        let stop = found.iter().find_map(|unit| match unit {
-            Unit::OwnSetting(own) if own.name == OwnSetting::STOP => own.value.as_array(),
+        let command = Some(values.collect::<Vec<_>>().join(", "));
+        let stop = match found.as_slice() {
+            [Unit::OwnSetting(own)] if own.name == OwnSetting::STOP => Some(own),
             _ => None,
-        });
-        let words = stop.map(|words| words.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "));
-        let summary = if words.is_some() && found.len() == 1 {
-            "The answer ends too early, because the server has a stop word: as soon as the model writes it, the server \
-             ends the answer."
-                .to_owned()
-        } else {
-            format!("The model is led to the mistake by {}.", parts::names(&self.chat, &found))
         };
+        let (summary, text) = match stop {
+            Some(stop) => (
+                "The answer ends too early, because the server has a stop word: as soon as the model writes it, the \
+                 server ends the answer."
+                    .to_owned(),
+                if stop.is_native {
+                    "Remove this PARAMETER stop from the Modelfile and create the model again, or let the app send its own \
+                     stop words."
+                } else {
+                    "Start the server without this stop word (--reverse-prompt or -r), or let the app send its own stop \
+                     words."
+                },
+            ),
+            None => (
+                format!("The model is led to the mistake by {}.", parts::names(&self.chat, &found)),
+                "Start the server without this, or let the app send another value.",
+            ),
+        };
+        let words = stop
+            .and_then(|stop| stop.value.as_array())
+            .map(|words| clean(&words.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "), 160));
+        let fix = Fix { command, ..advice(FixKind::Option, text, true) };
         let is_found = self.confirm_as(&found, CauseKind::Settings, summary, fix)?;
         if is_found {
-            self.result.quote = words.map(|words| clean(&words, 160)).or_else(|| self.result.quote.take());
+            self.result.quote = words.or_else(|| self.result.quote.take());
         }
         Ok(is_found)
     }

@@ -114,8 +114,16 @@ impl App {
             let name = clean(&program.to_string_lossy(), 60);
             return Err(InvalidOption::new(format!("there is no program '{name}' to start")));
         }
+        let is_codex = app.name.eq_ignore_ascii_case("codex");
         let mut replaced = Vec::new();
-        for argument in &mut app.arguments {
+        let places = if is_codex {
+            // An address in a prompt stays, and one that is not of a provider has nothing to do with the model.
+            let is_address = |word: &&mut OsString| word.to_string_lossy().contains("base_url");
+            settings_in(&mut app.arguments).into_iter().filter(is_address).collect()
+        } else {
+            app.arguments.iter_mut().collect::<Vec<_>>()
+        };
+        for argument in places {
             if let Some(text) = argument.to_str().and_then(|text| detour.replace(text)) {
                 *argument = text.into();
                 replaced = vec!["the address in its arguments".to_owned()];
@@ -129,7 +137,7 @@ impl App {
         }
         if app.name.eq_ignore_ascii_case("opencode") {
             replaced.extend(app.redirect_opencode(&detour, server)?);
-        } else if app.name.eq_ignore_ascii_case("codex") {
+        } else if is_codex {
             let is_in_arguments = app.arguments != arguments;
             replaced.extend(app.redirect_codex(&detour, server, is_in_arguments)?);
         } else if replaced.is_empty()
@@ -228,16 +236,47 @@ impl App {
         server: &str,
         is_in_arguments: bool,
     ) -> Result<Vec<String>, InvalidOption> {
-        let settings = self.codex_settings(server)?;
+        let words = self.arguments.iter().map_while(|word| word.to_str().filter(|word| *word != "--"));
+        let words: Vec<_> = words.map(str::to_owned).collect();
+        let is_oss = words.iter().any(|word| word == "--oss");
+        let overrides = provider_settings(&mut self.arguments.clone());
+        let names_provider = overrides.iter().any(|setting| setting.starts_with("model_provider="));
+        let is_profile = |word: &String| {
+            word.starts_with("--profile") || word.starts_with("-p") && !word.starts_with("--")
+        };
+        if !is_oss && !is_in_arguments && !names_provider && words.iter().any(is_profile) {
+            return Err(InvalidOption::new(format!(
+                "nothing was started, because lmcheck does not see which provider a\nprofile of Codex uses\n\n\
+                 Name the provider in the command too:\n\n  \
+                 lmcheck record {server} -- codex -c model_provider=NAME --profile ..."
+            )));
+        }
+        let settings = self.codex_settings(server, &overrides)?;
+        let built_in = built_in_of_codex(&words, &settings);
+        let used = settings.get("model_provider").and_then(Value::as_str).unwrap_or("openai");
+        let used = built_in.as_ref().map_or(used, |(provider, _)| provider);
         let empty = Map::new();
         let providers = settings.get("model_providers").and_then(Value::as_object).unwrap_or(&empty);
         let address = |provider: &Value| provider.get("base_url")?.as_str().map(str::to_owned);
         let mut changes = Vec::new();
         let mut names = Vec::new();
+        let mut is_led = is_in_arguments;
         for (id, provider) in providers {
-            if let Some(address) = address(provider).and_then(|address| detour.replace(&address)) {
+            let Some(address) = address(provider).and_then(|address| detour.replace(&address)) else {
+                continue;
+            };
+            // Everybody on this computer can see the arguments of a program.
+            if !address.contains(['@', '?']) {
                 changes.push(format!("{}={{base_url={}}}", in_toml(id), in_toml(&address)));
                 names.push(format!("its provider \"{}\"", clean(id, 60)));
+                is_led |= id == used;
+            } else if id == used {
+                return Err(InvalidOption::new(format!(
+                    "nothing was started, because the base_url of the provider \"{}\"\ncontains a key, which others on \
+                     this computer could see\n\n\
+                     Run this, and set the address it shows in Codex:\n\n  lmcheck record {server}",
+                    clean(id, 60)
+                )));
             }
         }
         let mut added = Vec::new();
@@ -245,36 +284,44 @@ impl App {
             // As one table, because an identifier with a dot cannot be a part of the name of a setting.
             added.extend(["-c".to_owned(), format!("model_providers={{{}}}", changes.join(","))]);
         }
-        let words = self.arguments.iter().map_while(|word| word.to_str().filter(|word| *word != "--"));
-        let words: Vec<_> = words.map(str::to_owned).collect();
-        let mut is_built_in_led = false;
-        if let Some((provider, port)) = built_in_of_codex(&words, &settings) {
+        if let Some((provider, port)) = &built_in {
             if std::env::var_os(CODEX_VARIABLE).is_none_or(|value| value.is_empty())
                 && let Some(address) = detour.replace(&format!("http://localhost:{port}/v1"))
             {
                 self.variables.push((CODEX_VARIABLE.into(), address.into()));
                 names.push(CODEX_VARIABLE.to_owned());
             }
-            is_built_in_led = self.variables.iter().any(|(key, _)| key == CODEX_VARIABLE);
-            if is_built_in_led && !words.iter().any(|word| word == "--oss") {
+            let is_built_in_led = self.variables.iter().any(|(key, _)| key == CODEX_VARIABLE);
+            is_led |= is_built_in_led;
+            if is_built_in_led && !is_oss {
                 // Changes nothing, but without any argument the server in the background would be used.
-                added.extend(["-c".to_owned(), format!("model_provider={}", in_toml(&provider))]);
+                added.extend(["-c".to_owned(), format!("model_provider={}", in_toml(provider))]);
             }
         }
-        if names.is_empty() && !is_in_arguments && !is_built_in_led {
+        if !is_led && changes.is_empty() {
             let known = providers.iter().filter_map(|(id, it)| Some((id, address(it)?)));
             let advice = "(base_url).\nFor its own provider for Ollama, start it with --oss.";
             return Err(no_provider("Codex", server, known, advice));
+        }
+        if !is_led {
+            return Err(InvalidOption::new(format!(
+                "nothing was started, because Codex would use its provider \"{}\",\nbut {server} is the address of {}\n\n\
+                 Choose that one for this run, with its name in place of NAME:\n\n  \
+                 lmcheck record {server} -- codex -c model_provider=NAME",
+                clean(used, 60),
+                names.join(" and ")
+            )));
         }
         self.arguments.splice(0..0, added.into_iter().map(Into::into));
         Ok(names)
     }
 
     /// The settings of Codex as it reads them. They can contain keys, so they are never shown.
-    fn codex_settings(&self, server: &str) -> Result<Value, InvalidOption> {
+    fn codex_settings(&self, server: &str, overrides: &[String]) -> Result<Value, InvalidOption> {
         let mut command = |program: &OsStr| {
             let mut command = Command::new(program);
             command.arg("app-server").envs(self.variables.iter().cloned());
+            command.args(overrides.iter().flat_map(|setting| ["-c", setting]));
             command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
             command
         };
@@ -334,6 +381,31 @@ impl App {
     fn cannot_start(&self, error: &std::io::Error) -> InvalidOption {
         InvalidOption::new(format!("cannot start {}: {error}", self.name))
     }
+}
+
+/// The arguments of Codex that contain a setting, which are those of -c and --config.
+fn settings_in(arguments: &mut [OsString]) -> Vec<&mut OsString> {
+    let mut follows = false;
+    let words = arguments.iter_mut().take_while(|word| *word != "--");
+    let is_setting = |word: &&mut OsString| {
+        let text = word.to_string_lossy();
+        let is_value = follows;
+        follows = !is_value && ["-c", "--config"].contains(&&*text);
+        is_value || text.starts_with("--config=") || text.starts_with("-c") && text.len() > 2
+    };
+    words.filter(is_setting).collect()
+}
+
+/// Those that say which provider Codex uses, without the name of the option.
+fn provider_settings(arguments: &mut [OsString]) -> Vec<String> {
+    let setting = |word: &mut OsString| {
+        let word = word.to_str()?;
+        let setting = word.strip_prefix("--config").or_else(|| word.strip_prefix("-c")).unwrap_or(word);
+        let setting = setting.trim_start_matches('=').trim_start();
+        let is_known = setting.starts_with("model_provider") || setting.starts_with("oss_provider");
+        is_known.then(|| setting.to_owned())
+    };
+    settings_in(arguments).into_iter().filter_map(setting).collect()
 }
 
 /// The provider that Codex uses, if it is one of those that it knows itself, with the port where it looks for it.
@@ -432,14 +504,25 @@ fn unknown_address(name: &str, words: &[OsString], server: &str) -> InvalidOptio
     ))
 }
 
+/// Only the server of an address, because the rest can contain a key.
+fn place_of(address: &str) -> String {
+    let (scheme, rest) = address.split_once("://").unwrap_or(("http", address));
+    let (place, path) = rest.find(['/', '?', '#']).map_or((rest, ""), |end| rest.split_at(end));
+    match place.rsplit('@').next() {
+        Some(place) if !path.contains('@') => format!("{scheme}://{place}"),
+        _ => "an address with a key".to_owned(),
+    }
+}
+
 fn no_provider<'a>(
     app: &str,
     server: &str,
     known: impl Iterator<Item = (&'a String, String)>,
     setting: &str,
 ) -> InvalidOption {
-    let known: Vec<_> =
-        known.map(|(id, address)| format!("\n  {}  {}", clean(id, 60), clean(&address, 200))).collect();
+    let known: Vec<_> = known
+        .map(|(id, address)| format!("\n  {}  {}", clean(id, 60), clean(&place_of(&address), 200)))
+        .collect();
     let known = if known.is_empty() {
         format!("No provider in its settings has an address {setting}")
     } else {

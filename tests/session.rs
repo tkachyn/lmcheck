@@ -428,8 +428,8 @@ fn leads_only_the_right_provider_of_opencode_to_lmcheck() {
 
     Its providers use these:
 
-      cloud  https://example.com/v1
-      local  http://localhost:4567/v1
+      cloud  https://example.com
+      local  http://localhost:4567
     ");
 }
 
@@ -491,9 +491,109 @@ fn leads_only_the_right_provider_of_codex_to_lmcheck() {
 
     Its providers use these:
 
-      cloud  https://example.com/v1
-      my.box  http://localhost:4567/v1
+      cloud  https://example.com
+      my.box  http://localhost:4567
     ");
+}
+
+fn codex_with(folder: &str, provider: &str, address: &str) -> PathBuf {
+    let settings = json!({"id": 1, "result": {"config": {"model_provider": provider, "model_providers": {
+        "cloud": {"base_url": "https://me:secret-key@example.com/secret-path/v1?key=secret-key"},
+        "box": {"base_url": address}}}}});
+    fake_app(folder, "codex", "app-server", &settings, "CODEX_OSS_BASE_URL")
+}
+
+#[test]
+fn an_address_in_a_prompt_for_codex_stays() {
+    let program = codex_with("codex-prompt", "box", "http://localhost:4567/v1");
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("codex-prompt.jsonl");
+    let record = |arguments: &[&str]| {
+        let program = program.to_str().unwrap();
+        lmcheck(&[&["record", "4567", "--save", file.to_str().unwrap(), "--", program], arguments].concat())
+    };
+    let outcome = record(&["exec", "-c", "x.url=http://localhost:4567", "Ask http://localhost:4567/v1"]);
+    let given = outcome.stdout.lines().next().unwrap().replace('"', "");
+    assert!(
+        given.trim().ends_with("exec -c x.url=http://localhost:4567 Ask http://localhost:4567/v1"),
+        "{given}"
+    );
+    assert!(outcome.stderr.starts_with("For this run, its provider \"box\" leads to"), "{}", outcome.stderr);
+    for setting in
+        [&["-c", "a.base_url=http://localhost:4567"][..], &["--config=a.base_url=http://localhost:4567"]]
+    {
+        let outcome = record(setting);
+        let given = outcome.stdout.lines().next().unwrap();
+        assert!(given.contains("a.base_url") && !given.contains("4567"), "{given}");
+    }
+}
+
+#[test]
+fn does_not_start_codex_with_another_provider_or_a_visible_key() {
+    let refuse = |folder: &str, provider: &str, address: &str, port: &str, arguments: &[&str]| {
+        let program = codex_with(folder, provider, address);
+        let outcome = lmcheck(&[&["record", port, "--", program.to_str().unwrap()], arguments].concat());
+        assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""), "{arguments:?}");
+        assert!(!outcome.stderr.contains("secret"), "{}", outcome.stderr);
+        outcome.stderr
+    };
+    let address = "http://localhost:4567/v1";
+    assert_snapshot!(refuse("codex-other", "cloud", address, "4567", &["exec", "Hi"]), @r#"
+    error: nothing was started, because Codex would use its provider "cloud",
+    but http://127.0.0.1:4567 is the address of its provider "box"
+
+    Choose that one for this run, with its name in place of NAME:
+
+      lmcheck record http://127.0.0.1:4567 -- codex -c model_provider=NAME
+    "#);
+    assert_snapshot!(refuse("codex-profile", "box", address, "4567", &["--profile", "work"]), @"
+    error: nothing was started, because lmcheck does not see which provider a
+    profile of Codex uses
+
+    Name the provider in the command too:
+
+      lmcheck record http://127.0.0.1:4567 -- codex -c model_provider=NAME --profile ...
+    ");
+    let address = "http://me:secret-key@localhost:4567/v1";
+    assert_snapshot!(refuse("codex-key", "box", address, "4567", &[]), @r#"
+    error: nothing was started, because the base_url of the provider "box"
+    contains a key, which others on this computer could see
+
+    Run this, and set the address it shows in Codex:
+
+      lmcheck record http://127.0.0.1:4567
+    "#);
+    assert_snapshot!(refuse("codex-address", "box", address, "4568", &[]), @r"
+    error: nothing was started, because Codex has no provider with the address
+    http://127.0.0.1:4568
+
+    Its providers use these:
+
+      cloud  https://example.com
+      box  http://localhost:4567
+    ");
+}
+
+/// A Codex that answers a question about its settings only if it gets the ones in the arguments.
+#[cfg(unix)]
+#[test]
+fn asks_codex_with_the_provider_from_the_arguments() {
+    use std::os::unix::fs::PermissionsExt;
+    let program = codex_with("codex-arguments", "box", "http://localhost:4567/v1");
+    let script = std::fs::read_to_string(&program).unwrap();
+    let script =
+        script.replace("[ \"$1\" = app-server ]", "[ \"$*\" = \"app-server -c model_provider=box\" ]");
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("codex-arguments.jsonl");
+    for arguments in
+        [&["-c", "model_provider=box"][..], &["-p", "work", "--config=model_provider=box", "-c", "a=1"]]
+    {
+        let program = program.to_str().unwrap();
+        let start = ["record", "4567", "--save", file.to_str().unwrap(), "--", program];
+        let outcome = lmcheck(&[&start, arguments].concat());
+        assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+        assert!(outcome.stdout.contains("model_providers={'box'={base_url="), "{}", outcome.stdout);
+    }
 }
 
 #[test]

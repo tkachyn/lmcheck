@@ -25,6 +25,10 @@ For the last kind, give the address of the server as you always do:
 OPENAI_BASE_URL=http://127.0.0.1:11434/v1 lmcheck record 11434 -- python agent.py
 ```
 
+Codex has to use the provider with this address. If it is not the usual one, choose it for this run with
+`-c model_provider=NAME`. lmcheck does not read the file of a `--profile`, so there the provider has to be named like
+this too. A provider with a key in its `base_url` cannot be used this way.
+
 When the app ends, lmcheck lists the answers and asks which one was wrong. The exit code is that of the app, so this can
 also run in a script.
 

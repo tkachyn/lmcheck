@@ -481,8 +481,11 @@ fn a_tool_that_nobody_describes_or_that_lost_its_values_is_to_blame() {
     assert!(summary.contains("described only as \"GET /api/v1/records\""), "{summary}");
 
     let server = FakeServer::llama_server(healthy, |prompt, _| {
-        let queue = if prompt.contains("HW-DESK") { "HW-DESK" } else { "IT-Laptops" };
-        with("ticket", &json!({"queue": queue, "employee": "77120", "text": "The screen is cracked."}))
+        // It likes its own name better, and would write the right one into any field that asks for it.
+        let is_known = prompt.contains("HW-DESK") && !prompt.contains("IT-Laptops");
+        let queue = if is_known { "HW-DESK" } else { "IT-Laptops" };
+        let text = if prompt.contains("cracked.\",\"HW-DESK") { "HW-DESK" } else { "The screen is cracked." };
+        with("ticket", &json!({"queue": queue, "employee": "77120", "text": text}))
     });
     let mut ticket = tool("ticket");
     let text = json!({"type": "string"});
@@ -495,6 +498,7 @@ fn a_tool_that_nobody_describes_or_that_lost_its_values_is_to_blame() {
         &json!({"queue": "IT-Laptops", "employee": "77120", "text": "The screen is cracked."}),
     );
     let explanation = ask(&server, &request, &recorded, &expected("HW-DESK"));
+    assert_eq!(explanation.cause.as_ref().unwrap().level, Level::Likely);
     let summary = cause(&explanation).1;
     assert!(summary.contains("make up the value of queue in the tool ticket"), "{summary}");
 }

@@ -10,7 +10,7 @@ use crate::checks::calls_in;
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::options::tool_name;
-use crate::report::FixKind;
+use crate::report::{FixKind, Level};
 use crate::session::{is_rules, text_of};
 use crate::text::{clean, mentions};
 
@@ -74,23 +74,32 @@ impl Investigation<'_> {
                 let Some(value) = value.as_str() else { continue };
                 let schema = self.chat.tools.get(tool).and_then(|tool| tool.pointer(&place_of(field)));
                 let is_free = schema.is_some_and(|schema| schema.get("enum").is_none() && schema.is_object());
-                if is_free && !value.is_empty() && !parts::has_words(&self.chat, value) {
+                // What is missing is a name, so a sentence has another purpose.
+                let is_name = !value.is_empty() && !value.contains(char::is_whitespace);
+                if is_free && is_name && !parts::has_words(&self.chat, value) {
                     invented.push((tool, call.name.clone(), field.clone(), value.to_owned()));
                 }
             }
         }
-        invented.sort_by_key(|(.., value)| value.split_whitespace().count());
         for (tool, name, field, value) in invented.into_iter().take(MOST) {
-            let mut chat = self.chat.clone();
-            let place = chat.tools.get_mut(tool).and_then(|tool| tool.pointer_mut(&place_of(&field)));
-            if let Some(fields) = place.and_then(Value::as_object_mut) {
-                fields.insert("enum".to_owned(), json!([value, words]));
-            }
+            let allow = |values: Value| {
+                let mut chat = self.chat.clone();
+                let place = chat.tools.get_mut(tool).and_then(|tool| tool.pointer_mut(&place_of(&field)));
+                if let Some(fields) = place.and_then(Value::as_object_mut) {
+                    fields.insert("enum".to_owned(), values);
+                }
+                chat
+            };
+            let (both, only) = (allow(json!([value, words])), allow(json!([words])));
             let (name, field) = (clean(&name, 60), clean(&field, 60));
             let change = format!(
                 "With its own value and the right one to choose from, for {field} in the tool {name}"
             );
-            if self.try_change(&chat, change)? {
+            let is_chosen = self.try_change(&both, change)?;
+            // The model may like its own name better. Without it, the choice proves nothing, but it shows that the
+            // rest of the call is right.
+            let change = format!("With only the right value allowed, for {field} in the tool {name}");
+            if is_chosen || self.try_change(&only, change)? {
                 self.conclude(
                     CauseKind::Tools,
                     format!(
@@ -103,6 +112,9 @@ impl Investigation<'_> {
                         true,
                     ),
                 );
+                if let Some(cause) = self.result.cause.as_mut().filter(|_| !is_chosen) {
+                    cause.level = Level::Likely;
+                }
                 return Ok(true);
             }
         }

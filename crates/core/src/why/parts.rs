@@ -219,9 +219,21 @@ pub(crate) fn with_missing_tool(chat: &Chat, name: &str) -> Option<Chat> {
     Some(chat)
 }
 
-/// The request with sentences that say nothing in place of these messages, each as long as the text that it replaces.
-pub(crate) fn with_filler(chat: &Chat, units: &[Unit]) -> Chat {
+/// How long a text that says nothing is, compared with the one that it replaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Length {
+    /// At least as long for a model. Plain words need fewer tokens than numbers and code.
+    Same,
+    Quarter,
+}
+
+/// The request with sentences that say nothing in place of these texts.
+pub(crate) fn with_filler(chat: &Chat, units: &[Unit], length: Length) -> Chat {
     const FILLER: &str = "The weather was mild that day, and nothing special happened in the small town. ";
+    let resized = |letters: usize| match length {
+        Length::Same => letters * 4 / 3,
+        Length::Quarter => letters / 4,
+    };
     let mut chat = chat.clone();
     for unit in units {
         let (Unit::Message(index) | Unit::Lines(index, ..)) = unit else { continue };
@@ -230,8 +242,7 @@ pub(crate) fn with_filler(chat: &Chat, units: &[Unit]) -> Chat {
             if let Unit::Lines(_, start, end) = unit { (*start, *end) } else { (0, usize::MAX) };
         let lines = text.lines().enumerate().map(|(line, text)| {
             if (start..end).contains(&line) {
-                // Plain words need fewer tokens than numbers and code.
-                FILLER.chars().cycle().take(text.chars().count() * 4 / 3).collect()
+                FILLER.chars().cycle().take(resized(text.chars().count())).collect()
             } else {
                 text.to_owned()
             }

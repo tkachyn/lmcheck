@@ -59,6 +59,8 @@ pub(crate) struct Investigation<'a> {
     /// Whether the model also makes the mistake if it gets the prompt without a chat API.
     pub(super) has_mistake_in_prompt: Cell<bool>,
     question: &'a Question,
+    /// Whether the mistake went away without a part, but not with a text that says nothing in its place.
+    pub(super) may_be_too_long: bool,
     /// A change that helps without telling why, for the case that nothing explains the mistake.
     helps: Option<Fix>,
     /// Lines with the same kind of data as the right answer, by message and line. They are not wrong.
@@ -96,6 +98,7 @@ impl<'a> Investigation<'a> {
             engine,
             lab,
             spare: Vec::new(),
+            may_be_too_long: false,
             sight,
             chat,
             turn,
@@ -219,6 +222,7 @@ impl<'a> Investigation<'a> {
             // leave something out.
             || self.is_smaller_model()
             || self.search_conversation()?
+            || self.is_too_long()?
             // Before the tools themselves: a tool that is described wrongly should be corrected, not switched off.
             || self.search_descriptions()?
             || self.search_tools()?

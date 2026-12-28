@@ -4,7 +4,7 @@
 //! tips it, because the request got shorter, or because something else on the server changed in the meantime.
 
 use super::investigation::{Investigation, advice};
-use super::parts::{self, Unit};
+use super::parts::{self, Length, Unit};
 use super::search::is_fewer;
 use super::{CauseKind, Trial};
 use crate::Progress;
@@ -85,7 +85,7 @@ impl Investigation<'_> {
             return Ok(Reason::Content);
         }
         let is_filler_enough = if has_filler {
-            let filled = [parts::with_filler(&parts::without(&self.chat, &calls), &texts)];
+            let filled = [parts::with_filler(&parts::without(&self.chat, &calls), &texts, Length::Same)];
             self.are_usually_right("With a text that says nothing in its place, just as long", &filled)?
         } else {
             None
@@ -98,6 +98,7 @@ impl Investigation<'_> {
             (Some(true), _) => self.blame_doubt("leaving out any small part of the conversation"),
             (_, Some(true)) => return Ok(Reason::Content),
             _ => {
+                self.may_be_too_long |= is_filler_enough == Some(false);
                 let names = parts::names(&self.chat, found);
                 self.rule_out(&format!(
                     "The mistake is gone without {names}, but not if a text that says nothing takes its place. So it is \
@@ -107,6 +108,30 @@ impl Investigation<'_> {
             }
         }
         Ok(Reason::Another)
+    }
+
+    /// Whether the conversation is too long, whatever it says. Compares two in which every text says nothing, except for the
+    /// last message and what the answer needs: one as long as the real one, and a short one.
+    pub(super) fn is_too_long(&mut self) -> Result<bool, Failure> {
+        let letters = parts::letters(&self.chat, &parts::texts(&self.chat));
+        if !self.may_be_too_long || letters < SHORT {
+            return Ok(false);
+        }
+        let units: Vec<_> =
+            parts::pieces(&self.chat).into_iter().filter(|unit| !self.is_needed(unit)).collect();
+        let long = [parts::with_filler(&self.chat, &units, Length::Same)];
+        let change = "With texts that say nothing in place of the conversation, just as long";
+        if self.are_usually_right(change, &long)? != Some(false) {
+            return Ok(false);
+        }
+        let short = parts::with_filler(&self.chat, &units, Length::Quarter);
+        let change = "With texts that say nothing in place of the conversation, a quarter as long";
+        let counts = self.lab.count(&short, change)?;
+        let is_reason = self.judge(change.to_owned(), counts)?;
+        if is_reason {
+            self.blame_length(letters >= LONG);
+        }
+        Ok(is_reason)
     }
 
     fn blame_length(&mut self, is_long: bool) {

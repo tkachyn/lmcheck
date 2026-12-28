@@ -221,7 +221,6 @@ fn run(number: u64, fault: Fault) -> (Explanation, Verdict) {
 fn a_wrong_cause_is_rare_in_a_chat() {
     check(&FAULTS, run, |fault| match fault {
         Fault::Weak | Fault::Forgetful | Fault::Undecided => 0,
-        Fault::TooLong => 70,
         _ => 90,
     });
 }

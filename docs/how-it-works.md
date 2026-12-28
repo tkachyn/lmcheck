@@ -30,7 +30,8 @@ lmcheck counts: it lets the model answer several times before and after each cha
      end the mistake, the model is undecided, and any change would look like the cause.
    - Leaving out another part of the same size must not be enough either. If there is no such part, or leaving it out
      helps as well, a text that says nothing takes the place of the part that was found. If the mistake then stays, what
-     the part says is not the reason: the conversation is too long for the model.
+     the part says is not the reason: the conversation is too long for the model. To be sure, all of it is replaced by
+     text that says nothing, once as long as before and once a quarter as long.
    - The unchanged request, sent once more at the end, must still go wrong.
    - A row of a table is not wrong because the model took its answer from there. If the right answer is in another row
      of the same table, lmcheck says that the two were mixed up, and goes on searching.

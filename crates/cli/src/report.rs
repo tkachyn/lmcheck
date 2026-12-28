@@ -47,17 +47,7 @@ pub fn last() -> Result<String, InvalidOption> {
 
 fn markdown(explanation: &Explanation) -> String {
     let cell = |text: &str| clean(text, 600).replace('|', "\\|");
-    let mistake = match &explanation.mistake {
-        // They can come from the conversation.
-        Some(mistake) if mistake.id == "contains-words" && mistake.summary.contains('"') => {
-            "wrote something wrong"
-        }
-        Some(mistake) if mistake.id == "lacks-words" && mistake.summary.contains('"') => {
-            "did not write what was expected"
-        }
-        Some(mistake) => &mistake.summary,
-        None => "made a mistake",
-    };
+    let mistake = explanation.mistake.as_ref().map_or("made a mistake", |mistake| &mistake.summary);
     let mut text = format!("**The model {}**\n\n| | |\n| --- | --- |\n", cell(mistake));
     let mut row = |name: &str, value: &str| text += &format!("| {name} | {} |\n", cell(value));
     if let Some(cause) = &explanation.cause {

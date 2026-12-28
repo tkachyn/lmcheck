@@ -62,6 +62,8 @@ pub(crate) struct Investigation<'a> {
     has_arrived: bool,
     /// Whether an answer without a tool only repeats what was said before.
     pub(super) is_known: bool,
+    /// Whether a description of a tool helps, but a rule could be wrong as well.
+    pub(super) may_be_undescribed: bool,
     /// Whether the model also makes the mistake if it gets the prompt without a chat API.
     pub(super) has_mistake_in_prompt: Cell<bool>,
     question: &'a Question,
@@ -126,6 +128,7 @@ impl<'a> Investigation<'a> {
             recorded,
             has_arrived: false,
             is_known: false,
+            may_be_undescribed: false,
             has_mistake_in_prompt: Cell::new(false),
             question,
             helps: None,
@@ -262,7 +265,7 @@ impl<'a> Investigation<'a> {
             || (self.is_very_small() && self.is_damaged()?)
             // Few answers, and often most of the prompt stays the same, which matters if a prompt takes a minute.
             || (parts::has_mixed_results(&self.chat) && self.name_results()?)
-            || self.describe_tool()?
+            || self.describe_tool(true)?
             || self.offer_values()?
             || self.try_suspects()?
             || self.swap_words()?
@@ -288,6 +291,7 @@ impl<'a> Investigation<'a> {
             || self.leave_out_all_tools()?
             || self.search_last_message()?
             || self.search_system_prompt()?
+            || self.describe_tool(false)?
             || self.search_whole_request()?
             || self.allow_an_answer()?
             || self.search_other_forms()?

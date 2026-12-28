@@ -542,6 +542,17 @@ fn a_tool_without_a_description_is_not_blamed_for_a_wrong_rule() {
     let request = json!({"messages": messages, "tools": [undescribed("orders"), undescribed("archive")]});
     let explanation = ask(&server, &request, &call("archive", "{\"path\": \"40117\"}"), &expected("orders"));
     assert!(cause(&explanation).1.contains("line 2 of the system prompt"), "{explanation:#?}");
+
+    // This one only guesses, and guesses right if the request is short.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_right = prompt.contains("For questions like") || !prompt.contains("You help the sales team");
+        call(if is_right { "orders" } else { "archive" }, "{\"path\": \"40117\"}")
+    });
+    let rules = "You help the sales team, which works in four countries, and nobody else.";
+    let messages = json!([say("system", rules), say("user", "What is the state of 40117?")]);
+    let request = json!({"messages": messages, "tools": [undescribed("orders"), undescribed("archive")]});
+    let explanation = ask(&server, &request, &call("archive", "{\"path\": \"40117\"}"), &expected("orders"));
+    assert!(cause(&explanation).1.contains("it has no description"), "{explanation:#?}");
 }
 
 #[test]

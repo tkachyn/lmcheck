@@ -217,21 +217,28 @@ impl Investigation<'_> {
         Ok(false)
     }
 
-    /// Gives a tool a description that says what it is for, if it has none that says more than its name.
-    pub(super) fn describe_tool(&mut self) -> Result<bool, Failure> {
+    /// Gives a tool a description that says what it is for, if it has none that says more than its name. The first time,
+    /// it leaves the case open if a wrong rule is possible as well. The second time, no such rule was found.
+    pub(super) fn describe_tool(&mut self, is_first: bool) -> Result<bool, Failure> {
+        if !is_first && !self.may_be_undescribed {
+            return Ok(false);
+        }
         let Mistake::Lacks(words) = self.lab.mistake.clone() else { return Ok(false) };
         let Some(tool) = self.chat.tools.iter().position(|tool| tool_name(tool) == Some(&words)) else {
             return Ok(false);
         };
-        let asked = parts::question(&self.chat).and_then(|index| self.chat.messages.get(index)).cloned();
-        let question = asked.as_ref().and_then(text_of);
-        let (Some(definition), Some(asked), Some(question)) = (self.chat.tools.get(tool), asked, question)
-        else {
+        let question = parts::question(&self.chat).and_then(|index| text_of(self.chat.messages.get(index)?));
+        let (Some(definition), Some(question)) = (self.chat.tools.get(tool), question) else {
             return Ok(false);
         };
         let description = definition.pointer("/function/description").and_then(Value::as_str);
         let description = description.unwrap_or_default().to_owned();
         if !says_nothing(&description, &words) {
+            return Ok(false);
+        }
+        // A description can also outweigh a rule or an example that leads to another tool. Such a text has to name it.
+        if is_first && self.speaks_of_called_tool(&words) {
+            self.may_be_undescribed = true;
             return Ok(false);
         }
         let mut chat = self.chat.clone();
@@ -243,13 +250,6 @@ impl Investigation<'_> {
         }
         let name = clean(&words, 60);
         if !self.try_change(&chat, format!("With a description that says what {name} is for"))? {
-            return Ok(false);
-        }
-        // Such a description can also outweigh a wrong rule. Then the model does better without the rest of the request.
-        let bare = Chat { messages: vec![asked], ..self.chat.clone() };
-        if self.chat.messages.len() > 1
-            && self.lab.may_help(&bare, "With nothing but the question and the tools")?
-        {
             return Ok(false);
         }
         let what = if description.trim().is_empty() {
@@ -265,6 +265,21 @@ impl Investigation<'_> {
         // The description that was tried speaks of this very question, which is more than an app can say.
         self.is_only_likely();
         Ok(true)
+    }
+
+    /// Whether the conversation has a word from the name of the tool that was called instead of this one.
+    fn speaks_of_called_tool(&self, wanted: &str) -> bool {
+        let words = |name: &str| -> Vec<String> {
+            let words = name.split(|letter: char| !letter.is_alphanumeric()).filter(|word| word.len() > 2);
+            words.map(str::to_lowercase).collect()
+        };
+        let calls = self.lab.recorded.iter().flat_map(|answer| &answer.calls);
+        let mut called = calls.flat_map(|call| words(&call.name));
+        let wanted = words(wanted);
+        called.any(|word| {
+            !wanted.contains(&word)
+                && self.chat.messages.iter().any(|message| message.to_string().to_lowercase().contains(&word))
+        })
     }
 
     /// Whether every answer is a complete call that arrived as text. For servers that do not show what the model wrote.

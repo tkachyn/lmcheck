@@ -5,6 +5,7 @@
 //! makes the mistake go away more often than luck would is the cause.
 
 mod added;
+mod clean;
 mod controls;
 mod edits;
 mod experiments;

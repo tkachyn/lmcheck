@@ -218,6 +218,12 @@ impl Engine for LlamaServer<'_> {
             "n_predict": settings.max_tokens, "return_tokens": true, "stream": false,
         });
         let model = self.model;
+        if let (true, Some(fields)) = (settings.is_neutral, body.as_object_mut()) {
+            fields.extend(Writing::usual());
+            for name in ["dry_multiplier", "xtc_probability", "dynatemp_range"] {
+                fields.insert(name.into(), json!(0.0));
+            }
+        }
         if let (Some(model), Some(fields)) = (model, body.as_object_mut()) {
             fields.insert("model".into(), json!(model));
         }

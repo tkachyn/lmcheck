@@ -93,7 +93,7 @@ pub(crate) fn remembers(tasks: &Tasks) -> Result<Option<bool>, Failure> {
 /// Lets the model go on with an answer. Nothing if the server cannot do that.
 pub(crate) fn go_on(engine: &dyn Engine, chat: &Chat, beginning: &str) -> Answer {
     let Ok(prompt) = engine.render(chat)? else { return Ok(None) };
-    let settings = Writing { seed: 1, temperature: 0.0, max_tokens: ANSWER_TOKENS.into() };
+    let settings = Writing { seed: 1, temperature: 0.0, max_tokens: ANSWER_TOKENS.into(), is_neutral: false };
     Ok(engine.write(&(prompt + beginning), &settings)?.ok())
 }
 

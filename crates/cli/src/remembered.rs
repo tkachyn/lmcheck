@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use culp_core::{ErrorCode, Failure, HttpTransport, InvalidOption, Options, Reply, Request, Transport};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::session::{cannot_write, create_private};
 
@@ -112,6 +113,15 @@ impl Remembered {
     }
 }
 
+/// What a page of the server says, without what is new with every start or changes with use.
+fn settings_in(reply: &Reply) -> String {
+    let mut page: Value = serde_json::from_slice(&reply.body).unwrap_or_default();
+    if let Some(fields) = page.as_object_mut() {
+        fields.retain(|name, _| !["media_marker", "is_sleeping"].contains(&name.as_str()));
+    }
+    page.to_string()
+}
+
 impl Transport for Remembered {
     fn send(&self, request: &Request) -> Result<Reply, Failure> {
         let body = request.body.as_ref().map(ToString::to_string);
@@ -119,7 +129,7 @@ impl Transport for Remembered {
             let reply = self.server.send(request)?;
             // Other pages change with every request.
             if ["/props", "/api/version", "/api/show"].contains(&request.path.as_str()) {
-                reply.body.hash(&mut *self.state.borrow_mut());
+                settings_in(&reply).hash(&mut *self.state.borrow_mut());
             }
             return Ok(reply);
         }

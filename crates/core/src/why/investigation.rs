@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 
+use super::clean::Area;
 use super::experiments::CALL_MARKS;
 use super::lab::{Lab, MOST_TOKENS};
 use super::losses::{Arrival, Losses, Sight, added_tokens, into_last_message};
@@ -182,6 +183,125 @@ impl<'a> Investigation<'a> {
         }
     }
 
+    /// For a mistake that is gone on another way to the model, with the same conversation. `is_replaced` tells whether the
+    /// expected words do not arrive, and `is_changed` whether something in between changes the request.
+    fn search_way(&mut self, (is_replaced, is_changed): (bool, bool)) -> Result<bool, Failure> {
+        Ok((is_replaced && self.explain_replaced()?)
+            || self.is_spoiled_in_pieces()?
+            || self.has_mixed_up_name()?
+            || (is_changed && self.compare_with_written()?)
+            || self.has_unknown_marks()?
+            || self.try_usual_field()?
+            || self.restore_thoughts()?
+            || self.try_without_empty_texts()?
+            || self.search_settings()?
+            || self.search_own_settings()?
+            || self.allow_expected()?
+            || self.search_rules()?
+            || (!is_changed && self.compare_with_written()?)
+            || self.is_call_not_read()
+            || self.is_answer_in_thoughts()?
+            || (self.lab.mistake != Mistake::Marks && self.try_other_format()?)
+            || self.search_added_text()?)
+    }
+
+    /// For a mistake that the model also makes on another way. Then the template, the parser and the settings of the server
+    /// are not to blame.
+    fn search_content(&mut self) -> Result<bool, Failure> {
+        Ok(self.has_lost_data()
+            || self.has_cut_result()
+            || self.restore_letters()?
+            || self.fill_placeholder()?
+            || self.has_empty_part()?
+            || self.has_no_question()
+            || self.allow_expected()?
+            || self.restore_history()?
+            || self.restore_thoughts()?
+            || self.restore_own_rules()?
+            || self.search_settings()?
+            || (self.is_very_small() && self.is_damaged()?)
+            || (parts::has_mixed_results(&self.chat) && self.name_results()?)
+            || self.describe_tool(true)?
+            || self.search_used_field()?
+            || self.offer_values()?
+            || self.try_suspects()?
+            || self.swap_words()?
+            || self.search_rules()?
+            || self.offer_missing_tool()?
+            || (!self.is_very_small() && self.is_damaged()?)
+            || (!parts::has_mixed_results(&self.chat) && self.name_results()?)
+            || self.is_smaller_model()
+            || self.search_parts()?)
+    }
+
+    /// For a server that offers no other way, or if that did not show a clear difference.
+    ///
+    /// First comes what is certain or quick. What the server does comes before what the app says, because a request that is
+    /// shorter can hide a fault of the server. A search that leaves out a whole part comes after those that only correct
+    /// it, and the longest search comes last.
+    fn search_everywhere(&mut self, (is_replaced, is_changed): (bool, bool)) -> Result<bool, Failure> {
+        Ok((is_replaced && self.explain_replaced()?)
+            || self.has_lost_data()
+            || self.has_cut_result()
+            || self.restore_letters()?
+            || self.fill_placeholder()?
+            || self.has_empty_part()?
+            || self.has_no_question()
+            || self.allow_expected()?
+            || self.is_spoiled_in_pieces()?
+            || self.has_mixed_up_name()?
+            // If a program in between changes the request, everything else that helps may only do so by accident.
+            || (is_changed && self.compare_with_written()?)
+            || self.has_unknown_marks()?
+            || self.try_usual_field()?
+            || self.restore_history()?
+            || self.restore_thoughts()?
+            || self.try_without_empty_texts()?
+            || self.restore_own_rules()?
+            || self.search_settings()?
+            || self.search_own_settings()?
+            // A model that keeps so little of its numbers is under suspicion, and everything else would take long with it.
+            || (self.is_very_small() && self.is_damaged()?)
+            // Few answers, and often most of the prompt stays the same, which matters if a prompt takes a minute.
+            || (parts::has_mixed_results(&self.chat) && self.name_results()?)
+            || self.describe_tool(true)?
+            || self.search_used_field()?
+            || self.offer_values()?
+            || self.try_suspects()?
+            || self.swap_words()?
+            // Without its type, a number may arrive as it is, but the type is right.
+            || (self.is_rounded() && self.compare_with_written()?)
+            || self.search_rules()?
+            || (!is_changed && self.compare_with_written()?)
+            || self.is_call_not_read()
+            || self.is_answer_in_thoughts()?
+            || (self.lab.mistake != Mistake::Marks && self.try_other_format()?)
+            || self.search_added_text()?
+            || self.offer_missing_tool()?
+            || (!self.is_very_small() && self.is_damaged()?)
+            || (!parts::has_mixed_results(&self.chat) && self.name_results()?)
+            // Every shorter request is easier for a model that is too small. So this comes before the searches that only
+            // leave something out.
+            || self.is_smaller_model()
+            || self.search_parts()?)
+    }
+
+    /// Leaves out what the app says, part by part.
+    fn search_parts(&mut self) -> Result<bool, Failure> {
+        Ok(self.search_conversation()?
+            || self.is_too_long()?
+            // Before the tools themselves: a tool that is described wrongly should be corrected, not switched off.
+            || self.search_descriptions()?
+            || self.search_tools()?
+            || self.leave_out_all_tools()?
+            || self.search_last_message()?
+            || self.search_system_prompt()?
+            || self.describe_tool(false)?
+            || self.search_whole_request()?
+            || self.allow_an_answer()?
+            || self.search_other_forms()?)
+    }
+
     /// What can be wrong with an answer without a tool whether or not the question needed one.
     fn is_call_lost(&mut self) -> Result<bool, Failure> {
         if self.compare_with_written()? || self.try_other_format()? {
@@ -258,69 +378,16 @@ impl<'a> Investigation<'a> {
             None if self.has_arrived => self.rule_out(everything_arrived(&self.chat)),
             _ => {}
         }
-        // First what is certain or quick. What the server does comes before what the app says, because a request that is
-        // shorter can hide a fault of the server. A search that leaves out a whole part comes after those that only
-        // correct it, and the longest search comes last.
         if self.lab.mistake == Mistake::NoTool {
             _ = self.is_call_lost()? || self.is_known_already();
             return Ok(());
         }
-        if (is_replaced && self.explain_replaced()?)
-            || self.has_lost_data()
-            || self.has_cut_result()
-            || self.restore_letters()?
-            || self.fill_placeholder()?
-            || self.has_empty_part()?
-            || self.has_no_question()
-            || self.allow_expected()?
-            || self.is_spoiled_in_pieces()?
-            || self.has_mixed_up_name()?
-            // If a program in between changes the request, everything else that helps may only do so by accident.
-            || (is_changed && self.compare_with_written()?)
-            || self.has_unknown_marks()?
-            || self.try_usual_field()?
-            || self.restore_history()?
-            || self.restore_thoughts()?
-            || self.try_without_empty_texts()?
-            || self.restore_own_rules()?
-            || self.search_settings()?
-            || self.search_own_settings()?
-            // A model that keeps so little of its numbers is under suspicion, and everything else would take long with it.
-            || (self.is_very_small() && self.is_damaged()?)
-            // Few answers, and often most of the prompt stays the same, which matters if a prompt takes a minute.
-            || (parts::has_mixed_results(&self.chat) && self.name_results()?)
-            || self.describe_tool(true)?
-            || self.search_used_field()?
-            || self.offer_values()?
-            || self.try_suspects()?
-            || self.swap_words()?
-            // Without its type, a number may arrive as it is, but the type is right.
-            || (self.is_rounded() && self.compare_with_written()?)
-            || self.search_rules()?
-            || (!is_changed && self.compare_with_written()?)
-            || self.is_call_not_read()
-            || self.is_answer_in_thoughts()?
-            || (self.lab.mistake != Mistake::Marks && self.try_other_format()?)
-            || self.search_added_text()?
-            || self.offer_missing_tool()?
-            || (!self.is_very_small() && self.is_damaged()?)
-            || (!parts::has_mixed_results(&self.chat) && self.name_results()?)
-            // Every shorter request is easier for a model that is too small. So this comes before the searches that only
-            // leave something out.
-            || self.is_smaller_model()
-            || self.search_conversation()?
-            || self.is_too_long()?
-            // Before the tools themselves: a tool that is described wrongly should be corrected, not switched off.
-            || self.search_descriptions()?
-            || self.search_tools()?
-            || self.leave_out_all_tools()?
-            || self.search_last_message()?
-            || self.search_system_prompt()?
-            || self.describe_tool(false)?
-            || self.search_whole_request()?
-            || self.allow_an_answer()?
-            || self.search_other_forms()?
-        {
+        let is_found = match self.find_area()? {
+            Area::Way => self.search_way((is_replaced, is_changed))? || self.blame_way()?,
+            Area::Content => self.search_content()?,
+            Area::Unknown => self.search_everywhere((is_replaced, is_changed))?,
+        };
+        if is_found {
             return Ok(());
         }
         let knows = knows_simple_things(&self.lab)?;

@@ -1,0 +1,102 @@
+//! Faults that no search knows, on the way between the app and the model.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+#[path = "support/made_up.rs"]
+mod made_up;
+
+use culp_core::{CauseKind, Explanation};
+use made_up::{FakeServer, ask, call, cause, expected, say, text, tool};
+use serde_json::{Value, json};
+
+const MARKS: &[&str] = &["<|im_start|>", "<|im_end|>"];
+const SECOND: &str = "On a second way to the model: without the template and the settings of the server";
+
+fn chat_ml(body: &Value) -> Result<String, &'static str> {
+    let tools = body["tools"].as_array().into_iter().flatten().map(|tool| format!("{tool}\n"));
+    let messages = body["messages"].as_array().unwrap().iter();
+    let messages = messages.map(|message| {
+        format!(
+            "<|im_start|>{}\n{}<|im_end|>\n",
+            message["role"].as_str().unwrap(),
+            message["content"].as_str().unwrap()
+        )
+    });
+    Ok(tools.chain(messages).collect::<String>() + "<|im_start|>assistant\n")
+}
+
+fn server(template: fn(&Value) -> Result<String, &'static str>, model: fn(&str, u64) -> Value) -> FakeServer {
+    FakeServer { marks: MARKS, ..FakeServer::llama_server(template, model) }
+}
+
+fn request() -> Value {
+    let rules = "You help in a shop.\nThe shop closes at 18:30.\nBe short.";
+    json!({"messages": [say("system", rules), say("user", "When do you close?")]})
+}
+
+fn second_way(explanation: &Explanation) -> (u32, u32) {
+    let trial = explanation.trials.iter().find(|trial| trial.change == SECOND).unwrap();
+    (trial.mistakes, trial.answers)
+}
+
+/// Knows the time if it is told, unless something unusual is in the way.
+fn clerk(prompt: &str, _: u64) -> Value {
+    let is_fine = prompt.contains("closes at 18:30") && !prompt.contains("~~") && !prompt.contains("<quirk>");
+    text(if is_fine { "We close at 18:30." } else { "We close at noon." })
+}
+
+#[test]
+fn a_template_that_nobody_has_seen_before_is_found() {
+    /// Everything arrives, but with a line of its own that is as long as nothing.
+    fn odd(body: &Value) -> Result<String, &'static str> {
+        Ok(chat_ml(body)?.replace("<|im_start|>user", "<|im_start|>~~user"))
+    }
+    let explanation = ask(&server(odd, clerk), request(), &expected("18:30"));
+    assert_eq!(second_way(&explanation), (0, 5));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::WrongFormat, "{explanation:#?}");
+    assert!(summary.contains("template"), "{summary}");
+}
+
+#[test]
+fn a_setting_that_the_server_does_not_show_is_found() {
+    let server = FakeServer { quirk: "<quirk>", ..server(chat_ml, clerk) };
+    let explanation = ask(&server, request(), &expected("18:30"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Settings, "{explanation:#?}");
+    assert!(summary.contains("same prompt"), "{summary}");
+}
+
+#[test]
+fn a_fault_in_what_the_app_says_is_wrong_on_both_ways() {
+    let mut request = request();
+    request["messages"][0]["content"] = json!("You help in a shop.\nThe shop closes at 17:00.\nBe short.");
+    let server = server(chat_ml, |prompt, _| {
+        let time = ["18:30", "17:00"].into_iter().find(|time| prompt.contains(&format!("closes at {time}")));
+        text(&time.map_or("Ask the owner.".to_owned(), |time| format!("We close at {time}.")))
+    });
+    let explanation = ask(&server, request, &expected("18:30"));
+    assert_eq!(second_way(&explanation), (3, 3));
+    assert_eq!(cause(&explanation).0, CauseKind::Conversation, "{explanation:#?}");
+}
+
+#[test]
+fn a_call_is_read_on_the_second_way_as_well() {
+    fn odd(body: &Value) -> Result<String, &'static str> {
+        Ok(chat_ml(body)?.replace("<|im_start|>user", "<|im_start|>~~user"))
+    }
+    let model = |prompt: &str, _| {
+        if prompt.contains("~~") { text("I cannot read files.") } else { call("read", "{\"path\": \"a\"}") }
+    };
+    let request = json!({"messages": [say("user", "Read a.")], "tools": [tool("read"), tool("write")]});
+    let explanation = ask(&server(odd, model), request, &expected("read"));
+    assert_eq!(second_way(&explanation), (0, 5));
+    assert_eq!(cause(&explanation).0, CauseKind::WrongFormat, "{explanation:#?}");
+}
+
+#[test]
+fn a_model_that_is_too_weak_is_not_blamed_on_the_way() {
+    let model = |_: &str, _| text("We close at noon.");
+    let explanation = ask(&server(chat_ml, model), request(), &expected("18:30"));
+    assert_eq!(second_way(&explanation), (3, 3));
+    assert!(explanation.cause.is_none(), "{explanation:#?}");
+}

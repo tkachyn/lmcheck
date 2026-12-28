@@ -135,6 +135,19 @@ pub(crate) struct Chat {
     pub context: Option<u64>,
 }
 
+impl Writing {
+    /// Usual values for all settings except for the temperature, in the words that both engines share.
+    fn usual() -> Map<String, Value> {
+        /// An empty list would mean the stop words of the server.
+        const NEVER_WRITTEN: &str = "<|no-stop-word|>";
+        let settings = serde_json::json!({
+            "top_k": 40, "top_p": 0.95, "min_p": 0.05, "typical_p": 1.0, "repeat_penalty": 1.0,
+            "presence_penalty": 0.0, "frequency_penalty": 0.0, "mirostat": 0, "stop": [NEVER_WRITTEN],
+        });
+        settings.as_object().cloned().unwrap_or_default()
+    }
+}
+
 impl OwnSetting {
     /// Those of the known settings that the server has changed. `value_of` gives the value that it uses.
     /// The name of [`stop`](Self::stop).
@@ -230,6 +243,8 @@ pub(crate) struct Writing {
     pub seed: u32,
     pub temperature: f64,
     pub max_tokens: u64,
+    /// Whether settings of the server that could lead the model astray are replaced by usual ones.
+    pub is_neutral: bool,
 }
 
 /// How many prompt tokens a request had, and how many of those were already in the cache.

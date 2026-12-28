@@ -39,6 +39,8 @@ pub struct FakeServer {
     pub own_template: &'static str,
     /// Words that end every answer, if a request does not send others.
     pub stop_words: &'static [&'static str],
+    /// What unusual settings for sampling do to the model, as words at the end of what it reads.
+    pub quirk: &'static str,
     pub is_ollama: bool,
     pub is_other: bool,
     /// Whether a program in front of the server leaves out the server's name.
@@ -78,6 +80,7 @@ impl FakeServer {
             marks: &[],
             own_template: "ORIGINAL",
             stop_words: &[],
+            quirk: "",
             is_ollama: false,
             is_other: false,
             is_nameless: false,
@@ -182,7 +185,8 @@ impl FakeServer {
                     }
                     let fits = !self.is_ollama || !self.drops_oldest;
                     let prompt = if fits { prompt } else { fitting(&prompt, self.usual_context).to_owned() };
-                    let model = (self.model)(&prompt, body["seed"].as_u64().unwrap_or(1));
+                    let model =
+                        (self.model)(&(prompt.clone() + self.quirk), body["seed"].as_u64().unwrap_or(1));
                     let count = tokens(&written(&model));
                     let mut message = (self.reader)(model);
                     if body["stream"] == true {
@@ -211,7 +215,9 @@ impl FakeServer {
                 (200, json!({"content": "", "generation_settings": {"stop": self.stop_words}}))
             }
             "/completion" => {
-                let message = (self.model)(body["prompt"].as_str().unwrap(), body["seed"].as_u64().unwrap());
+                let quirk = if body["repeat_penalty"] == 1.0 { "" } else { self.quirk };
+                let prompt = body["prompt"].as_str().unwrap().to_owned() + quirk;
+                let message = (self.model)(&prompt, body["seed"].as_u64().unwrap());
                 (200, json!({"content": "", "tokens": written(&message).bytes().collect::<Vec<_>>()}))
             }
             "/api/generate" => {
@@ -383,7 +389,8 @@ pub fn answer(message: &Value) -> ModelAnswer {
 
 /// A session whose only answer is the first one of the model.
 pub fn session(server: &FakeServer, request: Value) -> Session {
-    let reply = (server.template)(&request).map(|prompt| answer(&(server.model)(&prompt, 1)));
+    let reply =
+        (server.template)(&request).map(|prompt| answer(&(server.model)(&(prompt + server.quirk), 1)));
     let refused = |message: &str| ModelAnswer {
         status: 400,
         refusal: Some(message.to_owned()),

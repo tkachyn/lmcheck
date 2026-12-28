@@ -338,7 +338,7 @@ impl<'a> Lab<'a> {
         };
         // The search for settings has already shown that a limit of the app is not to blame.
         let max_tokens = self.limit_of_app(chat).map_or(self.enough, |limit| limit.min(self.enough));
-        Writing { seed, temperature, max_tokens }
+        Writing { seed, temperature, max_tokens, is_neutral: false }
     }
 
     /// Counts the wrong answers with a variation. Stops as soon as it cannot be better than the request as it was, and

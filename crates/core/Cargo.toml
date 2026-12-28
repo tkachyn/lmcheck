@@ -54,6 +54,10 @@ name = "ideas"
 path = "../../tests/ideas.rs"
 
 [[test]]
+name = "second_way"
+path = "../../tests/second_way.rs"
+
+[[test]]
 name = "simulation"
 path = "../../tests/simulation/main.rs"
 

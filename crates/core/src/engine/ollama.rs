@@ -255,6 +255,9 @@ impl<'a> Ollama<'a> {
         {
             options.insert("num_ctx".into(), json!(context));
         }
+        if let (true, Some(Value::Object(options))) = (settings.is_neutral, body.get_mut("options")) {
+            options.extend(Writing::usual());
+        }
         self.post_to("/api/generate", body, true)
     }
 
@@ -333,7 +336,8 @@ impl Engine for Ollama<'_> {
     }
 
     fn count(&self, prompt: &str) -> Result<Option<u64>, Failure> {
-        let answer = self.go_on(prompt, &Writing { seed: 1, temperature: 0.0, max_tokens: 1 })?;
+        let answer =
+            self.go_on(prompt, &Writing { seed: 1, temperature: 0.0, max_tokens: 1, is_neutral: false })?;
         Ok(answer.ok().and_then(|value| value.get("prompt_eval_count")?.as_u64()))
     }
 

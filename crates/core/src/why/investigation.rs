@@ -1295,6 +1295,16 @@ impl<'a> Investigation<'a> {
             return Ok(true);
         }
         let is_about_tools = matches!(self.lab.mistake, Mistake::NoTool | Mistake::CallAsText(_));
+        let is_about_calls = is_about_tools
+            || matches!(self.lab.mistake, Mistake::BadArguments { .. } | Mistake::UnknownTool(_));
+        if !is_about_calls && !self.is_rounded() {
+            // The prompt went without the settings of the app, and the first look at them was short.
+            let settings = parts::settings(&self.chat);
+            let advice = "Remove this from the request, or change its value, in the settings of the app.";
+            if !settings.is_empty() && self.confirm(&settings, CauseKind::Settings, advice)? {
+                return Ok(true);
+            }
+        }
         let (summary, fix) = if is_about_tools && self.has_template_for_other_calls() {
             (
                 "The model wrote a tool call, but the server did not recognise it: its chat template has another form for \

@@ -149,7 +149,12 @@ impl Investigation<'_> {
     }
 
     /// Tries once more what a search has found. Returns whether it makes the difference.
-    fn confirm(&mut self, found: &[Unit], kind: CauseKind, advice_text: &str) -> Result<bool, Failure> {
+    pub(super) fn confirm(
+        &mut self,
+        found: &[Unit],
+        kind: CauseKind,
+        advice_text: &str,
+    ) -> Result<bool, Failure> {
         if kind == CauseKind::Conversation && self.is_only_mixed_up(found) {
             return Ok(false);
         }

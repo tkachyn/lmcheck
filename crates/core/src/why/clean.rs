@@ -82,6 +82,7 @@ impl Investigation<'_> {
         };
         let prompt = self.engine.render(&self.chat)?.ok();
         let mut usual = self.lab.before;
+        let mut is_same_better = false;
         if let Some(prompt) = &prompt {
             let change = "The same prompt, without what the server makes of the answer";
             let same = self.lab.count_with(change, |seed| {
@@ -90,6 +91,7 @@ impl Investigation<'_> {
             })?;
             self.note(change, same);
             usual = (usual.0 + same.0, usual.1 + same.1);
+            is_same_better = same.0 * 2 < same.1;
             if is_fewer(self.lab.before, same) {
                 if !self.is_back()? {
                     return Ok(false);
@@ -111,7 +113,7 @@ impl Investigation<'_> {
             self.lab.count_with(change, |seed| self.is_wrong_there(family, thinks, seed, false, &is_fine))?;
         self.note(change, form);
         // If the same prompt was already better, a small difference says nothing about the form.
-        let helps_form = is_fewer(usual, form);
+        let helps_form = !is_same_better && is_fewer(usual, form);
         let mut helps_settings = false;
         if !helps_form && let Some(prompt) = &prompt {
             let change = "Only the settings are other ones";

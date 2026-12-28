@@ -154,8 +154,9 @@ pub(crate) fn spare_tools(chat: &Chat, mistake: &Mistake) -> Vec<Unit> {
     match mistake {
         Mistake::Repeated(call) => used.push(call.name.clone()),
         Mistake::CallAsText(tool) | Mistake::BadArguments { tool, .. } => used.push(tool.clone()),
-        // The words that the person expects can be the name of a tool.
-        Mistake::Lacks(words) => used.push(words.clone()),
+        // The words that the person named can be the name of a tool. Nothing can call a tool that does not exist, so
+        // leaving it out proves nothing.
+        Mistake::Lacks(words) | Mistake::Contains(words) => used.push(words.clone()),
         _ => {}
     }
     let tools = chat.tools.iter().enumerate();

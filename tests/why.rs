@@ -780,13 +780,17 @@ fn orders_a_call(body: &Value) -> Result<String, &'static str> {
 }
 
 fn ask_for_the_capital(server: &FakeServer) -> Explanation {
+    let question = Question { expected: Some("Paris".to_owned()), ..default_question() };
+    ask_about_the_capital(server, &question)
+}
+
+fn ask_about_the_capital(server: &FakeServer, question: &Question) -> Explanation {
     let request = json!({"messages": [{"role": "user", "content": "What is the capital of France?"}],
         "tools": [tool("search")]});
     let mut recorded = session(server, request);
     recorded.turns[0].answer = Some(answer(&call("search", "{\"path\": \"France\"}")));
-    let question = Question { expected: Some("Paris".to_owned()), ..default_question() };
     let options = Options::new("http://127.0.0.1:1").unwrap();
-    explain_with(server, &options, &recorded, &question, &|_| {})
+    explain_with(server, &options, &recorded, question, &|_| {})
 }
 
 #[test]
@@ -811,6 +815,20 @@ fn a_template_that_leaves_no_choice_but_a_call_gets_the_missing_sentence() {
              instead.\n{{{{ rest }}}}"
         )
     );
+}
+
+#[test]
+fn a_tool_that_should_not_be_called_is_not_blamed_for_being_there() {
+    let server = FakeServer::llama_server(orders_a_call, |prompt, _| {
+        let may_answer = !prompt.contains(ORDER) || prompt.contains("answer it in plain words");
+        let is_asked = prompt.contains("Call the tool search");
+        if may_answer && !is_asked { text("Paris.") } else { call("search", "{\"path\": \"France\"}") }
+    });
+    let question = Question { wrong: Some("search".to_owned()), ..default_question() };
+    let explanation = ask_about_the_capital(&server, &question);
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
+    assert!(summary.contains(ORDER), "{summary}");
 }
 
 #[test]

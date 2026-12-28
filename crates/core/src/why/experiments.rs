@@ -18,7 +18,7 @@ use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
 use crate::session::history::{Original, first_new_text, only_earlier, original, similar_word};
-use crate::session::{has_images, is_rules, text_of};
+use crate::session::{has_images, is_rules, role, text_of};
 use crate::text::{clean, without_thoughts};
 use crate::tools::unusual_field;
 
@@ -397,17 +397,9 @@ impl Investigation<'_> {
             self.stays_without("any tools");
             return Ok(false);
         }
-        let mut orders = Vec::new();
-        if self.has_mistake_in_prompt.get()
-            && let Some((prompt, added)) = self.added_lines()?
-        {
-            orders = added::texts(&prompt, &added).into_iter().map(str::to_owned).collect();
-            orders.retain(|text| is_about_tools(text));
-            // The longest ones say what to do, and the others only name things.
-            orders.sort_by_key(|text| Reverse(text.len()));
-            if self.make_tools_optional(&prompt, &orders)? {
-                return Ok(true);
-            }
+        let (prompt, orders) = self.orders()?;
+        if self.make_tools_optional(&prompt, &orders)? {
+            return Ok(true);
         }
         self.say(Progress::Step("counting once more, to be sure"));
         let counts = self.lab.count(&chat, change)?;
@@ -430,10 +422,40 @@ impl Investigation<'_> {
         Ok(true)
     }
 
+    /// The same if the person says that a tool should not have been called. An answer in words is only a guess at what
+    /// they want instead, so this comes last, and only for a question that starts something new.
+    pub(super) fn allow_an_answer(&mut self) -> Result<bool, Failure> {
+        let is_unwanted_call =
+            matches!(&self.lab.mistake, Mistake::Contains(words) if is_tool(&self.chat, words));
+        let is_new = self.chat.messages.last().is_some_and(|message| role(message) == "user");
+        if !is_unwanted_call || !is_new {
+            return Ok(false);
+        }
+        let (prompt, orders) = self.orders()?;
+        self.make_tools_optional(&prompt, &orders)
+    }
+
+    /// The prompt, and what the chat template itself says about tools. Nothing if the bare prompt does not lead to the
+    /// mistake.
+    fn orders(&self) -> Result<(String, Vec<String>), Failure> {
+        if !self.has_mistake_in_prompt.get() {
+            return Ok(Default::default());
+        }
+        let Some((prompt, added)) = self.added_lines()? else { return Ok(Default::default()) };
+        let mut orders: Vec<_> = added::texts(&prompt, &added).into_iter().map(str::to_owned).collect();
+        orders.retain(|text| is_about_tools(text));
+        // The longest ones say what to do, and the others only name things.
+        orders.sort_by_key(|text| Reverse(text.len()));
+        Ok((prompt, orders))
+    }
+
     /// Some chat templates tell the model to call a tool, and not that it may also answer. Adds that to one of these
     /// `orders`. It is no help if the model calls no tools any more, so that is tried as well.
     fn make_tools_optional(&mut self, prompt: &str, orders: &[String]) -> Result<bool, Failure> {
         let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
+        let tools: Vec<_> = self.chat.tools.iter().filter_map(tool_name).map(str::to_owned).collect();
+        let is_fine: IsFine =
+            Box::new(move |text| is_fine(text) && !tools.iter().any(|tool| contains_call(text, tool)));
         let Some((tool, request)) = self.request_for_a_tool()? else { return Ok(false) };
         let calls: IsFine = Box::new({
             let tool = tool.clone();

@@ -167,6 +167,7 @@ impl<'a> Investigation<'a> {
             || self.search_last_message()?
             || self.say_it_elsewhere()?
             || self.search_system_prompt()?
+            || self.allow_an_answer()?
         {
             return Ok(());
         }

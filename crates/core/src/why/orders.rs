@@ -4,6 +4,7 @@ use serde_json::{Map, Value, json};
 
 use super::investigation::{Investigation, advice};
 use super::mistake::{Mistake, is_tool, problem, said};
+use super::search::is_fewer;
 use super::{CauseKind, parts};
 use crate::engine::Chat;
 use crate::http::Failure;
@@ -14,6 +15,9 @@ use crate::text::clean;
 
 /// Settings that switch the thinking off, in the words of the different servers.
 const THINKING: [&str; 4] = ["think", "enable_thinking", "reasoning_effort", "chat_template_kwargs"];
+
+/// How many answers are taken until one shows that the server does not follow an order.
+const ATTEMPTS: u32 = 5;
 
 /// What an app can demand of every answer, whatever the conversation says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,6 +125,20 @@ impl Order {
         }
     }
 
+    /// What to do as long as nothing better is known.
+    fn advice(&self, setting: &str) -> Fix {
+        let text = match self {
+            Self::NoCall => {
+                "Leave the tools out of requests in which the model must not call any.".to_owned()
+            }
+            _ => format!(
+                "Update the server, or use one that follows \"{setting}\". Until then, let the app check the answer and ask \
+                 again."
+            ),
+        };
+        advice(FixKind::Request, &text, false)
+    }
+
     /// The same order in the words of other servers, each with the name of the setting.
     fn other_ways(&self, chat: &Chat) -> Vec<(&'static str, Chat)> {
         let sent = self.setting(chat);
@@ -185,34 +203,39 @@ impl Investigation<'_> {
     /// what in the conversation leads the model to another form.
     pub(super) fn is_order_ignored(&mut self) -> Result<bool, Failure> {
         let Some(order) = self.ignored_order() else { return Ok(false) };
-        // The recorded answer may come from another version of the server.
-        let answer = self.lab.answer(&self.chat, 1)?;
-        if answer.refusal.is_some() || !order.is_broken_by(&answer) {
+        // The recorded answer may come from another version of the server. One new answer in another form is enough, because
+        // a server that follows the order allows none.
+        let mut is_seen = false;
+        for seed in 1..=ATTEMPTS {
+            let answer = self.lab.answer(&self.chat, seed)?;
+            is_seen = answer.refusal.is_none() && order.is_broken_by(&answer);
+            if is_seen || order == Order::NoThoughts {
+                break;
+            }
+        }
+        if !is_seen {
             return Ok(false);
         }
         let setting = order.setting(&self.chat);
-        let fix = self.other_order(&order, setting)?;
-        let is_solved = fix.is_some();
-        if order == Order::NoThoughts && !is_solved && self.lab.mistake == Mistake::Empty {
-            // The server may have put a good answer in the place of the thoughts.
-            return Ok(false);
+        if order == Order::NoThoughts {
+            let fix = self.other_order(&order, setting)?;
+            if fix.is_none() && self.lab.mistake == Mistake::Empty {
+                // The server may have put a good answer in the place of the thoughts.
+                return Ok(false);
+            }
+            let is_solved = fix.is_some();
+            let fix = fix.unwrap_or_else(|| order.advice(setting));
+            self.conclude(CauseKind::Ignored, order.summary(setting), fix);
+            if !is_solved {
+                // Nobody saw a good answer without the thoughts.
+                self.is_only_likely();
+            }
+            return Ok(true);
         }
-        let fix = fix.unwrap_or_else(|| {
-            let text = match order {
-                Order::NoCall => {
-                    "Leave the tools out of requests in which the model must not call any.".to_owned()
-                }
-                _ => format!(
-                    "Update the server, or use one that follows \"{setting}\". Until then, let the app check the answer and ask \
-                     again."
-                ),
-            };
-            advice(FixKind::Request, &text, false)
-        });
-        self.conclude(CauseKind::Ignored, order.summary(setting), fix);
-        if order == Order::NoThoughts && !is_solved {
-            // Nobody saw a good answer without the thoughts.
-            self.is_only_likely();
+        // The cause is certain now, and stays if the time runs out during the search for another way.
+        self.conclude(CauseKind::Ignored, order.summary(setting), order.advice(setting));
+        if let Some(fix) = self.other_order(&order, setting)? {
+            self.result.fix = Some(fix);
         }
         Ok(true)
     }
@@ -240,6 +263,10 @@ impl Investigation<'_> {
 
     /// Looks for a way to give the order that this server follows.
     fn other_order(&mut self, order: &Order, setting: &str) -> Result<Option<Fix>, Failure> {
+        if !is_fewer(self.lab.before, (0, self.lab.most())) {
+            // The mistake is too rare to show that a change helps.
+            return Ok(None);
+        }
         for (name, chat) in order.other_ways(&self.chat) {
             // Some servers refuse settings that they do not know.
             let answer = self.lab.answer(&chat, 1)?;

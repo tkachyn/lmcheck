@@ -377,6 +377,9 @@ impl<'a> Investigation<'a> {
             }
             Ok(is_back) => is_back,
         };
+        if !is_back && self.is_order_ignored()? {
+            return Ok(());
+        }
         if !is_back {
             // A model that is undecided without a text may be so because it never read it.
             if let Some(losses) = losses

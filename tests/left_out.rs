@@ -46,6 +46,15 @@ fn a_server_that_ignores_a_demanded_call_is_named() {
 }
 
 #[test]
+fn one_answer_without_the_demanded_call_is_enough() {
+    let server = FakeServer::llama_server(healthy, |_, seed| {
+        if seed % 4 == 1 { text("It may well rain.") } else { call("look", "{\"path\": \"sky\"}") }
+    });
+    let explanation = ask(&server, weather(&json!({"tool_choice": "required"})), &default_question());
+    assert_eq!(cause(&explanation).0, CauseKind::Ignored, "{explanation:#?}");
+}
+
+#[test]
 fn the_same_is_found_if_the_person_names_the_tool() {
     let server = FakeServer::llama_server(healthy, |_, _| text("It may well rain."));
     let named = json!({"tool_choice": {"type": "function", "function": {"name": "look"}}});

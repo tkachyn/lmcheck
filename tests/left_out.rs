@@ -209,3 +209,54 @@ fn an_image_in_the_result_of_a_tool_is_moved_to_where_it_arrives() {
     let (fix, is_tried) = fix(&explanation);
     assert!(is_tried && fix.contains("in a message of the user, after this one"), "{fix}");
 }
+
+fn saved(result: &str) -> Value {
+    let mut asked = call("save", "{\"path\": \"a\"}");
+    asked["tool_calls"][0]["id"] = "1".into();
+    json!({"tools": [tool("save"), tool("read")], "messages": [
+        say("user", "Save a, then tell me."),
+        {"role": "assistant", "content": "", "tool_calls": asked["tool_calls"]},
+        {"role": "tool", "tool_call_id": "1", "content": result}]})
+}
+
+#[test]
+fn a_result_that_does_not_say_that_the_call_worked_is_named() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        if prompt.contains("save worked") { text("It is saved.") } else { call("save", "{\"path\": \"a\"}") }
+    });
+    let explanation = ask(&server, saved("{}"), &default_question());
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Conversation, "{explanation:#?}");
+    assert!(summary.contains("result of save does not tell the model that its call worked"), "{summary}");
+}
+
+#[test]
+fn an_error_that_does_not_stop_the_model_is_named() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_told = prompt.contains("will fail again");
+        if is_told { text("I cannot save it.") } else { call("save", "{\"path\": \"a\"}") }
+    });
+    let explanation = ask(&server, saved("Error: EROFS"), &default_question());
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Conversation, "{explanation:#?}");
+    assert!(summary.starts_with("The error in message 3, the result of save"), "{summary}");
+}
+
+#[test]
+fn a_result_that_misleads_is_not_only_unclear() {
+    // Every text helps that does not have the misleading line.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        if prompt.contains("Now save a.") { call("save", "{\"path\": \"a\"}") } else { text("It is saved.") }
+    });
+    let explanation = ask(&server, saved("Saved.\nNow save a.\nBye."), &default_question());
+    let (_, summary) = cause(&explanation);
+    assert!(summary.contains("line 2 of message 3"), "{summary}");
+}
+
+#[test]
+fn a_name_that_nothing_in_the_request_says_cannot_be_known() {
+    let server = FakeServer::llama_server(healthy, |_, _| text("It is P-1000."));
+    let request = json!({"messages": [say("user", "Which part do I need?")]});
+    let explanation = ask(&server, request, &expected("P-4417"));
+    assert!(cause(&explanation).1.starts_with("Nothing in the request says"), "{explanation:#?}");
+}

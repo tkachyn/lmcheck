@@ -237,6 +237,7 @@ impl<'a> Investigation<'a> {
             || self.offer_missing_tool()?
             || (!self.is_very_small() && self.is_damaged()?)
             || (!parts::has_mixed_results(&self.chat) && self.name_results()?)
+            || self.is_result_unclear()?
             || self.is_smaller_model()
             || self.search_parts()?)
     }
@@ -287,6 +288,7 @@ impl<'a> Investigation<'a> {
             || self.offer_missing_tool()?
             || (!self.is_very_small() && self.is_damaged()?)
             || (!parts::has_mixed_results(&self.chat) && self.name_results()?)
+            || self.is_result_unclear()?
             // Every shorter request is easier for a model that is too small. So this comes before the searches that only
             // leave something out.
             || self.is_smaller_model()
@@ -488,12 +490,37 @@ impl<'a> Investigation<'a> {
     /// Names no cause, because everything that was tried left the mistake in place. That does not prove that it is the
     /// model: something that affects every request looks the same.
     fn say_what_is_left(&mut self) {
+        /// Whether these words are a name that nobody can work out or know from elsewhere, such as "P-4417".
+        fn is_code_name(words: &str) -> bool {
+            let has = |is: fn(char) -> bool| words.chars().any(is);
+            !has(char::is_whitespace)
+                && has(char::is_alphabetic)
+                && (has(|letter| letter.is_ascii_digit()) && words.len() > 3 || has(|letter| letter == '_'))
+        }
+
         if let Mistake::Lacks(words) = &self.lab.mistake
             && !parts::has_words(&self.chat, words)
         {
+            // With tools, the model could have looked for it.
+            let can_ask = !self.chat.tools.is_empty()
+                && self.lab.recorded.as_ref().is_some_and(|answer| answer.calls.is_empty());
+            let is_unknown = is_code_name(words) && !can_ask;
             self.rule_out(
                 "The words that you expected are nowhere in the request, so the model has to work them out by itself.",
             );
+            if is_unknown {
+                self.conclude(
+                    CauseKind::Conversation,
+                    "Nothing in the request says what you expected, so the model has no way to know it."
+                        .to_owned(),
+                    advice(
+                        FixKind::Request,
+                        "Put it into the request, or give the model a tool that looks it up.",
+                        false,
+                    ),
+                );
+                return;
+            }
         }
         let size = self.engine.parameters().filter(|count| *count < SMALL);
         let size =

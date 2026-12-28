@@ -24,6 +24,7 @@ mod parts;
 mod proof;
 mod refusal;
 mod rendering;
+mod results;
 mod sanity;
 mod search;
 mod searches;

@@ -46,10 +46,10 @@ of 25 times. lmcheck brings the sentence along, but it knows neither this model 
 
 ## How often is it right?
 
-Less often than we want. 48 faults were planted without knowledge of the code, in five sets, and lmcheck was improved
-after each set. At the first try it found 14 of them, found 7 more in part, named a wrong cause for 21 and could not
-tell for 6. It also blamed something in 1 of 22 healthy sessions. In the newest set of 16, 4 were found, 4 in part, and 4
-got a wrong cause.
+Less often than we want. 64 faults were planted without knowledge of the code, in six sets, and lmcheck was improved
+after each set. At the first try it found 21 of them, found 9 more in part, named a wrong cause for 24 and could not
+tell for 10. It also blamed something in 1 of 28 healthy sessions. In the newest set, with 16 faults that users had
+reported, it found 7, found 2 in part, named a wrong cause for 3 and could not tell for 4.
 
 So it shows how it got there. "Why" stands before a cause that was seen, such as a text that never reached the model.
 "Likely" stands before a conclusion: a change there made the mistake go away. The numbers below say how often. [The

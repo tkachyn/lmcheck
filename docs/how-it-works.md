@@ -85,11 +85,12 @@ checks do not catch them. These are the results of the first try, before anythin
 | 3 | 4 of 8, one of them only the place | 4 | 0 | 0 of 4 |
 | 4 | 3 of 8, and 3 more in part | 2 | 0 | 1 of 4 |
 | 5 | 4 of 16, and 4 more in part | 4 | 4 | 0 of 6 |
+| 6 | 7 of 16, and 2 more in part | 3 | 4 | 0 of 6 |
 
 In 11 of the 15 wrong results of the first three sets, lmcheck blamed the model because nothing else had helped. It does
 not do that any more: it says that it cannot tell. lmcheck was extended after each set, so only a new set can be a test.
-Set 5 also had two sessions without a fault in which the model was too weak for the task. lmcheck saw that in one, and
-named a wrong cause in the other. The sets are small, and no sample of what goes wrong in practice.
+Sets 5 and 6 also had two sessions each without a fault in which the model was too weak for the task. lmcheck named a
+wrong cause in one of these four. The faults of set 6 are rebuilt from reports of users. The sets are small, and no sample of what goes wrong in practice.
 
 ## Time
 

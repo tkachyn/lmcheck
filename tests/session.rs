@@ -344,7 +344,8 @@ fn explains_in_words() {
     Why    Your system prompt and the tool never reached the model. The server
            accepted the request and left this out without telling your app.
 
-    Wrong  5 of 5  As your app sent it
+    Wrong  2 of 2  As your app sent it
+           5 of 5  The same, with other harmless words at the end each time
            0 of 5  With the system prompt at the start of the first user message,
                    which lets the tools arrive too
            1 of 1  As your app sent it, once more
@@ -390,7 +391,8 @@ fn a_result_can_go_into_a_bug_report() {
 
     | Request | Wrong answers |
     | --- | --- |
-    | As your app sent it | 5 of 5 |
+    | As your app sent it | 2 of 2 |
+    | The same, with other harmless words at the end each time | 5 of 5 |
     | With the system prompt at the start of the first user message, which lets the tools arrive too | 0 of 5 |
     | As your app sent it, once more | 1 of 1 |
     ");

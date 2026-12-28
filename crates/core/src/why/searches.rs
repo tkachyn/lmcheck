@@ -1,5 +1,6 @@
 //! Searches that leave out parts of a request, to find the few without which the answer is good.
 
+use super::controls::Reason;
 use super::investigation::{Investigation, MAX_SEARCH, advice};
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, RuleKind, Unit};
@@ -51,13 +52,17 @@ impl Investigation<'_> {
         all.retain(|unit| !self.is_needed(unit));
         // A wrong word is often repeated in calls and results, so leaving out only one place may not be enough.
         if all.len() > 1 && self.seems_gone(&all)? {
-            let mut found = minimise(all, MAX_SEARCH, |some| self.seems_gone(some))?;
+            let found = self.smallest(all)?;
+            let mut found = self.narrow(found)?;
             found.sort_by_key(parts::position);
             return self.confirm_suspects(&found);
         }
         for suspect in all.into_iter().take(ALONE) {
-            let found = [suspect];
-            if self.seems_gone(&found)? && self.confirm_suspects(&found)? {
+            if !self.seems_gone(std::slice::from_ref(&suspect))? {
+                continue;
+            }
+            let found = self.narrow(vec![suspect])?;
+            if self.confirm_suspects(&found)? {
                 return Ok(true);
             }
         }
@@ -102,8 +107,12 @@ impl Investigation<'_> {
         if !self.judge(change, counts)? {
             return Ok(false);
         }
-        if kind == CauseKind::Conversation && self.is_any_part_enough(found)? {
-            return Ok(true);
+        if kind == CauseKind::Conversation {
+            match self.find_reason(found)? {
+                Reason::Content => {}
+                Reason::Another => return Ok(true),
+                Reason::Unknown => return Ok(false),
+            }
         }
         self.result.quote = parts::quote(&self.chat, found);
         self.conclude(kind, summary, fix);
@@ -214,34 +223,73 @@ impl Investigation<'_> {
         }
         let texts = searched;
         if is_led {
-            let mut found = minimise(texts.clone(), MAX_SEARCH, |some| self.seems_gone(some))?;
-            if let [Unit::Message(index)] = found.as_slice() {
-                let lines = parts::lines(&self.chat, *index);
-                // All lines are the whole text, so another result means that the first one was luck.
-                if !lines.is_empty() && !self.seems_gone(&lines)? {
-                    return Ok(false);
+            let mut last = Vec::new();
+            // A lucky answer can lead the search to a harmless part, so it gets a second chance.
+            for _ in 0..2 {
+                let found = self.smallest(texts.clone())?;
+                let found = self.narrow(found)?;
+                if found == last || found == texts {
+                    break;
                 }
-                if !lines.is_empty() {
-                    found = self.find_lines(lines)?;
+                let advice = parts::advice_for_text(&self.chat, &found);
+                if self.confirm(&found, CauseKind::Conversation, advice)? {
+                    return Ok(true);
                 }
+                last = found;
+                self.lab.take_other_seeds();
             }
-            let advice = parts::advice_for_text(&self.chat, &found);
             // Several parts can lead to the mistake together, and then one of them is not enough.
-            return Ok(self.confirm(&found, CauseKind::Conversation, advice)?
-                || (found != texts && self.confirm(&texts, CauseKind::Conversation, advice)?));
+            let advice = parts::advice_for_text(&self.chat, &texts);
+            return self.confirm(&texts, CauseKind::Conversation, advice);
         }
         self.stays_without("everything that was said before the last question");
         Ok(false)
     }
 
-    /// The lines that matter. A long text is divided into pieces of several lines first.
-    fn find_lines(&self, lines: Vec<Unit>) -> Result<Vec<Unit>, Failure> {
-        let found = minimise(lines, MAX_SEARCH, |some| self.seems_gone(some))?;
-        let single: Vec<_> = found.iter().flat_map(parts::one_by_one).collect();
-        if single.len() == found.len() {
+    /// The few of these parts without which the mistake is gone. A single answer can go wrong for another reason, so what is
+    /// left is looked at once more with other seeds.
+    fn smallest(&mut self, units: Vec<Unit>) -> Result<Vec<Unit>, Failure> {
+        let count = units.len();
+        let mut found = minimise(units, MAX_SEARCH, |some| self.seems_gone(some))?;
+        if (2..count).contains(&found.len()) {
+            self.lab.take_other_seeds();
+            found = minimise(found, MAX_SEARCH, |some| self.seems_gone(some))?;
+        }
+        Ok(found)
+    }
+
+    /// The lines that matter in whole messages, if leaving out all of their lines helps as well.
+    fn narrow(&mut self, found: Vec<Unit>) -> Result<Vec<Unit>, Failure> {
+        let of_message = |index: &usize| parts::lines_or_all(&self.chat, *index);
+        let lines: Vec<_> = found
+            .iter()
+            .flat_map(|unit| match unit {
+                Unit::Message(index) => of_message(index),
+                Unit::Exchange(first) => {
+                    let both = [of_message(first), of_message(&(first + 1))].concat();
+                    // An answer without its question would be another example.
+                    if both.len() > 2 { both } else { vec![unit.clone()] }
+                }
+                _ => vec![unit.clone()],
+            })
+            .collect();
+        if lines == found {
             return Ok(found);
         }
-        minimise(single, MAX_SEARCH, |some| self.seems_gone(some))
+        for _ in 0..2 {
+            if self.seems_gone(&lines)? {
+                return self.find_lines(lines);
+            }
+            self.lab.take_other_seeds();
+        }
+        Ok(found)
+    }
+
+    /// The lines that matter. A long text is divided into pieces of several lines first.
+    fn find_lines(&mut self, lines: Vec<Unit>) -> Result<Vec<Unit>, Failure> {
+        let found = self.smallest(lines)?;
+        let single: Vec<_> = found.iter().flat_map(parts::one_by_one).collect();
+        if single.len() == found.len() { Ok(found) } else { self.smallest(single) }
     }
 
     /// Without all of its instructions, a model can make the same mistake for another reason. So only some of the lines
@@ -314,7 +362,7 @@ impl Investigation<'_> {
 
     /// Looks for a part of `units` without which the answer is good, when leaving out all of them would take away too
     /// much.
-    fn search_some(&self, units: &[Unit]) -> Result<Option<Vec<Unit>>, Failure> {
+    fn search_some(&mut self, units: &[Unit]) -> Result<Option<Vec<Unit>>, Failure> {
         for parts in [2, 4, 8] {
             if units.is_empty() || (parts > 2 && parts > units.len()) {
                 break;

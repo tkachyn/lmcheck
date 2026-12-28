@@ -22,10 +22,11 @@ lmcheck counts: it lets the model answer several times before and after each cha
    called any more would be no fix.
 7. **Confirm.** What the search has found is counted once more, and only that count is shown.
 8. **Try to prove itself wrong.** A mistake can go away for other reasons than the change:
-   - A word of thanks at the end of the question must not be enough to end it. Otherwise the model is undecided, and
-     any change would look like the cause.
-   - Leaving out another part of the same size must not be enough either. If it is, and a text that says nothing is as
-     bad as the part that was left out, the conversation is simply too long for the model.
+   - Every attempt has other harmless words at the end of the question, such as a word of thanks. If these are enough to
+     end the mistake, the model is undecided, and any change would look like the cause.
+   - Leaving out another part of the same size must not be enough either. If there is no such part, or leaving it out
+     helps as well, a text that says nothing takes the place of the part that was found. If the mistake then stays, what
+     the part says is not the reason: the conversation is too long for the model.
    - The unchanged request, sent once more at the end, must still go wrong.
    - A row of a table is not wrong because the model took its answer from there. If the right answer is in another row
      of the same table, lmcheck says that the two were mixed up, and goes on searching.
@@ -43,9 +44,8 @@ because every look would be another chance for luck. A change that only replaces
   count decides. `--runs 20` makes it more certain and takes longer.
 - What comes from the comparison in step 2 is certain in one respect only: that text did not reach the model. Whether that
   is the reason is counted like everything else.
-- If the app asks for the likeliest answer (a temperature below 0.4), every answer would be the same. lmcheck then
-  repeats it once as it was. After that, every attempt has other harmless words at its end, such as a word of thanks. The
-  temperature stays as it is, because a model can do well at another one.
+- The request is sent twice exactly as it was, and after that with other harmless words each time. The temperature stays as
+  it is, because a model can do well at another one.
 - Only a mistake that can be recognised can be counted. A call of a tool that does not exist, an empty answer or a call
   that arrives as text is recognised without help. For everything else, say which word should be in the answer or should
   not. Whether a program that the model wrote is correct cannot be judged.
@@ -53,6 +53,14 @@ because every look would be another chance for luck. A change that only replaces
   only such a change helps, lmcheck shows it without calling it the cause.
 - "lmcheck cannot tell" is a possible result. The model is blamed only if a larger one on the same server gives a good
   answer to the same request. lmcheck can try that on Ollama.
+
+## How often it names a wrong cause
+
+A wrong cause costs more time than none. [A test](../tests/simulation.rs) runs the whole search on 500 made-up models
+with a known fault, such as one misleading line, a setting, a tool, a lost system prompt or a conversation that is too
+long. They are as unreliable as real ones: they fail without the fault too, or not every time with it. Some have no
+fault that could be found. The test fails if more than 2 of 100 results name a wrong cause. Real models are less regular
+than these, so the next section counts more.
 
 ## How often it finds the cause
 

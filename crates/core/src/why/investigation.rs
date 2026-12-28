@@ -35,6 +35,13 @@ pub(super) fn everything_arrived(chat: &Chat) -> &'static str {
     }
 }
 
+/// For an answer that is not the one before the last in the same conversation.
+const STORED: &str = "Something between your app and the model stores answers, and gives this one every time. If the model \
+                      is really asked, it gives a good answer. So the stored one was a bad one, or was written for \
+                      another request that looks the same to the store, such as one with the same last message.";
+const NO_STORE: &str = "Switch off the store of answers in the program between your app and the model server, or connect \
+                        the app to the model server itself.";
+
 pub(crate) struct Investigation<'a> {
     pub(super) engine: &'a dyn Engine,
     pub(super) lab: Lab<'a>,
@@ -164,8 +171,12 @@ impl<'a> Investigation<'a> {
             Ok(is_back) => is_back,
         };
         if !is_back {
-            let lost = losses.map(|losses| losses.describe(&self.chat));
-            self.result.also.extend(lost);
+            // A model that is undecided without a text may be so because it never read it.
+            if let Some(losses) = losses
+                && !self.is_expected_in_any(&losses)?
+            {
+                self.result.also.push(losses.describe(&self.chat));
+            }
             return Ok(());
         }
         if self.is_stored()? {
@@ -185,7 +196,6 @@ impl<'a> Investigation<'a> {
             // If a program in between changes the request, everything else that helps may only do so by accident.
             || (is_changed && self.compare_with_written()?)
             || self.has_unknown_marks()?
-            || self.is_undecided()?
             || self.try_usual_field()?
             || self.restore_history()?
             || self.search_settings()?
@@ -473,16 +483,18 @@ impl<'a> Investigation<'a> {
 
     /// Sends the request as it was. Returns whether the mistake comes up often enough to look for its cause.
     fn repeat(&mut self) -> Result<bool, Failure> {
-        self.lab.is_steady_now = self.lab.is_steady(&self.chat);
+        const EXACT: &str = "As your app sent it";
         let mut comes_again = true;
-        if self.lab.is_steady_now && !self.lab.varies && !self.lab.is_numbered {
-            // The app gets the same answer every time, so a second one is enough.
-            let steady = self.ask_again("As your app sent it", 2, 2)?;
-            comes_again = steady.0 > 0;
+        let mut are_same = false;
+        if !self.lab.varies && !self.lab.is_numbered {
+            // Copies of one answer say nothing about chance, so two of them are enough.
+            let exact = self.ask_again(EXACT, 2, 2)?;
+            comes_again = exact.0 > 0;
+            are_same = self.lab.has_said_the_same();
             // Stored answers have the same name, and are looked at later.
             self.lab.varies = !comes_again || self.lab.only_id().is_none();
             if self.lab.varies {
-                self.note("As your app sent it", steady);
+                self.note(EXACT, exact);
             }
         }
         let runs = self.lab.runs;
@@ -491,26 +503,34 @@ impl<'a> Investigation<'a> {
         } else if self.lab.varies {
             "The same, with other harmless words at the end each time"
         } else {
-            "As your app sent it"
+            EXACT
         };
         self.lab.before = self.ask_again(change, runs, runs * 2)?;
-        // Copies of one answer say nothing about chance. Only servers that say nothing about themselves can hide this.
-        // Stored answers have the same name, and are looked at later.
-        let is_unknown = !self.lab.is_numbered
-            && !self.lab.varies
-            && self.engine.context().is_err()
-            && self.lab.only_id().is_none();
-        if is_unknown && runs > 1 && self.lab.has_said_the_same() && self.lab.is_deterministic(&self.chat)? {
-            self.lab.is_numbered = true;
-            return self.repeat();
-        }
         self.note(change, self.lab.before);
         // A change gets more attempts if it needs them.
         if is_fewer(self.lab.before, (0, self.lab.most())) {
             return Ok(true);
         }
+        if comes_again && are_same && self.is_stored_without_a_name()? {
+            return Ok(false);
+        }
         self.blame_chance(self.lab.before.0, comes_again);
         Ok(false)
+    }
+
+    /// Whether the same wrong answer comes to the same request although the model would write another one.
+    fn is_stored_without_a_name(&mut self) -> Result<bool, Failure> {
+        let writes_it_itself = self.writes_it_itself()?;
+        let is_kept = match writes_it_itself {
+            // The model can also do better with what this request loses on its way.
+            Some(writes) => self.has_arrived && !writes,
+            // At a temperature like this, answers differ unless something keeps them.
+            None => !self.lab.is_steady(&self.chat) && !self.lab.is_deterministic(&self.chat)?,
+        };
+        if is_kept {
+            self.conclude(CauseKind::Stored, STORED.to_owned(), advice(FixKind::Option, NO_STORE, false));
+        }
+        Ok(is_kept)
     }
 
     /// Counts the wrong answers to the request as it was. A mistake that is not made every time needs up to `most`
@@ -538,21 +558,25 @@ impl<'a> Investigation<'a> {
     }
 
     fn blame_chance(&mut self, mistakes: u32, comes_again: bool) {
-        let summary = if !comes_again {
+        let is_steady = self.lab.is_steady(&self.chat);
+        let summary = if !comes_again && is_steady {
             "The same request gets a good answer now, although your app always asks for the likeliest one. Either \
              something on the server has changed since then, or the model is so undecided here that the smallest \
              difference in its calculation matters."
-        } else if self.lab.varies {
+        } else if is_steady {
             "The model is unsure between good and wrong answers here. Your app always asks for the likeliest one, and \
              that happens to be wrong."
-        } else if mistakes == 0 {
+        } else if mistakes == 0 && !comes_again {
             "The same request did not lead to the mistake again. A model picks its words partly by chance, and this was \
              bad luck."
+        } else if comes_again {
+            "The model is undecided here: a word of thanks or a line at the end makes the difference. So no single part of \
+             the request is to blame."
         } else {
             "The same request leads to the mistake only sometimes. A model picks its words partly by chance, and is \
              unsure here."
         };
-        let fix = if self.lab.is_steady(&self.chat) {
+        let fix = if is_steady || comes_again {
             advice(FixKind::Request, "Say in the last message more exactly what to do.", false)
         } else {
             let text = "A lower temperature makes the model choose the likeliest answer more often.";
@@ -570,8 +594,8 @@ impl<'a> Investigation<'a> {
         knows_simple_things(&self.lab)?;
         if self.lab.ids.take().first() == Some(&Some(id)) {
             // Then the attempts had nothing that made them differ.
-            self.lab.varies = self.lab.is_steady_now;
-            return Ok(self.lab.varies && !self.repeat()?);
+            self.lab.varies = true;
+            return Ok(!self.repeat()?);
         }
         let was_given_before = self.earlier.iter().any(|turn| {
             let is_same = |answer: &ModelAnswer, other: &ModelAnswer| {
@@ -582,7 +606,7 @@ impl<'a> Investigation<'a> {
                 && answers.is_some_and(|(one, other)| is_same(one, other))
         });
         let is_old = was_given_before || matches!(self.lab.mistake, Mistake::Repeated(_));
-        if !is_old && self.writes_it_itself()? {
+        if !is_old && self.writes_it_itself()? == Some(true) {
             return self.look_behind_store();
         }
         let change = "With a number after the last message, for which no answer can be stored";
@@ -592,9 +616,7 @@ impl<'a> Investigation<'a> {
             "The model was not asked. Something between your app and the model stores answers, and gave an old one, \
              although the conversation had gone on."
         } else {
-            "Something between your app and the model stores answers, and gives this one every time. If the model is \
-             really asked, it gives a good answer. So the stored one was a bad one, or was written for another request \
-             that looks the same to the store, such as one with the same last message."
+            STORED
         };
         if !self.judge(change.to_owned(), counts)? {
             if !is_old {
@@ -603,20 +625,19 @@ impl<'a> Investigation<'a> {
             self.result.also.push(format!("{summary} Without that, there was no clear difference."));
             return Ok(false);
         }
-        let fix = "Switch off the store of answers in the program between your app and the model server, or connect \
-                   the app to the model server itself.";
-        self.conclude(CauseKind::Stored, summary.to_owned(), advice(FixKind::Option, fix, false));
+        self.conclude(CauseKind::Stored, summary.to_owned(), advice(FixKind::Option, NO_STORE, false));
         Ok(true)
     }
 
-    /// Whether the model gives the wrong answer if it is asked without the chat API, where nothing is stored.
-    fn writes_it_itself(&self) -> Result<bool, Failure> {
-        let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
+    /// Whether the model gives the wrong answer if it is asked without the chat API, where nothing is stored. Nothing if the
+    /// server cannot be asked like that.
+    fn writes_it_itself(&self) -> Result<Option<bool>, Failure> {
+        let Some(is_fine) = self.judge_of_text() else { return Ok(None) };
         if self.engine.cannot_render(&self.chat).is_some() {
-            return Ok(false);
+            return Ok(None);
         }
-        let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
-        self.writes_badly(&prompt, 1, &is_fine)
+        let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(None) };
+        self.writes_badly_as_it_is(&prompt, 1, &is_fine).map(Some)
     }
 
     /// Goes on with requests that get no stored answer.
@@ -706,14 +727,7 @@ impl<'a> Investigation<'a> {
         } else if self.deliver_all(losses)? {
             return Ok(true);
         }
-        let what = losses.describe(&self.chat);
-        // Nobody can know what they never read, so this needs no experiment. There may be more that is wrong.
-        if let Mistake::Lacks(words) = &self.lab.mistake
-            && !is_tool(&self.chat, words)
-            && losses.has_words(&self.chat, words)
-        {
-            let summary = format!("{what} What you expected is in there.");
-            self.conclude(losses.kind(), summary, losses.advice(self.engine, &self.chat));
+        if self.is_expected_in(losses) {
             self.result.also.push(
                 "With the missing text in another place, there was no clear difference. So something else can be wrong \
                  as well."
@@ -721,8 +735,38 @@ impl<'a> Investigation<'a> {
             );
             return Ok(true);
         }
+        let what = losses.describe(&self.chat);
         self.result.also.push(format!("{what} Bringing it back made no clear difference."));
         Ok(false)
+    }
+
+    /// The same, first for texts that got lost from the middle of a message, because these have another reason.
+    fn is_expected_in_any(&mut self, losses: &Losses) -> Result<bool, Failure> {
+        let pieces = losses.of_pieces().filter(|pieces| self.is_expected_in(pieces));
+        if let Some(pieces) = &pieces {
+            self.result.quote = pieces.quote(&self.chat);
+            self.result.also.extend(losses.except(pieces).map(|others| others.describe(&self.chat)));
+        } else if !self.is_expected_in(losses) {
+            return Ok(false);
+        }
+        // The text arrives with this, but no answer has shown yet that this is enough.
+        if let Some(delivery) = pieces.as_ref().unwrap_or(losses).delivery(self.engine, &self.chat)? {
+            self.result.fix = Some(Fix { tried: false, ..delivery.fix });
+            self.result.corrected_template = delivery.template;
+        }
+        Ok(true)
+    }
+
+    /// Whether what was expected stands in a text that got lost. Nobody can know what they never read, so this needs no
+    /// experiment. There may be more that is wrong.
+    fn is_expected_in(&mut self, losses: &Losses) -> bool {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return false };
+        if is_tool(&self.chat, words) || !losses.has_words(&self.chat, words) {
+            return false;
+        }
+        let summary = format!("{} What you expected is in there.", losses.describe(&self.chat));
+        self.conclude(losses.kind(), summary, losses.advice(self.engine, &self.chat));
+        true
     }
 
     fn deliver_all(&mut self, losses: &Losses) -> Result<bool, Failure> {

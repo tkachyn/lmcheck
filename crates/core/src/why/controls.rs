@@ -8,13 +8,25 @@ use super::parts::{self, Unit};
 use super::search::is_fewer;
 use super::{CauseKind, Trial};
 use crate::Progress;
+use crate::engine::Chat;
 use crate::http::Failure;
 use crate::report::FixKind;
 
 /// Letters of a conversation that a small model could find too long.
-const LONG: usize = 6000;
+const LONG: usize = 1000;
+/// How many more answers of one kind than of the other say which one is usual, and after how many answers to give up.
+const LEAD: u32 = 2;
+const MOST: usize = 7;
 /// Seeds that nothing else uses.
 const SEEDS: u32 = 3000;
+
+/// Why the mistake goes away without a part.
+pub(super) enum Reason {
+    Content,
+    /// Something else, which is now the result.
+    Another,
+    Unknown,
+}
 
 impl Investigation<'_> {
     /// Notes how often the mistake came up. Returns whether that is less often than with the request as it was, and
@@ -45,23 +57,6 @@ impl Investigation<'_> {
         Ok(false)
     }
 
-    /// Whether a few words that say nothing already make the mistake go away. Then so does every other change, and none
-    /// of them shows a cause.
-    pub(super) fn is_undecided(&mut self) -> Result<bool, Failure> {
-        let change = "With a few harmless words at the end";
-        let fails = |lab: &super::Lab, seed: u32| lab.fails(&parts::with_variation(&self.chat, seed), seed);
-        // Every attempt has such words already if the answers would be the same without them.
-        if self.lab.needs_variation() || !self.lab.may_help_with(change, &|seed| fails(&self.lab, seed))? {
-            return Ok(false);
-        }
-        let counts = self.lab.count_with(change, |seed| fails(&self.lab, seed))?;
-        if !self.judge(change.to_owned(), counts)? {
-            return Ok(false);
-        }
-        self.blame_doubt("a word of thanks or a line at the end");
-        Ok(true)
-    }
-
     fn blame_doubt(&mut self, what: &str) {
         self.conclude(
             CauseKind::Chance,
@@ -72,122 +67,102 @@ impl Investigation<'_> {
         );
     }
 
-    /// Whether the mistake also goes away without other parts of the same size. Then the part that was found is only the
-    /// first one that was tried. Names what is behind it instead.
-    pub(super) fn is_any_part_enough(&mut self, found: &[Unit]) -> Result<bool, Failure> {
-        let others = self.other_parts(found);
-        let needed = self.lab.doubts();
-        if others.len() < needed {
-            return Ok(false);
+    /// Looks for another reason why the mistake goes away without a part than what the part says: the request got shorter, or
+    /// the model is undecided. Then the part is only the first one that was tried.
+    pub(super) fn find_reason(&mut self, found: &[Unit]) -> Result<Reason, Failure> {
+        let others: Vec<_> =
+            self.other_parts(found).iter().map(|other| parts::without(&self.chat, other)).collect();
+        let is_any_enough = if others.len() < 2 {
+            None
+        } else {
+            self.are_usually_right("Without another part of about the same size", &others)?
+        };
+        let (texts, calls): (Vec<_>, Vec<_>) =
+            found.iter().cloned().partition(|unit| matches!(unit, Unit::Message(_) | Unit::Lines(..)));
+        let has_filler = !texts.is_empty() && calls.iter().all(|unit| matches!(unit, Unit::Calls(_)));
+        if is_any_enough == Some(false) || (is_any_enough.is_none() && !has_filler) {
+            return Ok(Reason::Content);
         }
-        let change = "Without another part of about the same size";
-        self.say(Progress::Trying(change));
-        let mut answers = 0;
-        for other in others.iter().take(needed) {
-            let is_wrong = self.lab.fails(&parts::without(&self.chat, other), SEEDS + self.lab.checks)?;
-            self.lab.checks += 1;
-            self.say(Progress::Answer { is_wrong });
-            answers += 1;
-            if is_wrong {
-                self.result.trials.push(Trial { change: change.to_owned(), answers, mistakes: 1 });
-                return Ok(false);
+        let is_filler_enough = if has_filler {
+            let filled = [parts::with_filler(&parts::without(&self.chat, &calls), &texts)];
+            self.are_usually_right("With a text that says nothing in its place, just as long", &filled)?
+        } else {
+            None
+        };
+        let is_long = parts::letters(&self.chat, &parts::texts(&self.chat)) >= LONG;
+        match (is_any_enough, is_filler_enough) {
+            (Some(true), Some(false)) => self.blame_length(is_long),
+            (None, Some(false)) if is_long => self.blame_length(true),
+            (Some(true), _) => self.blame_doubt("leaving out any small part of the conversation"),
+            (_, Some(true)) => return Ok(Reason::Content),
+            _ => {
+                let names = parts::names(&self.chat, found);
+                self.rule_out(&format!(
+                    "The mistake is gone without {names}, but not if a text that says nothing takes its place. So it is \
+                     not clear that what it says is wrong."
+                ));
+                return Ok(Reason::Unknown);
             }
         }
-        self.result.trials.push(Trial { change: change.to_owned(), answers, mistakes: 0 });
-        if !self.is_too_long(found)? {
-            self.blame_doubt("leaving out any small part of the conversation");
-        }
-        Ok(true)
+        Ok(Reason::Another)
     }
 
-    /// Whether a text that says nothing in place of the part leaves the mistake as it was.
-    fn is_too_long(&mut self, found: &[Unit]) -> Result<bool, Failure> {
-        let has_filler = found.iter().all(|unit| matches!(unit, Unit::Message(_) | Unit::Lines(..)));
-        if !has_filler || parts::letters(&self.chat, &parts::texts(&self.chat)) < LONG {
-            return Ok(false);
-        }
-        let chat = parts::with_filler(&self.chat, found);
-        let change = "With a text that says nothing in its place, just as long";
-        self.say(Progress::Trying(change));
-        let needed = u32::try_from(self.lab.doubts()).unwrap_or(2);
-        for answers in 1..=needed {
-            let is_wrong = self.lab.fails(&chat, SEEDS + self.lab.checks)?;
-            self.lab.checks += 1;
-            self.say(Progress::Answer { is_wrong });
-            if !is_wrong {
-                let mistakes = answers - 1;
-                self.result.trials.push(Trial { change: change.to_owned(), answers, mistakes });
-                return Ok(false);
-            }
-        }
-        self.result.trials.push(Trial { change: change.to_owned(), answers: needed, mistakes: needed });
+    fn blame_length(&mut self, is_long: bool) {
+        let what = if is_long {
+            "The conversation is too long for this model."
+        } else {
+            "The model is distracted by the rest of the conversation, whatever it says."
+        };
         self.conclude(
             CauseKind::Conversation,
-            "The conversation is too long for this model. It does not matter which part is left out, and a text that says \
-             nothing in its place does not help."
-                .to_owned(),
+            format!(
+                "{what} It gives a good answer to a shorter one, but not if a text that says nothing takes the place of \
+                 what was left out."
+            ),
             advice(
                 FixKind::Request,
                 "Start a new conversation for every task, and let the tools of the app return less text.",
                 false,
             ),
         );
-        Ok(true)
     }
 
-    /// Parts of the same kind and of about the same size, the most similar first, without those that the answer needs.
-    fn other_parts(&self, found: &[Unit]) -> Vec<Vec<Unit>> {
-        let message = |unit: &Unit| parts::position(unit).0;
-        let is_one_kind = |pair: &[Unit]| matches!(pair, [one @ Unit::Lines(..), other @ Unit::Lines(..)] if message(one) == message(other));
-        if found.len() > 1 && !found.windows(2).all(is_one_kind) {
-            // For parts in several places, another one for each of them.
-            let others = found.iter().map(|unit| {
-                let mut others = self.other_parts(std::slice::from_ref(unit)).concat();
-                others.retain(|other| !found.contains(other));
-                others
-            });
-            let others: Vec<_> = others.collect();
-            let count = others.iter().map(Vec::len).max().unwrap_or(0);
-            let group =
-                |number: usize| others.iter().filter_map(|others| others.get(number)).cloned().collect();
-            return (0..count).map(group).collect();
+    /// Whether the answers to these requests are clearly more often right than wrong, or the other way round.
+    fn are_usually_right(&mut self, change: &str, chats: &[Chat]) -> Result<Option<bool>, Failure> {
+        self.say(Progress::Trying(change));
+        let (mut mistakes, mut answers) = (0_u32, 0_u32);
+        for chat in chats.iter().cycle().take(MOST) {
+            let is_wrong = self.lab.fails(chat, SEEDS + self.lab.checks)?;
+            self.lab.checks += 1;
+            self.say(Progress::Answer { is_wrong });
+            answers += 1;
+            mistakes += u32::from(is_wrong);
+            if mistakes.abs_diff(answers - mistakes) >= LEAD {
+                break;
+            }
         }
-        let all: Vec<Unit> = match found {
-            [Unit::Lines(index, start, end), ..] => {
-                let size = found.len() * (end - start);
-                let lines = parts::single_lines(&self.chat, *index);
-                let is_found = |unit: &Unit| {
-                    matches!(unit, Unit::Lines(_, line, _) if found.iter().any(
-                    |one| matches!(one, Unit::Lines(_, start, end) if (*start..*end).contains(line))))
-                };
-                let lines: Vec<_> = lines.into_iter().filter(|unit| !is_found(unit)).collect();
-                let groups = lines.chunks(size).filter_map(|group| match (group.first()?, group.last()?) {
-                    (Unit::Lines(_, start, _), Unit::Lines(_, _, end)) if end - start == size => {
-                        Some(Unit::Lines(*index, *start, *end))
-                    }
-                    _ => None,
-                });
-                groups.collect()
-            }
-            [Unit::Message(_) | Unit::Calls(_) | Unit::Exchange(_)] => {
-                let is_part = |unit: &Unit| match (unit, found) {
-                    (Unit::Message(index) | Unit::Calls(index), [Unit::Exchange(first)]) => {
-                        index != first && *index != first + 1
-                    }
-                    (unit, _) => !found.contains(unit),
-                };
-                parts::texts(&self.chat).into_iter().filter(is_part).collect()
-            }
-            _ => return Vec::new(),
-        };
+        self.result.trials.push(Trial { change: change.to_owned(), answers, mistakes });
+        let is_clear = mistakes * 2 + LEAD <= answers || (answers - mistakes) * 2 + LEAD <= answers;
+        Ok(is_clear.then_some(mistakes * 2 < answers))
+    }
+
+    /// Other texts that lie next to each other, the most similar first, without those that the answer needs. They are a
+    /// little larger, because a search stops at the smallest part, and the request has to be as short without another one.
+    fn other_parts(&self, found: &[Unit]) -> Vec<Vec<Unit>> {
         let size = parts::letters(&self.chat, found);
-        let mut others: Vec<_> = all
-            .into_iter()
-            .filter(|unit| !self.is_needed(unit))
-            .map(|unit| (parts::letters(&self.chat, std::slice::from_ref(&unit)), unit))
-            .filter(|(letters, _)| *letters > 0)
-            .collect();
-        others.sort_by_key(|(letters, _)| letters.abs_diff(size));
-        others.into_iter().map(|(_, unit)| vec![unit]).collect()
+        let is_found = |unit: &Unit| found.iter().any(|one| parts::contains(one, unit));
+        let others =
+            parts::pieces(&self.chat).into_iter().filter(|unit| !is_found(unit) && !self.is_needed(unit));
+        let mut groups: Vec<(usize, Vec<Unit>)> = Vec::new();
+        let mut group = Vec::new();
+        for unit in others {
+            group.push(unit);
+            let letters = parts::letters(&self.chat, &group);
+            if letters * 10 >= size * 11 {
+                groups.push((letters - letters.min(size), std::mem::take(&mut group)));
+            }
+        }
+        groups.sort_by_key(|(more, _)| *more);
+        groups.into_iter().map(|(_, group)| group).collect()
     }
 }

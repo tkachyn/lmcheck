@@ -29,16 +29,7 @@ pub(crate) fn suspects(chat: &Chat, mistake: &Mistake, recorded: &ModelAnswer) -
     let most_places = if matches!(mistake, Mistake::Contains(_)) { usize::MAX } else { MOST_PLACES };
     let asked =
         parts::question(chat).and_then(|index| text_of(chat.messages.get(index)?)).unwrap_or_default();
-    let pieces: Vec<Unit> = parts::texts(chat)
-        .into_iter()
-        .flat_map(|unit| match unit {
-            Unit::Message(index) => {
-                let lines = parts::single_lines(chat, index);
-                if lines.is_empty() { vec![unit] } else { lines }
-            }
-            _ => vec![unit],
-        })
-        .collect();
+    let pieces = parts::pieces(chat);
     let mut weights = vec![0.0; pieces.len()];
     for value in words.iter().filter(|value| most_places == usize::MAX || !mentions(&asked, value)) {
         let places: Vec<bool> = pieces.iter().map(|piece| parts::says(chat, piece, value)).collect();

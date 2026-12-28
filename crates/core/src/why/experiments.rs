@@ -13,7 +13,7 @@ use super::{CauseKind, added, formats};
 use crate::Progress;
 use crate::account::with_other_texts;
 use crate::checks::contains_call;
-use crate::engine::{Chat, Remedy};
+use crate::engine::{Chat, Remedy, Writing};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
@@ -515,11 +515,23 @@ impl Investigation<'_> {
 
     /// Lets the model go on with a prompt, and tells whether that has the mistake.
     pub(super) fn writes_badly(&self, prompt: &str, seed: u32, is_fine: &IsFine) -> Result<bool, Failure> {
-        let varied =
-            if self.lab.needs_variation() { parts::varied_prompt(&self.chat, prompt, seed) } else { None };
+        let varied = parts::varied_prompt(&self.chat, prompt, seed);
         let writing = self.lab.writing(&self.chat, seed, varied.is_some());
-        let prompt = varied.as_deref().unwrap_or(prompt);
-        let written = self.engine.write(prompt, &writing)?;
+        self.is_written_badly(varied.as_deref().unwrap_or(prompt), &writing, is_fine)
+    }
+
+    /// The same for a prompt that has to stay as it is.
+    pub(super) fn writes_badly_as_it_is(
+        &self,
+        prompt: &str,
+        seed: u32,
+        is_fine: &IsFine,
+    ) -> Result<bool, Failure> {
+        self.is_written_badly(prompt, &self.lab.writing(&self.chat, seed, true), is_fine)
+    }
+
+    fn is_written_badly(&self, prompt: &str, writing: &Writing, is_fine: &IsFine) -> Result<bool, Failure> {
+        let written = self.engine.write(prompt, writing)?;
         Ok(!written.is_ok_and(|text| is_fine(without_thoughts(prompt, &text))))
     }
 
@@ -569,11 +581,17 @@ impl Investigation<'_> {
         if !self.judge(change.to_owned(), counts)? {
             return Ok(false);
         }
-        let summary = "If you expected an answer in words: the model gives one if your app offers no tools. With any of \
-                       them, it is so busy with the tools that it gets this wrong.";
+        let what = match self.chat.tools.as_slice() {
+            [tool] => format!("the tool {}", clean(tool_name(tool).unwrap_or_default(), 60)),
+            _ => "any of them".to_owned(),
+        };
+        let summary = format!(
+            "If you expected an answer in words: the model gives one if your app offers no tools. With {what}, it is so \
+             busy with the tools that it gets this wrong."
+        );
         let text = "Let the app offer tools only where a question needs them, or choose a model that can decide by \
                     itself whether it needs one.";
-        self.conclude(CauseKind::Tools, summary.to_owned(), advice(FixKind::Request, text, true));
+        self.conclude(CauseKind::Tools, summary, advice(FixKind::Request, text, true));
         Ok(true)
     }
 

@@ -36,11 +36,10 @@ pub(crate) struct Lab<'a> {
     pub runs: u32,
     /// Mistakes and answers that the variations are compared with.
     pub before: (u32, u32),
-    /// Whether every attempt has other harmless words at its end. For settings with which the same request always gets the
-    /// same answer. Those settings stay, because the model can do well with others.
+    /// Whether every attempt has other harmless words at its end. A model that is undecided gives another answer with every
+    /// other word, and with some settings the same request always gets the same answer. Those settings stay, because the
+    /// model can do well with others.
     pub varies: bool,
-    /// Whether the settings of the request have this effect.
-    pub is_steady_now: bool,
     /// Settings of the server that have this effect, for requests without their own.
     pub server: Vec<OwnSetting>,
     /// Whether every attempt gets another number after the last message. For servers that give the same answer to the
@@ -80,7 +79,6 @@ impl<'a> Lab<'a> {
             runs,
             before: (0, 0),
             varies: false,
-            is_steady_now: false,
             server: Vec::new(),
             is_numbered: false,
             streams: is_streamed(turn, dialect),
@@ -238,11 +236,6 @@ impl<'a> Lab<'a> {
             .any(|(name, least)| self.setting(chat, name).is_some_and(|value| is_low(name, *least, value)))
     }
 
-    /// Whether the same prompt would always get the same answer.
-    pub fn needs_variation(&self) -> bool {
-        self.varies || (self.is_numbered && self.is_steady_now)
-    }
-
     /// What the app sends, or else what the server uses.
     fn setting(&self, chat: &Chat, name: &str) -> Option<f64> {
         let own = || self.server.iter().find(|setting| setting.name == name)?.value.as_f64();
@@ -353,6 +346,12 @@ impl<'a> Lab<'a> {
         let (mistakes, answers) = self.before;
         let luck = f64::from(answers - mistakes.min(answers)) / f64::from(answers.max(1));
         (2..5).find(|count| luck.powi(*count) < 0.03).map_or(5, |count| usize::try_from(count).unwrap_or(5))
+    }
+
+    /// Lets a search go on with answers that it has not used, as far as there are any.
+    pub fn take_other_seeds(&mut self) {
+        let used = self.doubts().min(self.seeds.len());
+        self.seeds.rotate_left(used);
     }
 
     /// Whether the mistake seems to be gone, from as few answers as possible. For the many small steps of a search.

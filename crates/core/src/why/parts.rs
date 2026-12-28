@@ -230,7 +230,8 @@ pub(crate) fn with_filler(chat: &Chat, units: &[Unit]) -> Chat {
             if let Unit::Lines(_, start, end) = unit { (*start, *end) } else { (0, usize::MAX) };
         let lines = text.lines().enumerate().map(|(line, text)| {
             if (start..end).contains(&line) {
-                FILLER.chars().cycle().take(text.chars().count()).collect()
+                // Plain words need fewer tokens than numbers and code.
+                FILLER.chars().cycle().take(text.chars().count() * 4 / 3).collect()
             } else {
                 text.to_owned()
             }
@@ -540,6 +541,35 @@ pub(crate) fn lines(chat: &Chat, message: usize) -> Vec<Unit> {
     (0..count).step_by(size).map(|start| Unit::Lines(message, start, (start + size).min(count))).collect()
 }
 
+/// The lines of a message, or all of it if there are only a few.
+pub(crate) fn lines_or_all(chat: &Chat, message: usize) -> Vec<Unit> {
+    let lines = lines(chat, message);
+    if lines.is_empty() { vec![Unit::Message(message)] } else { lines }
+}
+
+/// Every text before the last question in its smallest parts: single lines, short messages and tool calls.
+pub(crate) fn pieces(chat: &Chat) -> Vec<Unit> {
+    let split = |unit| match unit {
+        Unit::Message(index) if !lines(chat, index).is_empty() => single_lines(chat, index),
+        _ => vec![unit],
+    };
+    texts(chat).into_iter().flat_map(split).collect()
+}
+
+/// Whether a text belongs to a part.
+pub(crate) fn contains(part: &Unit, piece: &Unit) -> bool {
+    match (part, piece) {
+        (Unit::Lines(index, start, end), Unit::Lines(other, line, _)) => {
+            index == other && (start..end).contains(&line)
+        }
+        (Unit::Message(index), Unit::Lines(other, ..)) => index == other,
+        (Unit::Exchange(first), Unit::Message(index) | Unit::Lines(index, ..) | Unit::Calls(index)) => {
+            index == first || *index == first + 1
+        }
+        _ => part == piece,
+    }
+}
+
 /// How many letters a part of the conversation has.
 pub(crate) fn letters(chat: &Chat, units: &[Unit]) -> usize {
     units.iter().filter_map(|unit| text_of_unit(chat, unit)).map(|text| text.chars().count()).sum()
@@ -824,7 +854,7 @@ pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
     let lines: Vec<_> = units
         .iter()
         .filter_map(|unit| match unit {
-            Unit::Lines(index, start, end) => Some((*index, *start, *end)),
+            Unit::Lines(index, start, end) => Some((*index, start + 1..end + 1)),
             _ => None,
         })
         .collect();
@@ -882,13 +912,9 @@ pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
         many => names.push(format!("the settings {}", joined(many))),
     }
     for of_message in lines.chunk_by(|one, other| one.0 == other.0) {
-        let (Some((index, start, _)), Some((_, _, end))) = (of_message.first(), of_message.last()) else {
-            continue;
-        };
-        let is_one = end - start == 1;
-        // Pieces in between can be harmless, so the lines are only where to look.
-        let place = if is_one { format!("line {end}") } else { format!("lines {} to {end}", start + 1) };
-        names.push(format!("{place} of {}", name_of_message(chat, *index)));
+        let Some((index, _)) = of_message.first() else { continue };
+        let numbers: Vec<_> = of_message.iter().flat_map(|(_, range)| range.clone()).collect();
+        names.push(format!("{} of {}", numbered("line", &numbers), name_of_message(chat, *index)));
     }
     let described: Vec<_> = units
         .iter()
@@ -906,9 +932,13 @@ pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
     }
     match tools.as_slice() {
         [] => {}
-        [Unit::Tool(index)] => {
-            let name = chat.tools.get(*index).and_then(tool_name).unwrap_or_default();
-            names.push(format!("the tool {}", clean(name, 60)));
+        some if some.len() <= 4 => {
+            let name = |unit: &&Unit| match unit {
+                Unit::Tool(index) => chat.tools.get(*index).and_then(tool_name).map(|name| clean(name, 60)),
+                _ => None,
+            };
+            let some: Vec<_> = some.iter().filter_map(name).collect();
+            names.push(format!("the tool{} {}", if some.len() == 1 { "" } else { "s" }, joined(&some)));
         }
         many => names.push(format!("{} of {} tools", many.len(), chat.tools.len())),
     }
@@ -1073,6 +1103,13 @@ pub(crate) fn joined(names: &[String]) -> String {
 
 /// What the parts say, for the person who asked. Never for a program or a report.
 pub(crate) fn quote(chat: &Chat, units: &[Unit]) -> Option<String> {
+    /// More of them are too long to read.
+    const QUOTED: usize = 3;
+    if units.len() > 1 {
+        let quotes = units.iter().take(QUOTED).filter_map(|unit| quote(chat, std::slice::from_ref(unit)));
+        let quotes: Vec<_> = quotes.map(|quote| clean(&quote, 160 / units.len().min(QUOTED))).collect();
+        return (!quotes.is_empty()).then(|| quotes.join(" … "));
+    }
     let (index, range) = match units.first()? {
         Unit::Message(index) => (*index, 0..usize::MAX),
         Unit::Lines(index, start, end) => (*index, *start..*end),
@@ -1188,7 +1225,7 @@ mod tests {
         assert_eq!(names(&chat, &[Unit::Lines(0, 1, 2)]), "line 2 of the system prompt");
         assert_eq!(
             names(&chat, &[Unit::Lines(0, 1, 2), Unit::Lines(0, 3, 4)]),
-            "lines 2 to 4 of the system prompt"
+            "lines 2 and 4 of the system prompt"
         );
         assert_eq!(quote(&chat, &[Unit::Lines(0, 1, 3)]).as_deref(), Some("b c"));
     }

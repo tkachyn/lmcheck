@@ -43,7 +43,7 @@ fn tools_that_never_arrive_are_the_cause() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::NeverArrived);
     assert!(summary.starts_with("Your system prompt and all 2 tools never reached the model."), "{summary}");
-    assert_eq!(counts(&explanation), [(5, 5), (0, 5), (1, 1)]);
+    assert_eq!(counts(&explanation), [(2, 2), (5, 5), (0, 5), (1, 1)]);
     assert!(explanation.fix.unwrap().tried);
     assert!(explanation.corrected_template.unwrap().ends_with("ORIGINAL"));
 }
@@ -128,7 +128,7 @@ fn a_loss_that_makes_no_difference_is_not_the_cause() {
     // The words of the conversation must not reach another program.
     assert!(!serde_json::to_string(&explanation).unwrap().contains("everything."));
     assert!(explanation.also[0].starts_with("Your system prompt never reached the model."));
-    assert!(counts(&explanation).ends_with(&[(0, 5), (1, 1), (1, 1)]), "{explanation:#?}");
+    assert!(counts(&explanation).ends_with(&[(0, 5), (1, 1), (2, 2)]), "{explanation:#?}");
     assert!(server.answers.get() < 45, "{} answers", server.answers.get());
 }
 
@@ -157,7 +157,7 @@ fn a_model_can_be_too_busy_with_its_tools() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
     assert!(summary.contains("the model gives one if your app offers no tools"), "{summary}");
-    assert_eq!(explanation.trials[1].change, "Without any tools");
+    assert_eq!(explanation.trials[2].change, "Without any tools");
     // Without tools, no answer can have the call that was expected.
     let question = Question { expected: Some("weather".to_owned()), ..default_question() };
     assert_eq!(ask(&server, request, &question).cause, None);
@@ -182,7 +182,7 @@ fn a_mistake_that_does_not_come_back_was_chance() {
     let explanation = ask(&server, request, &default_question());
     assert_eq!(cause(&explanation).0, CauseKind::Chance);
     // One of five says too little, so it asks five more times.
-    assert_eq!(counts(&explanation), [(1, 10)]);
+    assert_eq!(counts(&explanation), [(1, 2), (1, 10)]);
 }
 
 #[test]
@@ -260,7 +260,7 @@ fn a_full_context_makes_the_model_forget() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::ContextFull, "{explanation:#?}");
     assert!(summary.starts_with("Messages 2 to 4 of 6 never reached the model."), "{summary}");
-    assert_eq!(counts(&explanation), [(5, 5), (0, 5), (1, 1)]);
+    assert_eq!(counts(&explanation), [(2, 2), (5, 5), (0, 5), (1, 1)]);
     let fix = explanation.fix.unwrap();
     assert_eq!(fix.command.as_deref(), Some("OLLAMA_CONTEXT_LENGTH=8192"));
 }
@@ -268,12 +268,12 @@ fn a_full_context_makes_the_model_forget() {
 #[test]
 fn says_what_was_found_before_the_time_ran_out() {
     let model = |_: &str, _: u64| text("No.");
-    let server = FakeServer { max_answers: 7, ..FakeServer::llama_server(healthy, model) };
+    let server = FakeServer { max_answers: 9, ..FakeServer::llama_server(healthy, model) };
     let request = json!({"messages": [{"role": "system", "content": "a"}, {"role": "user", "content": "Go"}],
         "tools": [tool("read"), tool("write"), tool("list")]});
     let explanation = ask(&server, request, &default_question());
     assert_eq!(explanation.error.as_ref().unwrap().code, ErrorCode::Timeout);
-    assert_eq!(counts(&explanation), [(5, 5)]);
+    assert_eq!(counts(&explanation), [(2, 2), (5, 5)]);
     assert_eq!(explanation.cause, None);
 }
 
@@ -332,8 +332,9 @@ fn a_wrong_word_that_was_repeated_is_followed_to_where_it_came_from() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Conversation, "{explanation:#?}");
     assert!(summary.contains("line 2 of the system prompt"), "{summary}");
-    assert!(explanation.trials.iter().any(|trial| trial.change.starts_with("Without another part")));
-    assert_eq!(explanation.quote.as_deref(), Some("Tests run with jest here."));
+    // Nothing else is as long as this line, so another text takes its place.
+    assert!(explanation.trials.iter().any(|trial| trial.change.starts_with("With a text that says nothing")));
+    assert!(explanation.quote.unwrap().starts_with("Tests run with jest here."));
 }
 
 /// Nothing in the program knows this setting.
@@ -350,7 +351,7 @@ fn a_setting_that_nobody_has_heard_of_can_be_the_cause() {
         cause(&explanation),
         (CauseKind::Settings, "The model is led to the mistake by the setting mystery_mode.")
     );
-    assert_eq!(counts(&explanation), [(5, 5), (0, 5), (1, 1)]);
+    assert_eq!(counts(&explanation), [(2, 2), (5, 5), (0, 5), (1, 1)]);
 }
 
 #[test]
@@ -612,7 +613,7 @@ fn a_greeting_is_a_good_answer_once_the_model_gets_everything() {
     let explanation = ask(&server, request, &default_question());
     assert_eq!(explanation.mistake.as_ref().unwrap().id, "call-as-text");
     assert_eq!(cause(&explanation).0, CauseKind::ContextFull, "{explanation:#?}");
-    assert_eq!(counts(&explanation), [(5, 5), (0, 5), (1, 1)]);
+    assert_eq!(counts(&explanation), [(2, 2), (5, 5), (0, 5), (1, 1)]);
 }
 
 #[test]
@@ -653,7 +654,7 @@ fn what_ollama_cuts_off_after_it_has_built_the_prompt_is_found() {
     assert_eq!(kind, CauseKind::ContextFull);
     assert!(summary.starts_with("Your question, your system prompt and 2 of 4 tools never"), "{summary}");
     assert!(summary.contains("only the last 2,048 of about 5,"), "{summary}");
-    assert_eq!(counts(&explanation), [(5, 5), (0, 5), (1, 1)]);
+    assert_eq!(counts(&explanation), [(2, 2), (5, 5), (0, 5), (1, 1)]);
 }
 
 /// A tool with one argument, and a model that keeps to its definition.
@@ -677,7 +678,7 @@ fn a_definition_that_forbids_the_right_value_is_found() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Tools);
     assert!(summary.starts_with("Your app says that place of find_shop is an integer, and"), "{summary}");
-    assert_eq!(explanation.trials[1].change, "With place of find_shop as a string");
+    assert_eq!(explanation.trials[2].change, "With place of find_shop as a string");
     let fix = explanation.fix.unwrap();
     assert!(fix.tried && fix.summary.contains("begin with 0"), "{fix:?}");
 
@@ -1020,7 +1021,7 @@ fn tools_in_the_form_of_another_api_are_found() {
         let (kind, summary) = cause(&explanation);
         assert_eq!(kind, CauseKind::NeverArrived, "{explanation:#?}");
         assert!(summary.contains("\"input_schema\""), "{summary}");
-        assert_eq!(counts(&explanation), [(5, 5), (0, 5), (1, 1)]);
+        assert_eq!(counts(&explanation), [(2, 2), (5, 5), (0, 5), (1, 1)]);
         let fix = explanation.fix.unwrap();
         assert!(fix.tried && fix.summary.contains("\"parameters\""), "{fix:?}");
     }

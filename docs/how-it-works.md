@@ -18,9 +18,9 @@ lmcheck counts: it lets the model answer several times before and after each cha
    lose a tool call that was correct.
 6. **Confirm.** What the search has found is counted once more, and only that count is shown.
 
-A change counts only if a difference that large would come up by luck in less than 1 of 100 cases (Fisher's exact test,
-one-sided). 5 wrong answers of 5 against 0 of 5 is enough. If a change helps, but not
-every time, it gets up to twice as many answers: 5 of 5 against 2 of 10 is enough, against 3 of 10 is not. A change that only replaces one
+A change counts only if a difference that large would come up by luck in less than 1 of 100 cases (Fisher's exact
+test, one-sided). 5 wrong answers of 5 against 0 of 5 is enough. If a change helps, but not every time, it gets up to
+twice as many answers: 5 of 5 against 2 of 10 is enough, against 3 of 10 is not. A change that only replaces one
 mistake by another does not count.
 
 ## What to keep in mind
@@ -46,14 +46,15 @@ server, the settings, the tools, the conversation or a gateway in between. They 
 not catch them. Each set has 8 sessions with a fault and 4 healthy ones. These are the results of the first try, before
 anything was changed because of them:
 
-| Set | Cause found | Blamed the model | Another wrong cause | No cause | False alarms in healthy sessions |
-| --- | --- | --- | --- | --- | --- |
-| 1 | 2 of 8 | 4 | 0 | 2 | 0 of 4 |
-| 2 | 1 of 8 | 4 | 3 | 0 | 0 of 4 |
-| 3 | 4 of 8, one of them only the place | 3 | 1 | 0 | 0 of 4 |
+| Set | Cause found | Wrong cause | Could not tell | False alarms in healthy sessions |
+| --- | --- | --- | --- | --- |
+| 1 | 2 of 8 | 4 | 2 | 0 of 4 |
+| 2 | 1 of 8 | 7 | 0 | 0 of 4 |
+| 3 | 4 of 8, one of them only the place | 4 | 0 | 0 of 4 |
 
-So if the result is the model itself, read it as "nothing that was tried made a difference". lmcheck was extended after
-each set, so only a new set can be a test. The sets are small, and no sample of what goes wrong in practice.
+In 11 of the 15 wrong results, lmcheck blamed the model because nothing else had helped. It does not do that any more:
+it says that it cannot tell. lmcheck was extended after each set, so only a new set can be a test. The sets are small,
+and no sample of what goes wrong in practice.
 
 ## Time
 

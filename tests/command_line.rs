@@ -409,10 +409,11 @@ fn check_list() {
 fn an_app_without_dashes_is_answered_with_the_right_command() {
     let outcome = lmcheck(&["record", "11434", "python3", "my agent.py", "--fast"]);
     assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
-    assert_snapshot!(outcome.stderr, @r#"
+    let quote = if cfg!(windows) { '"' } else { '\'' };
+    assert_snapshot!(outcome.stderr.replace(quote, "QUOTE"), @r"
     error: to start an app, put -- in front of it
 
-      lmcheck record 11434 -- python3 "my agent.py" --fast
-    "#);
+      lmcheck record 11434 -- python3 QUOTEmy agent.pyQUOTE --fast
+    ");
     assert!(lmcheck(&["record", "11434", "--fast"]).stderr.contains("unexpected argument '--fast'"));
 }

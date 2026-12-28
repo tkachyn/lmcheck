@@ -195,7 +195,10 @@ impl Log {
         let mut file = create_private(&draft)?;
         file.write_all((Session::file_header(&self.server) + "\n" + &line).as_bytes())
             .and_then(|()| std::fs::rename(&draft, &self.path))
-            .map_err(|error| cannot_write(&self.path, &error))?;
+            .map_err(|error| {
+                let _ = std::fs::remove_file(&draft);
+                cannot_write(&self.path, &error)
+            })?;
         self.file = Some(file);
         Ok(())
     }

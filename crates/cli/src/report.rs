@@ -58,7 +58,8 @@ fn markdown(explanation: &Explanation) -> String {
     if let Some(fix) = &explanation.fix {
         let tried = if fix.tried { " Tried on this server." } else { "" };
         let command = fix.command.as_ref().map(|command| format!(" `{command}`")).unwrap_or_default();
-        row("Advice", &format!("{}{tried}{command}", fix.summary));
+        let name = if explanation.cause.is_some() { "Advice" } else { "Worth a try" };
+        row(name, &format!("{}{tried}{command}", fix.summary));
     }
     if let Some(model) = &explanation.model {
         row("Model", model);

@@ -535,7 +535,7 @@ fn an_old_version_of_a_text_is_no_row_of_a_table() {
                  refused.\n</source>\n<source id=\"2\" indexed=\"2022-02-14\">\nHotels are booked by you. Meals on trips \
                  are refunded up to 35 pounds per day. Hand in the claim, on paper, within 60 days.\n</source>";
     let request = json!({"messages": [say("system", rules), say("user", "How much for meals per day?")]});
-    let explanation = ask(&server, &request, &text("Up to 35 pounds."), &expected("60 pounds"));
+    let explanation = ask(&server, &request, &text("Up to 35 pounds."), &expected("60"));
     assert!(cause(&explanation).1.contains("line 6 of the system prompt"), "{explanation:#?}");
     assert!(explanation.also.iter().any(|line| line.contains("contradict each other")), "{explanation:#?}");
 }

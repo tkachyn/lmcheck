@@ -46,9 +46,8 @@ impl Investigation<'_> {
 
     /// Names two lines that say the same with different values, if the model took the wrong one.
     pub(super) fn note_contradiction(&mut self) {
-        let (Mistake::Lacks(words), Some(CauseKind::Conversation)) =
-            (&self.lab.mistake, self.result.cause.as_ref().map(|cause| cause.kind))
-        else {
+        let kind = self.result.cause.as_ref().map(|cause| cause.kind);
+        let (Mistake::Lacks(words), None | Some(CauseKind::Conversation)) = (&self.lab.mistake, kind) else {
             return;
         };
         if let Some((right, other)) = contradiction(&self.chat, words) {

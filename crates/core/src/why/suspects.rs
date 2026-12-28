@@ -147,7 +147,10 @@ pub(crate) fn lines_of_data(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
     {
         let lines: Vec<&str> = text.lines().collect();
         let is_ruled = chat.messages.get(index).is_some_and(is_rules);
-        for (at, right) in lines.iter().enumerate().filter(|(_, line)| mentions(line, words)) {
+        // An old version of a text can have the expected words by chance, in a sentence about something else.
+        let is_old = |line: &str| lines.iter().any(|right| is_older(line, right, words));
+        for (at, right) in lines.iter().enumerate().filter(|(_, line)| mentions(line, words) && !is_old(line))
+        {
             let about = subject(&lines, at, words);
             let is_same = |other: usize| !about.is_empty() && subject(&lines, other, words) == about;
             // In a list of things that all have a name, every line with a name begins with the same word.
@@ -167,6 +170,12 @@ pub(crate) fn lines_of_data(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
     found
 }
 
+/// Whether a line says the same as the right one with another value. If each has the words where the other has another
+/// value, nobody can tell which one is right.
+fn is_older(line: &str, right: &str, words: &str) -> bool {
+    contradicts(right, line, words) && !contradicts(line, right, words)
+}
+
 /// The first line with these words, and one that says the same with another value.
 pub(crate) fn contradiction(chat: &Chat, words: &str) -> Option<(Unit, Unit)> {
     let texts: Vec<_> = chat.messages.iter().map(|message| text_of(message).unwrap_or_default()).collect();
@@ -179,8 +188,7 @@ pub(crate) fn contradiction(chat: &Chat, words: &str) -> Option<(Unit, Unit)> {
     let all = lines(&texts);
     let unit = |(index, line, _): &(usize, usize, String)| Unit::Lines(*index, *line, line + 1);
     all.iter().filter(|(.., right)| mentions(right, words)).find_map(|right| {
-        let other =
-            all.iter().find(|other| !mentions(&other.2, words) && contradicts(&right.2, &other.2, words))?;
+        let other = all.iter().find(|other| is_older(&other.2, &right.2, words))?;
         Some((unit(right), unit(other)))
     })
 }

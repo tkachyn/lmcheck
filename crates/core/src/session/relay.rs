@@ -5,12 +5,14 @@
 
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use ureq::http::Uri;
 
+use super::native::{Version, native_request, version};
 use super::{Dialect, ModelAnswer, Turn, reply_of, responses};
 use crate::options::{InvalidOption, Options};
 
@@ -20,6 +22,11 @@ const MAX_BODY: u64 = 256 * 1024 * 1024;
 /// Longer answers still reach the app, but are not recorded.
 const MAX_COPY: usize = 64 * 1024 * 1024;
 const CONNECT_TIME: Duration = Duration::from_secs(10);
+/// For what the server says about itself.
+const ABOUT_TIME: Duration = Duration::from_secs(10);
+const MAX_ABOUT: u64 = 8 * 1024 * 1024;
+const SEARCHED: &str =
+    "the server has searched the web for the answer, and lmcheck does not see what it found";
 /// How often a waiting thread looks whether the answer is complete.
 const WATCH_INTERVAL: Duration = Duration::from_millis(200);
 
@@ -42,10 +49,14 @@ const OWN_HEADERS: [&str; 9] = [
 pub enum RelayEvent<'a> {
     /// A chat request went to the server. A [`Finished`](Self::Finished) follows in any case.
     Asked(&'a Value),
-    Finished(Box<Turn>),
-    /// A request for an answer in a form that cannot be explained, or that lacks a part of the conversation, with its
-    /// path.
-    NotRecorded(&'a str),
+    /// Nothing if it turned out that the answer cannot be explained. [`NotRecorded`](Self::NotRecorded) says why.
+    Finished(Option<Box<Turn>>),
+    /// A request for an answer that cannot be explained.
+    NotRecorded {
+        path: &'a str,
+        /// Follows the word "because".
+        reason: &'a str,
+    },
 }
 
 /// Requests that let a model write, besides those that can be explained.
@@ -57,6 +68,15 @@ pub struct Relay {
     listener: TcpListener,
     address: SocketAddr,
     upstream: Upstream,
+    server: OnceLock<Server>,
+}
+
+/// What stands behind the relay, as far as it matters for requests to `/v1/responses`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Server {
+    Llama,
+    Ollama(Version),
+    Unknown,
 }
 
 struct Upstream {
@@ -79,17 +99,20 @@ struct Recorded {
     request: Value,
     /// Whether the app used another form.
     is_translated: bool,
+    /// The context of the model, if it is known already.
+    context: Option<u64>,
 }
 
 impl Recorded {
-    fn of(path: &str, body: &[u8]) -> Option<Self> {
-        let request = || serde_json::from_slice(body).ok();
-        if Dialect::of(path).is_some() {
-            return Some(Self { path: path.to_owned(), request: request()?, is_translated: false });
-        }
-        let path = responses::chat_path(path)?;
-        Some(Self { path, request: responses::chat_request(&request()?)?, is_translated: true })
+    /// The request to `/v1/responses` with this body as one to `/v1/chat/completions`.
+    fn as_chat(path: String, body: &[u8], is_llama: bool) -> Result<Self, String> {
+        let request = responses::chat_request(&parse(body)?, is_llama)?;
+        Ok(Self { path, request, is_translated: true, context: None })
     }
+}
+
+fn parse(body: &[u8]) -> Result<Value, String> {
+    serde_json::from_slice(body).map_err(|_| "it is not in a form that lmcheck can read".to_owned())
 }
 
 /// An answer of the relay itself, for a request that it cannot pass on.
@@ -118,7 +141,7 @@ impl Relay {
         let address = listener
             .local_addr()
             .map_err(|error| InvalidOption::new(format!("cannot listen on port {port}: {error}")))?;
-        Ok(Self { listener, address, upstream })
+        Ok(Self { listener, address, upstream, server: OnceLock::new() })
     }
 
     /// The address for the app, without a path.
@@ -139,7 +162,7 @@ impl Relay {
         });
     }
 
-    fn serve(&self, app: &TcpStream, watch: &dyn Fn(RelayEvent)) {
+    fn serve(&self, app: &TcpStream, watch: &(dyn Fn(RelayEvent) + Sync)) {
         // Pieces of an answer are small and must not wait for each other.
         let _ = app.set_nodelay(true);
         let mut reader = BufReader::new(app);
@@ -156,26 +179,139 @@ impl Relay {
                 return;
             }
         };
-        let recorded = Recorded::of(&head.path, &body);
         let path = head.path.split('?').next().unwrap_or_default();
-        if let Some(recorded) = &recorded {
-            watch(RelayEvent::Asked(&recorded.request));
-        } else if head.method == "POST" && OTHER_FORMS.iter().any(|form| path.ends_with(form)) {
-            watch(RelayEvent::NotRecorded(path));
+        if head.method == "POST"
+            && responses::chat_path(path).is_none()
+            && OTHER_FORMS.iter().any(|form| path.ends_with(form))
+        {
+            let reason = "lmcheck can only explain /v1/chat/completions, /v1/responses and /api/chat";
+            watch(RelayEvent::NotRecorded { path, reason });
         }
         let started = Instant::now();
-        let copy = pass_on(&server, app);
-        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        if let Some(Recorded { path, mut request, is_translated }) = recorded {
-            let read = if is_translated { responses::answer_of } else { reply_of };
-            let answer = copy.as_deref().and_then(|copy| read_answer(copy, read));
-            if is_translated && !copy.as_deref().is_some_and(is_from_llama_server) {
-                responses::fit_ollama(&mut request, answer.as_ref());
+        let (recorded, copy, duration) = std::thread::scope(|scope| {
+            // Looking at the request must not hold up the answer.
+            let recorded = scope.spawn(|| {
+                let recorded = self.recorded(&head, &body)?;
+                if let Ok(recorded) = &recorded {
+                    watch(RelayEvent::Asked(&recorded.request));
+                }
+                Some(recorded)
+            });
+            let copy = pass_on(&server, app);
+            let duration = started.elapsed();
+            (recorded.join().ok().flatten(), copy, duration)
+        });
+        let Some(recorded) = recorded else { return };
+        let was_asked = recorded.is_ok();
+        let turn = self.turn(recorded, &head.path, &body, copy.as_deref(), duration);
+        match turn {
+            Ok(turn) => {
+                if !was_asked {
+                    watch(RelayEvent::Asked(&turn.request));
+                }
+                watch(RelayEvent::Finished(Some(Box::new(turn))));
             }
-            let turn = Turn { path, request, answer, duration_ms };
-            watch(RelayEvent::Finished(Box::new(turn)));
+            Err(reason) => {
+                watch(RelayEvent::NotRecorded { path, reason: &reason });
+                if was_asked {
+                    watch(RelayEvent::Finished(None));
+                }
+            }
         }
     }
+
+    /// The request as it is recorded, or why it is not. Nothing if it is not one for a model.
+    fn recorded(&self, head: &Head, body: &[u8]) -> Option<Result<Recorded, String>> {
+        if Dialect::of(&head.path).is_some() {
+            let request = serde_json::from_slice(body).ok()?;
+            let path = head.path.clone();
+            return Some(Ok(Recorded { path, request, is_translated: false, context: None }));
+        }
+        let path = responses::chat_path(&head.path).filter(|_| head.method == "POST")?;
+        let server = self.server(head);
+        let Server::Ollama(version) = server else {
+            return Some(Recorded::as_chat(path, body, server == Server::Llama));
+        };
+        let recorded = parse(body).and_then(|request| {
+            let model = json!({"model": request.get("model")}).to_string();
+            let model = self.ask(head, "POST", "/api/show", model.as_bytes());
+            let model = model.as_deref().and_then(json_of).unwrap_or_default();
+            Ok(Recorded {
+                path: responses::native_path(&head.path).unwrap_or(path),
+                request: native_request(&request, version, &model)?,
+                is_translated: true,
+                context: model.get("serving_context_length").and_then(Value::as_u64),
+            })
+        });
+        Some(recorded)
+    }
+
+    /// The request with its answer, or why it is not recorded.
+    fn turn(
+        &self,
+        recorded: Result<Recorded, String>,
+        path: &str,
+        body: &[u8],
+        copy: Option<&[u8]>,
+        duration: Duration,
+    ) -> Result<Turn, String> {
+        let is_other = self.server.get().is_none_or(|server| *server == Server::Unknown);
+        let recorded = match responses::chat_path(path) {
+            // Something between the relay and llama-server may have answered the question which server it is.
+            Some(path) if is_other && copy.is_some_and(is_from_llama_server) => {
+                Recorded::as_chat(path, body, true)
+            }
+            _ => recorded,
+        }?;
+        let duration_ms = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
+        let copy = copy.unwrap_or_default();
+        let answer = if recorded.is_translated {
+            if read_answer(copy, |_, body| Some(responses::has_searched(body))) == Some(true) {
+                return Err(SEARCHED.to_owned());
+            }
+            let used = read_answer(copy, |_, body| responses::used_tokens(body));
+            // Ollama does not say that the context was full. With most models it makes room and goes on, so more tokens
+            // than fit into the context are not the end.
+            let is_full = used.is_some() && used == recorded.context;
+            let answer = read_answer(copy, responses::answer_of);
+            answer.map(|answer| ModelAnswer { is_cut_off: answer.is_cut_off || is_full, ..answer })
+        } else {
+            read_answer(copy, reply_of)
+        };
+        Ok(Turn { path: recorded.path, request: recorded.request, answer, duration_ms })
+    }
+
+    /// Asks the server what it is, once.
+    fn server(&self, head: &Head) -> Server {
+        if let Some(known) = self.server.get() {
+            return *known;
+        }
+        let Some(reply) = self.ask(head, "GET", "/api/version", b"") else { return Server::Unknown };
+        let about = json_of(&reply).unwrap_or_default();
+        let server = match about.get("version").and_then(Value::as_str) {
+            _ if is_from_llama_server(&reply) => Server::Llama,
+            Some(text) => Server::Ollama(version(text)),
+            None => Server::Unknown,
+        };
+        *self.server.get_or_init(|| server)
+    }
+
+    /// Asks the server something that the app did not ask, with the same key.
+    fn ask(&self, head: &Head, method: &str, path: &str, body: &[u8]) -> Option<Vec<u8>> {
+        let headers =
+            head.headers.iter().filter(|(name, _)| !name.starts_with("content-")).cloned().collect();
+        let head = Head { method: method.to_owned(), path: path.to_owned(), headers };
+        let stream = self.upstream.send(&head, body).ok()?;
+        stream.set_read_timeout(Some(ABOUT_TIME)).ok()?;
+        let mut reply = Vec::new();
+        stream.take(MAX_ABOUT).read_to_end(&mut reply).ok()?;
+        (!reply.is_empty()).then_some(reply)
+    }
+}
+
+/// The content of a good reply.
+fn json_of(reply: &[u8]) -> Option<Value> {
+    read_answer(reply, |status, body| serde_json::from_slice(body).ok().filter(|_| status == 200))
 }
 
 impl Upstream {
@@ -427,7 +563,7 @@ fn is_from_llama_server(reply: &[u8]) -> bool {
     head.any(|line| line.eq_ignore_ascii_case(b"server: llama.cpp"))
 }
 
-fn read_answer(reply: &[u8], read: fn(u16, &[u8]) -> Option<ModelAnswer>) -> Option<ModelAnswer> {
+fn read_answer<T>(reply: &[u8], read: impl FnOnce(u16, &[u8]) -> Option<T>) -> Option<T> {
     let mut reader = reply;
     let mut first = Vec::new();
     reader.read_until(b'\n', &mut first).ok()?;
@@ -468,7 +604,7 @@ mod tests {
         let (sender, turns) = mpsc::channel();
         std::thread::spawn(move || {
             relay.run(&move |event| {
-                if let RelayEvent::Finished(turn) = event {
+                if let RelayEvent::Finished(Some(turn)) = event {
                     sender.send(*turn).unwrap();
                 }
             });

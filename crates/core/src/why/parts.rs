@@ -333,8 +333,9 @@ fn drop_descriptions(value: &mut Value) {
 
 /// Names of settings that hold other settings.
 const GROUPS: [&str; 3] = ["options", "chat_template_kwargs", "extra_body"];
-/// Settings that say where the answer comes from, or that every attempt sets by itself.
-const NEEDED: [&str; 4] = ["model", "seed", "keep_alive", "n"];
+/// Settings that say where the answer comes from, that every attempt sets by itself, or that only matter for a
+/// conversation that is too long.
+const NEEDED: [&str; 5] = ["model", "seed", "keep_alive", "n", "truncate"];
 
 /// Everything else that the app sends, whatever it means.
 pub(crate) fn settings(chat: &Chat) -> Vec<Unit> {

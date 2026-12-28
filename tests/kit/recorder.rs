@@ -1,7 +1,7 @@
 //! Runs `lmcheck record` until the test is done with it.
 #![allow(dead_code, clippy::unwrap_used, clippy::panic)]
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
@@ -46,6 +46,16 @@ impl Recorder {
                 return line;
             }
         }
+    }
+
+    /// Ends the recording as a person does, and returns what it says then.
+    #[cfg(unix)]
+    pub fn interrupt(mut self) -> String {
+        let id = self.child.id().to_string();
+        assert!(Command::new("kill").args(["-INT", &id]).status().unwrap().success());
+        let mut text = String::new();
+        self.lines.read_to_string(&mut text).unwrap();
+        text
     }
 
     /// Stops recording and returns the file.

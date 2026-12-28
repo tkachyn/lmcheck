@@ -1,6 +1,7 @@
 //! What an app asked a model and what it got back.
 
 pub(crate) mod history;
+mod native;
 mod pace;
 mod relay;
 mod reply;

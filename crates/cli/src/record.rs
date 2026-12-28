@@ -40,6 +40,7 @@ struct Log {
     count: usize,
     /// Requests that wait for the end of their answer.
     open: usize,
+    /// Which requests are missing, and why.
     not_recorded: BTreeSet<String>,
     /// Only once there is an answer, so that a recording without any does not replace the last one.
     file: Option<File>,
@@ -157,15 +158,16 @@ impl Log {
                 self.open += 1;
                 self.show(&format!("     asked: {}\n", size(request)));
             }
-            RelayEvent::NotRecorded(path) => {
-                let path = clean(path, 60);
-                if !self.not_recorded.contains(&path) {
-                    self.show(&format!("     not recorded: {path} is not a form that lmcheck can explain\n"));
-                    self.not_recorded.insert(path);
+            RelayEvent::NotRecorded { path, reason } => {
+                let text = format!("{}, because {}", clean(path, 60), clean(reason, 200));
+                if !self.not_recorded.contains(&text) {
+                    self.show(&format!("     not recorded: {text}\n"));
+                    self.not_recorded.insert(text);
                 }
             }
             RelayEvent::Finished(turn) => {
                 self.open = self.open.saturating_sub(1);
+                let Some(turn) = turn else { return };
                 // More lines after an incomplete one would make the file unreadable.
                 if self.trouble.is_some() {
                     return;
@@ -274,14 +276,8 @@ fn finish(
     if let Some(trouble) = log.trouble.as_ref().filter(|_| app.is_some()) {
         page.text(&[(PLAIN, trouble)]);
     }
-    if !log.not_recorded.is_empty() {
-        let paths: Vec<_> = log.not_recorded.iter().map(String::as_str).collect();
-        let text = format!(
-            "Requests to {} went through lmcheck, but it can only explain /v1/chat/completions, /v1/responses and \
-             /api/chat with the whole conversation in the request.",
-            paths.join(" and ")
-        );
-        page.text(&[(PLAIN, &text)]);
+    for text in &log.not_recorded {
+        page.text(&[(PLAIN, &format!("Not recorded: {text}."))]);
         page.gap();
     }
     if log.count == 0 {
@@ -289,6 +285,7 @@ fn finish(
             return Err(InvalidOption::new(trouble.trim_end()));
         }
         match app {
+            _ if !log.not_recorded.is_empty() => page.text(&[(PLAIN, "No answer was recorded.")]),
             Some(app) => {
                 let text = format!(
                     "No answer was recorded. {} may use another server or model, or still run in the background. To set \

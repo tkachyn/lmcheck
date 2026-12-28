@@ -52,10 +52,16 @@ sends it to `/v1/chat/completions`.
 
 - Requests to `/v1/chat/completions`, to `/v1/responses` and to `/api/chat` of Ollama. Others are passed on, but not
   recorded.
-- A request to `/v1/responses`, which Codex uses, is written down as the same request to `/v1/chat/completions`. Both
-  servers turn it into one themselves. It is not recorded if a part of the conversation is only on the server
-  (`previous_response_id`), or if it contains something without a chat form, such as a file. Tools of the server, such as
-  a web search, are left out. Ollama does give some of them to the model, so there the recorded request can have fewer
-  tools.
+- A request to `/v1/responses`, which Codex uses, is written down as the chat request that the server makes of it: one
+  to `/api/chat` for Ollama, and one to `/v1/chat/completions` for llama-server. So the model gets the same prompt when
+  `lmcheck why` repeats it.
+- With Ollama, that includes the tools of MCP servers, which the model knows by the name of their server, such as
+  `mail.read`. Ollama supports them from version 0.34 on, and a request with them to an older version is not recorded.
+  llama-server does not give MCP tools to the model, so they are not in the recorded request either.
+- A request to `/v1/responses` is not recorded if the model would not get the same, and lmcheck says why. That is so if
+  a part of the conversation is only on the server (`previous_response_id`, except for Ollama, which ignores it), if
+  the request contains something without a chat form, such as a file, if Ollama has searched the web for the answer, or
+  if the server is neither Ollama nor llama-server and the request has MCP tools.
+- To find out which server it is, lmcheck asks it for `/api/version`, and Ollama also for `/api/show`.
 - Servers with an `http` address. For a server with a key, set `LMCHECK_API_KEY` for `lmcheck why`, because the key of the
   app is not kept.

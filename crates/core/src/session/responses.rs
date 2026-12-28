@@ -1,15 +1,12 @@
 //! Reads `/v1/responses` as if the app had used `/v1/chat/completions`.
 //!
-//! llama-server and Ollama turn these requests into chat requests themselves, and this does the same. So everything
-//! that explains an answer has to know only the chat form, and can send the request again in that form.
-//!
-//! Where the two servers differ, the chat form that both of them understand is used. A refusal becomes ordinary text as
-//! in Ollama, because llama-server does not accept it in a chat request. Reasoning is there twice, because llama-server
-//! reads only `reasoning_content` and Ollama only `reasoning`. Everything that the model did between two other messages
-//! is one message, as in llama-server. Where no form suits both, [`fit_ollama`] makes the difference.
+//! The servers turn these requests into chat requests themselves, and this does the same. So everything that explains an
+//! answer has to know only the chat form, and can send the request again in that form. The form is the one that
+//! llama-server makes. What is known of Ollama is in [`native`](super::native).
 
 use serde_json::{Map, Value, json};
 
+use super::native::{no_chat_form, qualified_name};
 use super::reply::reason_of;
 use super::{Call, ModelAnswer, Pace, role};
 
@@ -35,6 +32,9 @@ const WITHOUT_MEANING: [&str; 15] = [
     "user",
 ];
 
+/// Tools that the app itself runs, but that only some servers give to the model.
+const TOOLS_OF_SOME: [&str; 3] = ["namespace", "custom", "tool_search"];
+
 /// Where the same server takes chat requests. Nothing if the path is another one.
 pub(super) fn chat_path(path: &str) -> Option<String> {
     let (path, query) = path.find('?').map_or((path, ""), |start| path.split_at(start));
@@ -43,29 +43,74 @@ pub(super) fn chat_path(path: &str) -> Option<String> {
     Some(format!("{prefix}/chat/completions{query}"))
 }
 
-/// The request in the chat form. Nothing if something that the model gets would be lost.
-pub(super) fn chat_request(request: &Value) -> Option<Value> {
-    let mut chat = request.as_object()?.clone();
+/// The path of the same server without that of the API, for Ollama's own.
+pub(super) fn native_path(path: &str) -> Option<String> {
+    let path = path.split('?').next()?.trim_end_matches('/').strip_suffix("/responses")?;
+    Some(format!("{}/api/chat", path.strip_suffix("/v1").unwrap_or(path)))
+}
+
+/// The request in the chat form, for llama-server or for one that is not known.
+///
+/// # Errors
+/// What the model gets would not be the same. The text says why, to follow the word "because".
+pub(super) fn chat_request(request: &Value, is_llama: bool) -> Result<Value, String> {
+    let mut chat = request.as_object().ok_or("it contains no conversation")?.clone();
     if ELSEWHERE.iter().any(|key| chat.get(*key).is_some_and(|value| !value.is_null() && value != "")) {
-        return None;
+        return Err("a part of the conversation is only on the server".to_owned());
     }
     let mut messages = Vec::new();
     if let Some(rules) = chat.shift_remove("instructions") {
         messages.push(json!({"role": "system", "content": rules.as_str().unwrap_or_default()}));
     }
-    match chat.shift_remove("input")? {
-        Value::String(text) => messages.push(json!({"role": "user", "content": text})),
-        Value::Array(items) => items.iter().try_for_each(|item| add_item(&mut messages, item))?,
-        _ => return None,
+    match chat.shift_remove("input") {
+        Some(Value::String(text)) => messages.push(json!({"role": "user", "content": text})),
+        Some(Value::Array(items)) => {
+            for item in &items {
+                add_item(&mut messages, item, is_llama)?;
+            }
+        }
+        _ => return Err("it contains no conversation".to_owned()),
+    }
+    if !is_llama {
+        let tools = chat.get("tools").and_then(Value::as_array).into_iter().flatten();
+        let mut kinds = tools.filter_map(|tool| tool.get("type")?.as_str());
+        if let Some(kind) = kinds.find(|kind| TOOLS_OF_SOME.contains(kind)) {
+            return Err(unknown_tools(kind));
+        }
+        chat.shift_remove("extra_params");
+        join_texts(&mut messages);
     }
     translate_settings(&mut chat);
     chat.insert("messages".into(), Value::Array(messages));
-    Some(Value::Object(chat))
+    Ok(Value::Object(chat))
 }
 
-fn add_item(messages: &mut Vec<Value>, item: &Value) -> Option<()> {
+fn unknown_tools(kind: &str) -> String {
+    format!("it has tools of the type \"{kind}\", and lmcheck does not know what this server does with them")
+}
+
+fn add_item(messages: &mut Vec<Value>, item: &Value, is_llama: bool) -> Result<(), String> {
     let text = |key: &str| item.get(key).and_then(Value::as_str);
-    match text("type").or_else(|| text("role").and(Some("message")))? {
+    let kind = text("type").or_else(|| text("role").and(Some("message"))).unwrap_or_default();
+    let pieces = item.get("content").or_else(|| item.get("output")).and_then(Value::as_array);
+    let has_refusal =
+        || pieces.into_iter().flatten().any(|piece| piece.get("type").is_some_and(|kind| kind == "refusal"));
+    if is_llama && has_refusal() {
+        return Err(no_chat_form("refusal"));
+    }
+    if is_llama && kind == "reasoning" && item.pointer("/content/0/text").is_none() {
+        return Err("it contains reasoning without its text, which llama-server does not accept".to_owned());
+    }
+    if !is_llama && text("namespace").is_some_and(|group| !group.is_empty()) {
+        return Err(unknown_tools("namespace"));
+    }
+    try_add_item(messages, item, kind, is_llama).ok_or_else(|| no_chat_form(kind))
+}
+
+/// Nothing if there is no chat form for the item.
+fn try_add_item(messages: &mut Vec<Value>, item: &Value, kind: &str, is_llama: bool) -> Option<()> {
+    let text = |key: &str| item.get(key).and_then(Value::as_str);
+    match kind {
         "message" if role(item) == "assistant" => {
             let pieces = pieces_of(item.get("content")?)?;
             assistant(messages)?.get_mut("content")?.as_array_mut()?.extend(pieces);
@@ -74,6 +119,12 @@ fn add_item(messages: &mut Vec<Value>, item: &Value) -> Option<()> {
             messages.push(json!({"role": text("role")?, "content": pieces_of(item.get("content")?)?}));
         }
         "reasoning" => {
+            // llama-server takes the first piece of the last item.
+            if is_llama {
+                let reasoning = item.pointer("/content/0/text")?.clone();
+                assistant(messages)?.insert("reasoning_content".into(), reasoning);
+                return Some(());
+            }
             // What only another service can decrypt does not reach the model.
             let reasoning = reasoning_of(item);
             if !reasoning.is_empty() {
@@ -82,10 +133,11 @@ fn add_item(messages: &mut Vec<Value>, item: &Value) -> Option<()> {
                 add_line(field(message, "reasoning")?, &reasoning);
             }
         }
-        // The name alone would lead to another tool.
-        "function_call" if text("namespace").is_none_or(str::is_empty) => {
-            // Ollama does not accept a chat request with an empty text here.
-            let arguments = text("arguments").map(|text| if text.is_empty() { "{}" } else { text })?;
+        // llama-server gives only the name of the tool to the model, and never that of its group.
+        "function_call" => {
+            // Other servers do not accept a chat request with an empty text here.
+            let arguments =
+                text("arguments").map(|text| if text.is_empty() && !is_llama { "{}" } else { text })?;
             let function = json!({"name": text("name")?, "arguments": arguments});
             let call = json!({"id": text("call_id")?, "type": "function", "function": function});
             let calls = assistant(messages)?.entry("tool_calls").or_insert_with(|| json!([]));
@@ -143,21 +195,9 @@ fn pieces_of(content: &Value) -> Option<Vec<Value>> {
     }
 }
 
-/// Changes a request for a server other than llama-server.
-///
-/// llama-server gives the pieces of a text to the chat template as they are, and some templates treat them differently
-/// from one text. Ollama puts them together in `/v1/responses`, but would make one message of each in a chat request.
-/// It also leaves out empty instructions there, and ignores the effort if the model cannot reason. A chat request with
-/// an effort would be refused.
-pub(super) fn fit_ollama(chat: &mut Value, answer: Option<&ModelAnswer>) {
-    let effort = chat.get("reasoning_effort");
-    if effort.is_some_and(|effort| effort != "none")
-        && answer.is_none_or(|answer| answer.reasoning.is_empty())
-        && let Some(settings) = chat.as_object_mut()
-    {
-        settings.shift_remove("reasoning_effort");
-    }
-    let Some(messages) = chat.get_mut("messages").and_then(Value::as_array_mut) else { return };
+/// Makes one text of the pieces. llama-server gives them to the chat template as they are, and some templates treat them
+/// differently, but others may not expect them. Empty instructions say nothing.
+fn join_texts(messages: &mut Vec<Value>) {
     for message in messages.iter_mut() {
         // Several texts of the model were several messages.
         let between = if role(message) == "assistant" { "\n" } else { "" };
@@ -296,6 +336,20 @@ pub(super) fn answer_of(status: u16, body: &[u8]) -> Option<ModelAnswer> {
     is_known.then_some(answer)
 }
 
+/// How many tokens the prompt and the answer have together, if the server says so at the end.
+pub(super) fn used_tokens(body: &[u8]) -> Option<u64> {
+    let text = String::from_utf8_lossy(body);
+    let read = |line: &str| serde_json::from_str::<Value>(line.strip_prefix("data:").unwrap_or(line)).ok();
+    let last = text.lines().rev().find_map(read)?;
+    last.get("response").unwrap_or(&last).pointer("/usage/total_tokens")?.as_u64()
+}
+
+/// Whether the server itself has searched the web for the answer.
+pub(super) fn has_searched(body: &[u8]) -> bool {
+    // A text cannot contain this, because its quotes would be escaped.
+    String::from_utf8_lossy(body).contains(r#""type":"web_search_call""#)
+}
+
 /// A message, some reasoning or a call, which may still be growing.
 #[derive(Default)]
 struct Part {
@@ -313,9 +367,20 @@ const CALL: &str = "function_call";
 impl Part {
     fn of(item: &Value) -> Self {
         let field = |key: &str| item.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-        let kind = field("type");
+        let mut kind = field("type");
+        let mut name = field("name");
+        let group = item.get("namespace").and_then(Value::as_str);
+        if group.is_some() {
+            name = qualified_name(group, &name);
+        }
         let text = match kind.as_str() {
             CALL => field("arguments"),
+            // The app gets this instead of an ordinary call.
+            "tool_search_call" => {
+                CALL.clone_into(&mut kind);
+                "tool_search".clone_into(&mut name);
+                item.get("arguments").map(Value::to_string).unwrap_or_default()
+            }
             REASONING => reasoning_of(item),
             _ => {
                 let pieces = item.get("content").and_then(Value::as_array).into_iter().flatten();
@@ -325,7 +390,7 @@ impl Part {
                 pieces.filter_map(text).collect()
             }
         };
-        Self { id: field("id"), kind, name: field("name"), text }
+        Self { id: field("id"), kind, name, text }
     }
 }
 
@@ -376,6 +441,11 @@ impl ModelAnswer {
         // The second reason is one of llama-server. In a chat request, it says "length" for both.
         let reason = response.pointer("/incomplete_details/reason").and_then(Value::as_str);
         self.is_cut_off = matches!(reason, Some("max_output_tokens" | "context_limit"));
+        // Ollama does not say it, but repeats the limit.
+        let number = |key: &str| response.pointer(key).and_then(Value::as_u64);
+        if let (Some(limit), Some(written)) = (number("/max_output_tokens"), number("/usage/output_tokens")) {
+            self.is_cut_off |= written >= limit;
+        }
         let items = response.get("output").and_then(Value::as_array).into_iter().flatten();
         items.for_each(|item| self.add_part(Part::of(item)));
     }
@@ -394,15 +464,14 @@ impl ModelAnswer {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{answer_of, chat_path, chat_request, fit_ollama};
+    use super::{answer_of, chat_path, chat_request, has_searched, native_path, used_tokens};
     use crate::session::{Call, ModelAnswer};
 
-    /// The messages as llama-server and as Ollama would make them.
+    /// The messages for llama-server and for a server that is not known.
     fn messages(input: &Value) -> [Value; 2] {
-        let mut chat = chat_request(&json!({"instructions": "", "input": input})).unwrap();
-        let of_llama = chat["messages"].as_array().unwrap()[1..].to_vec();
-        fit_ollama(&mut chat, None);
-        [Value::Array(of_llama), chat["messages"].clone()]
+        let request = json!({"instructions": "", "input": input});
+        let of_llama = chat_request(&request, true).unwrap()["messages"].as_array().unwrap()[1..].to_vec();
+        [Value::Array(of_llama), chat_request(&request, false).unwrap()["messages"].clone()]
     }
 
     fn text(text: &str) -> Value {
@@ -421,6 +490,8 @@ mod tests {
         ] {
             assert_eq!(chat_path(path).as_deref(), expected, "{path}");
         }
+        assert_eq!(native_path("/v1/responses?version=1").as_deref(), Some("/api/chat"));
+        assert_eq!(native_path("/llm/v1/responses/").as_deref(), Some("/llm/api/chat"));
     }
 
     #[test]
@@ -467,9 +538,9 @@ mod tests {
                 {"role": "developer", "content": [text("Be short.")]},
                 {"role": "user", "content": [text("The folder is /tmp."), text("What is in a.txt?")]},
                 {"role": "assistant", "content": [text("Let me look.")], "reasoning_content": "I have to look.",
-                    "reasoning": "I have to look.", "tool_calls": [
+                    "tool_calls": [
                     {"id": "call_1", "type": "function", "function": {"name": "read", "arguments": "{\"path\":\"a.txt\"}"}},
-                    {"id": "call_2", "type": "function", "function": {"name": "list", "arguments": "{}"}}]},
+                    {"id": "call_2", "type": "function", "function": {"name": "list", "arguments": ""}}]},
                 {"role": "tool", "tool_call_id": "call_1", "content": "hello"},
                 {"role": "tool", "tool_call_id": "call_2", "content": [text("a.txt"), text("b.txt")]},
                 {"role": "user", "content": [text("And b.txt?")]},
@@ -487,7 +558,7 @@ mod tests {
             "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "schema": {}, "strict": true}},
             "stream": true,
         });
-        assert_eq!(chat_request(&request), Some(expected));
+        assert_eq!(chat_request(&request, true), Ok(expected));
     }
 
     #[test]
@@ -509,51 +580,84 @@ mod tests {
             {"type": "message", "role": "user", "content": [
                 {"type": "input_text", "text": "Read "}, {"type": "input_text", "text": "a.txt"}]},
             {"type": "function_call", "call_id": "1", "name": "read", "arguments": "{}"},
-            {"type": "message", "role": "assistant", "content": [{"type": "refusal", "refusal": "No."}]},
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Now."}]},
             {"type": "function_call_output", "call_id": "1", "output": "hello"},
-            // As Ollama writes it. What is encrypted is not for this server.
-            {"type": "reasoning", "summary": [{"type": "summary_text", "text": "Hm"}], "encrypted_content": "Hm"},
-            {"type": "reasoning", "summary": [], "encrypted_content": "gAAAA"},
+            {"type": "reasoning", "summary": [{"type": "summary_text", "text": "short"}], "content":
+                [{"type": "reasoning_text", "text": "Hm"}]},
             {"type": "message", "role": "assistant", "content": "It says hello."},
             {"type": "message", "role": "assistant", "content": "Done."},
         ]);
         let call = json!({"id": "1", "type": "function", "function": {"name": "read", "arguments": "{}"}});
-        let expected = |question: Value, refusal: Value, answer: Value| {
+        let expected = |question: Value, comment: Value, mut answer: Value| {
+            answer["role"] = json!("assistant");
+            answer["reasoning_content"] = json!("Hm");
             json!([
                 {"role": "user", "content": question},
-                {"role": "assistant", "content": refusal, "tool_calls": [call]},
+                {"role": "assistant", "content": comment, "tool_calls": [call]},
                 {"role": "tool", "tool_call_id": "1", "content": "hello"},
-                {"role": "assistant", "content": answer, "reasoning_content": "Hm", "reasoning": "Hm"},
+                answer,
             ])
         };
         let of_llama = expected(
             json!([text("Read "), text("a.txt")]),
-            json!([text("No.")]),
-            json!([text("It says hello."), text("Done.")]),
+            json!([text("Now.")]),
+            json!({"content": [text("It says hello."), text("Done.")]}),
         );
-        let of_ollama = expected(json!("Read a.txt"), json!("No."), json!("It says hello.\nDone."));
-        assert_eq!(messages(&input), [of_llama, of_ollama]);
+        let of_other = expected(
+            json!("Read a.txt"),
+            json!("Now."),
+            json!({"content": "It says hello.\nDone.", "reasoning": "Hm"}),
+        );
+        assert_eq!(messages(&input), [of_llama, of_other]);
     }
 
     #[test]
-    fn ollama_gets_an_effort_only_for_a_model_that_reasons() {
-        let effort = |effort: &str, reasoning: &str| {
-            let mut chat = chat_request(&json!({"input": "Hi", "reasoning": {"effort": effort}})).unwrap();
-            fit_ollama(
-                &mut chat,
-                Some(&ModelAnswer { reasoning: reasoning.to_owned(), ..ModelAnswer::default() }),
-            );
-            chat.get("reasoning_effort").cloned()
+    fn llama_server_takes_the_first_piece_of_the_last_reasoning() {
+        let thought = |texts: &[&str]| {
+            let pieces: Vec<_> =
+                texts.iter().map(|text| json!({"type": "reasoning_text", "text": text})).collect();
+            json!({"type": "reasoning", "summary": [], "content": pieces})
         };
-        assert_eq!(effort("low", "Hm"), Some(json!("low")));
-        assert_eq!(effort("low", ""), None);
-        assert_eq!(effort("none", ""), Some(json!("none")));
+        let [of_llama, of_other] = messages(&json!([thought(&["a", "b"]), thought(&["c", "d"])]));
+        assert_eq!(of_llama[0]["reasoning_content"], "c");
+        assert_eq!(of_other[0]["reasoning_content"], "a\nb\nc\nd");
+        // It does not accept these at all.
+        for item in [
+            json!({"type": "reasoning", "summary": [{"type": "summary_text", "text": "Hm"}]}),
+            json!({"type": "message", "role": "assistant", "content": [{"type": "refusal", "refusal": "No."}]}),
+        ] {
+            let request = json!({"input": [item]});
+            assert!(chat_request(&request, true).is_err() && chat_request(&request, false).is_ok(), "{item}");
+        }
+    }
+
+    #[test]
+    fn says_which_tools_an_unknown_server_may_not_give_to_the_model() {
+        let shell = json!({"type": "function", "name": "shell"});
+        let mail =
+            json!({"type": "namespace", "name": "mail", "tools": [{"type": "function", "name": "read"}]});
+        let request = json!({"input": [
+            {"type": "function_call", "call_id": "1", "namespace": "mail", "name": "read", "arguments": "{}"}],
+            "tools": [shell, mail]});
+        // llama-server leaves out both the group and its name.
+        let chat = chat_request(&request, true).unwrap();
+        assert_eq!(chat["tools"].as_array().unwrap().len(), 1);
+        assert_eq!(chat["messages"][0]["tool_calls"][0]["function"]["name"], "read");
+        assert_eq!(
+            chat_request(&request, false).unwrap_err(),
+            "it has tools of the type \"namespace\", and lmcheck does not know what this server does with them"
+        );
+        let request = json!({"input": "Hi", "tools": [shell, mail]});
+        assert!(chat_request(&request, false).is_err());
     }
 
     #[test]
     fn translates_the_choice_of_a_tool() {
         let choice = |choice: Value| {
-            chat_request(&json!({"input": "Hi", "tool_choice": choice})).unwrap().get("tool_choice").cloned()
+            chat_request(&json!({"input": "Hi", "tool_choice": choice}), false)
+                .unwrap()
+                .get("tool_choice")
+                .cloned()
         };
         let read = json!({"type": "function", "name": "read"});
         let in_chat = json!({"type": "function", "function": {"name": "read"}});
@@ -580,7 +684,7 @@ mod tests {
                 "arguments": "{}"}]}),
             json!([]),
         ] {
-            assert_eq!(chat_request(&request), None, "{request}");
+            assert!(chat_request(&request, false).is_err(), "{request}");
         }
     }
 
@@ -652,6 +756,35 @@ mod tests {
         let item = json!({"type": "function_call", "id": "fc_1", "name": "write", "arguments": "[]"});
         let done = json!({"type": "response.output_item.done", "item": item});
         assert_eq!(stream(&[deltas(), vec![done]].concat()).calls, [call("write", "[]")]);
+    }
+
+    #[test]
+    fn a_call_has_the_name_that_the_model_knows() {
+        let read = json!({"type": "function_call", "id": "fc_1", "namespace": "mail", "name": "read", "arguments": "{}"});
+        let find = json!({"type": "tool_search_call", "id": "tsc_1", "arguments": {"query": "mail"}});
+        let expected = [call("mail.read", "{}"), call("tool_search", "{\"query\":\"mail\"}")];
+        let body = json!({"output": [read, find]}).to_string();
+        assert_eq!(answer_of(200, body.as_bytes()).unwrap().calls, expected);
+        let done = |item: Value| json!({"type": "response.output_item.done", "item": item});
+        assert_eq!(stream(&[done(read), done(find)]).calls, expected);
+    }
+
+    #[test]
+    fn notices_what_ollama_does_not_say() {
+        let answer = |limit: Value| {
+            json!({"status": "completed", "incomplete_details": null, "max_output_tokens": limit, "output": [],
+                "usage": {"input_tokens": 51, "output_tokens": 20, "total_tokens": 71}})
+        };
+        let is_cut_off = |limit| answer_of(200, answer(limit).to_string().as_bytes()).unwrap().is_cut_off;
+        assert!(is_cut_off(json!(20)) && !is_cut_off(json!(21)) && !is_cut_off(json!(null)));
+        let event = json!({"type": "response.completed", "response": answer(json!(null))});
+        let events = format!("event: response.completed\ndata: {event}\n\n");
+        assert_eq!(used_tokens(answer(json!(null)).to_string().as_bytes()), Some(71));
+        assert_eq!(used_tokens(events.as_bytes()), Some(71));
+
+        let search = json!({"output": [{"type": "web_search_call", "status": "completed"}]}).to_string();
+        let words = json!({"output": [{"type": "message", "content": [{"text": search}]}]}).to_string();
+        assert!(has_searched(search.as_bytes()) && !has_searched(words.as_bytes()));
     }
 
     #[test]

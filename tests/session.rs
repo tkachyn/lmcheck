@@ -159,6 +159,142 @@ fn records_the_requests_of_codex_as_chat_requests() {
     assert_eq!(turn, expected);
 }
 
+/// Ollama with a model that cannot reason, which gives this answer to every request to `/v1/responses`.
+fn ollama_with(output: Value, limit: Option<u32>, written: u32) -> String {
+    serve(move |asked, stream| {
+        let body = match asked.path.as_str() {
+            "/api/version" => json!({"version": "0.40.26"}),
+            "/api/show" => {
+                assert_eq!(asked.body, json!({"model": "small"}));
+                json!({"capabilities": ["completion", "tools"], "serving_context_length": 8192})
+            }
+            "/v1/responses" => json!({"status": "completed", "error": null, "incomplete_details": null,
+                "max_output_tokens": limit, "output": output, "usage":
+                    {"input_tokens": 42, "output_tokens": written, "total_tokens": 42 + written}}),
+            _ => return fake::reply(stream, 404, &[], "404 page not found"),
+        };
+        fake::reply(stream, 200, &["Content-Type: application/json"], &body.to_string());
+    })
+}
+
+/// Sends requests to `/v1/responses` through lmcheck and returns what is in the file.
+fn recorded_responses(server: &str, name: &str, requests: &[Value]) -> (PathBuf, Vec<Value>) {
+    let mut recorder = Recorder::start(server, name);
+    for (request, number) in requests.iter().zip(1..) {
+        send_to("/v1/responses", recorder.port(), request);
+        recorder.wait_for(&format!("  {number}  "));
+    }
+    let file = recorder.stop();
+    let text = std::fs::read_to_string(&file).unwrap();
+    (file, text.lines().skip(1).map(|line| serde_json::from_str(line).unwrap()).collect())
+}
+
+fn mail_tools() -> Value {
+    json!({"type": "namespace", "name": "mail", "description": "Mail", "tools": [
+        {"type": "function", "name": "read", "description": "Reads a mail.", "strict": false, "parameters":
+            {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}]})
+}
+
+#[test]
+fn records_the_mcp_tools_of_codex_as_ollama_gives_them_to_the_model() {
+    let call = json!({"type": "function_call", "id": "fc_1", "call_id": "call_1", "namespace": "mail", "name": "read",
+        "arguments": "{\"id\":\"7\"}"});
+    let question = json!({"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Read mail 7"}]});
+    let request = |input: Value| {
+        json!({"model": "small", "instructions": "You are careful.", "input": input, "tools": [mail_tools()],
+            "reasoning": {"effort": "low"}, "stream": false, "store": false})
+    };
+    let result = json!({"type": "function_call_output", "call_id": "call_1", "output": "Hello"});
+    let requests = [request(json!([question])), request(json!([question, call, result]))];
+    let server = ollama_with(json!([call]), None, 9);
+    let (file, turns) = recorded_responses(&server, "mcp-tools", &requests);
+
+    let parameters = json!({"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]});
+    let tool = json!({"name": "mail.read", "description": "Reads a mail.", "parameters": parameters});
+    let mut messages = vec![
+        json!({"role": "system", "content": "You are careful."}),
+        json!({"role": "user", "content": "Read mail 7"}),
+    ];
+    for (turn, count) in turns.iter().zip([2, 4]) {
+        assert_eq!(turn["path"], "/api/chat");
+        assert_eq!(turn["request"]["messages"].as_array().unwrap().len(), count);
+        assert_eq!(turn["request"]["tools"], json!([{"type": "function", "function": tool}]));
+        assert_eq!(turn["request"]["think"], Value::Null, "this model cannot reason");
+        assert_eq!(turn["answer"]["calls"], json!([{"name": "mail.read", "arguments": "{\"id\":\"7\"}"}]));
+    }
+    messages.push(json!({"role": "assistant", "content": "", "tool_calls": [
+        {"id": "call_1", "function": {"name": "mail.read", "arguments": {"id": "7"}}}]}));
+    messages.push(json!({"role": "tool", "content": "Hello", "tool_call_id": "call_1"}));
+    assert_eq!(turns[1]["request"]["messages"], json!(messages));
+
+    // Neither the first call nor the tool is wrong. The second call only repeats the first.
+    let list = lmcheck(&["why", file.to_str().unwrap(), "--list"]).stdout;
+    assert!(list.contains("calls mail.read 7") && !list.contains("not one of the tools"), "{list}");
+}
+
+#[test]
+fn notices_that_ollama_cut_off_an_answer() {
+    let request = json!({"model": "small", "input": "Hi"});
+    let empty =
+        json!([{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": ""}]}]);
+    // At the limit of the request, at the end of the context, in the middle, and after making room in the context.
+    for (name, limit, written, is_cut_off) in [
+        ("limit", Some(9), 9, true),
+        ("context", None, 8150, true),
+        ("ended", Some(10), 9, false),
+        ("room", None, 9000, false),
+    ] {
+        let server = ollama_with(empty.clone(), limit, written);
+        let (_, turns) =
+            recorded_responses(&server, &format!("cut-off-{name}"), std::slice::from_ref(&request));
+        assert_eq!(turns[0]["answer"]["is_cut_off"], is_cut_off, "{name}");
+    }
+}
+
+#[test]
+fn says_why_a_request_is_not_recorded() {
+    let search = json!([{"type": "web_search_call", "id": "ws_1", "status": "completed"},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "It rains."}]}]);
+    let mut recorder = Recorder::start(&ollama_with(search, None, 9), "searched");
+    let request = json!({"model": "small", "input": "Weather?", "tools": [{"type": "web_search"}]});
+    assert!(send_to("/v1/responses", recorder.port(), &request).contains("It rains."));
+    let line = recorder.wait_for("not recorded");
+    assert_snapshot!(line.trim(), @"not recorded: /v1/responses, because the server has searched the web for the answer, and lmcheck does not see what it found");
+    send_to("/v1/messages", recorder.port(), &json!({}));
+    let line = recorder.wait_for("not recorded");
+    assert_snapshot!(line.trim(), @"not recorded: /v1/messages, because lmcheck can only explain /v1/chat/completions, /v1/responses and /api/chat");
+
+    // What another server does with these tools is not known.
+    let server = serve(|_, stream| fake::reply(stream, 200, &[], r#"{"output": []}"#));
+    let mut recorder = Recorder::start(&server, "unknown-server");
+    let request = json!({"model": "small", "input": "Hi", "tools": [mail_tools()]});
+    assert!(send_to("/v1/responses", recorder.port(), &request).ends_with(r#"{"output": []}"#));
+    let line = recorder.wait_for("not recorded");
+    assert_snapshot!(line.trim(), @r#"not recorded: /v1/responses, because it has tools of the type "namespace", and lmcheck does not know what this server does with them"#);
+    // Nothing else is given as the reason.
+    #[cfg(unix)]
+    assert_snapshot!(recorder.interrupt(), @r#"
+
+    Not recorded: /v1/responses, because it has tools of the type "namespace", and
+    lmcheck does not know what this server does with them.
+
+    No answer was recorded.
+    "#);
+}
+
+#[test]
+fn recognises_llama_server_behind_another_program() {
+    // Only the answers of the model come from llama-server.
+    let server = serve(|asked, stream| match asked.path.as_str() {
+        "/v1/responses" => llama(stream, 200, r#"{"output": []}"#),
+        _ => fake::reply(stream, 404, &[], "{}"),
+    });
+    let request = json!({"input": [{"role": "user", "content": "Hi"}], "tools": [mail_tools()]});
+    let (_, turns) = recorded_responses(&server, "behind-another", &[request]);
+    let expected = json!({"messages": [{"role": "user", "content": [{"type": "text", "text": "Hi"}]}]});
+    assert_eq!((&turns[0]["path"], &turns[0]["request"]), (&json!("/v1/chat/completions"), &expected));
+}
+
 #[test]
 fn says_why_the_server_read_the_conversation_again() {
     // Knows nothing of an earlier request, because the clock in the system prompt has moved on.

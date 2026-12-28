@@ -198,6 +198,9 @@ impl<'a> Investigation<'a> {
             return Ok(());
         }
         let knows = knows_simple_things(&self.lab)?;
+        if knows != Some(false) && self.try_alone()? {
+            return Ok(());
+        }
         if knows == Some(false) {
             self.blame_server(
                 "The model cannot answer even the simplest questions on this server, so the file of the model is \

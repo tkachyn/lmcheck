@@ -578,3 +578,30 @@ fn only_the_token_that_matters_is_named() {
     assert_eq!(kind, CauseKind::Settings, "{explanation:#?}");
     assert!(summary.contains("token 66 in logit_bias, which is \"B\" for this model"), "{summary}");
 }
+
+#[test]
+fn a_model_that_is_only_distracted_is_not_too_weak() {
+    // Three things are too much for it, whichever they are.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let count =
+            ["Rules", "Does read.", "Does write.", "Old talk"].iter().filter(|part| prompt.contains(**part));
+        text(if count.count() > 0 { "Port 8080." } else { "Port 9090." })
+    });
+    let request = json!({"messages": [
+        say("system", "Rules."), say("user", "Old talk."), say("assistant", "The port is 9090."),
+        say("user", "Which port?")
+    ], "tools": [tool("read"), tool("write")]});
+    let explanation =
+        explain(&server, vec![turn(request.clone(), answer(&text("Port 8080.")))], &expected("9090"));
+    let summary = cause(&explanation).1;
+    assert!(summary.contains("no single part of that is to blame"), "{explanation:#?}");
+
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("Which port") { "Port 8080." } else { prompt })
+    });
+    let explanation = explain(&server, vec![turn(request, answer(&text("Port 8080.")))], &expected("9090"));
+    assert_eq!(explanation.cause, None);
+    let has_said =
+        explanation.ruled_out.iter().any(|text| text.contains("nothing but the question and the text"));
+    assert!(has_said, "{explanation:#?}");
+}

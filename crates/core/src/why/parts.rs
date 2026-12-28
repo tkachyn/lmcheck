@@ -104,6 +104,28 @@ pub(crate) fn with_more_to_say(chat: &Chat, more: &str) -> Chat {
     chat
 }
 
+/// The last question with the part of the conversation that has these words, or with the tool of this name, and nothing
+/// else. Nothing if the words are nowhere, or if there is nothing else to leave out.
+pub(crate) fn alone(chat: &Chat, words: &str, is_tool: bool) -> Option<Chat> {
+    /// Lines before and after the words.
+    const AROUND: usize = 12;
+    let index = question(chat)?;
+    let asked = text_of(chat.messages.get(index)?)?;
+    let mut text = asked.clone();
+    if !is_tool && !mentions(&asked, words) {
+        let mut others = chat.messages.iter().filter_map(text_of);
+        let source = others.find(|text| mentions(text, words))?;
+        let lines: Vec<&str> = source.lines().collect();
+        let at = lines.iter().position(|line| mentions(line, words))?;
+        let near = lines.get(at.saturating_sub(AROUND)..(at + AROUND + 1).min(lines.len()))?;
+        text = format!("{}\n\n{asked}", near.join("\n"));
+    }
+    let messages = vec![json!({"role": "user", "content": text})];
+    let tools = chat.tools.iter().filter(|tool| is_tool && tool_name(tool) == Some(words));
+    let alone = Chat { messages, tools: tools.cloned().collect(), ..chat.clone() };
+    (alone.messages.len() < chat.messages.len() || alone.tools.len() < chat.tools.len()).then_some(alone)
+}
+
 /// The request with a few words that say nothing. Others for each number, or one of them could be what matters.
 pub(crate) fn with_harmless_words(chat: &Chat, number: u32) -> Chat {
     let mut chat = chat.clone();
@@ -378,8 +400,8 @@ fn name_of_entry(chat: &Chat, path: &str, key: &str) -> String {
     let number =
         key.parse::<usize>().ok().filter(|_| value_at(&chat.extra, path).is_some_and(Value::is_array));
     match number {
-        Some(number) => format!("value {} of {name}", number + 1),
-        None => format!("{} in {name}", clean(key, 60)),
+        Some(number) => format!("value {} of the setting {name}", number + 1),
+        None => format!("{} in the setting {name}", clean(key, 60)),
     }
 }
 

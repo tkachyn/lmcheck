@@ -92,6 +92,41 @@ impl Investigation<'_> {
         Ok(true)
     }
 
+    /// Asks the same question with nothing but what it takes to answer it. Models that can do it like this are distracted by
+    /// the rest, even if no single part of it is to blame.
+    pub(super) fn try_alone(&mut self) -> Result<bool, Failure> {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return Ok(false) };
+        let (tool, what) = if is_tool(&self.chat, words) {
+            (Some(words.clone()), "the question and this one tool")
+        } else {
+            (None, "the question and the text with the answer")
+        };
+        let Some(chat) = parts::alone(&self.chat, words, tool.is_some()) else { return Ok(false) };
+        let change = format!("With nothing but {what}");
+        if !self.lab.may_help(&chat, &change)? {
+            self.rule_out(&format!("The model also gets it wrong if it gets nothing but {what}."));
+            return Ok(false);
+        }
+        let counts = self.lab.count(&chat, &change)?;
+        if !self.judge(change, counts)? {
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::Conversation,
+            format!(
+                "The model gives a good answer if it gets nothing but {what}, so it can do this. Everything else that your \
+                 app sends along is too much for it, and no single part of that is to blame."
+            ),
+            advice(
+                FixKind::Request,
+                "Start a new conversation for this step and give the model only what it needs, with as few tools as \
+                 possible. Or choose a larger model.",
+                true,
+            ),
+        );
+        Ok(true)
+    }
+
     fn blame_app_for_history(&mut self, summary: String) {
         let text = "Correct what the app writes in place of the old messages, or let it keep more of them.";
         self.conclude(CauseKind::Rewritten, summary, advice(FixKind::Request, text, true));

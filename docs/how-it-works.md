@@ -22,7 +22,7 @@ lmcheck counts: it lets the model answer several times before and after each cha
    called any more would be no fix.
 7. **Confirm.** What the search has found is counted once more, and only that count is shown.
 8. **Try to prove itself wrong.** A mistake can go away for other reasons than the change:
-   - A greeting or a word of thanks in the question must not be enough to end it. Otherwise the model is undecided, and
+   - A word of thanks at the end of the question must not be enough to end it. Otherwise the model is undecided, and
      any change would look like the cause.
    - Leaving out another part of the same size must not be enough either. If it is, and a text that says nothing is as
      bad as the part that was left out, the conversation is simply too long for the model.
@@ -44,10 +44,13 @@ because every look would be another chance for luck. A change that only replaces
 - What comes from the comparison in step 2 is certain in one respect only: that text did not reach the model. Whether that
   is the reason is counted like everything else.
 - If the app asks for the likeliest answer (a temperature below 0.4), every answer would be the same. lmcheck then
-  repeats it once as it was, and makes the comparison at temperature 0.4. The result says so.
+  repeats it once as it was. After that, every attempt has other harmless words at its end, such as a word of thanks. The
+  temperature stays as it is, because a model can do well at another one.
 - Only a mistake that can be recognised can be counted. A call of a tool that does not exist, an empty answer or a call
   that arrives as text is recognised without help. For everything else, say which word should be in the answer or should
   not. Whether a program that the model wrote is correct cannot be judged.
+- Some changes help every model, such as repeating the instructions in the last message, or asking the question alone. If
+  only such a change helps, lmcheck shows it without calling it the cause.
 - "lmcheck cannot tell" is a possible result. The model is blamed only if a larger one on the same server gives a good
   answer to the same request. lmcheck can try that on Ollama.
 

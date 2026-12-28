@@ -47,9 +47,13 @@ fn forgetful_server() -> String {
 }
 
 fn send(port: u16, body: &Value) -> String {
+    send_to("/v1/chat/completions", port, body)
+}
+
+fn send_to(path: &str, port: u16, body: &Value) -> String {
     let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
     let body = body.to_string();
-    let head = "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer secret-key";
+    let head = format!("POST {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer secret-key");
     write!(stream, "{head}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
     let mut reply = String::new();
     stream.read_to_string(&mut reply).unwrap();
@@ -83,6 +87,76 @@ fn records_an_app_and_explains_its_wrong_answer() {
     assert_eq!(schema::violations_of("why", &explanation), Vec::<String>::new());
     assert_eq!(explanation["cause"]["kind"], "never-arrived");
     assert_eq!(explanation["fix"]["tried"], true);
+}
+
+#[test]
+fn records_the_requests_of_codex_as_chat_requests() {
+    let request = json!({
+        "model": "small",
+        "instructions": "You are careful.",
+        "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "What is in a.txt?"}]}],
+        "tools": [{"type": "function", "name": "read_file", "strict": false, "parameters": {"type": "object"}},
+            {"type": "web_search"}],
+        "tool_choice": "auto", "stream": true, "store": false, "include": [],
+    });
+    let arguments = "{\"path\":\"a.txt\"}";
+    let call = json!({"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "read_file", "arguments": arguments});
+    let events = [
+        json!({"type": "response.created", "response": {"status": "in_progress"}}),
+        json!({"type": "response.output_item.done", "output_index": 0, "item": call}),
+        json!({"type": "response.completed", "response":
+            {"status": "completed", "output": [call], "usage": {"input_tokens": 42, "output_tokens": 9}}}),
+    ];
+    let line = |event: &Value| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap());
+    let events: String = events.iter().map(line).collect();
+    let expected = request.clone();
+    let body = events.clone();
+    let server = serve(move |asked, stream| {
+        assert_eq!((asked.path.as_str(), &asked.body), ("/v1/responses", &expected));
+        fake::reply(stream, 200, &["Content-Type: text/event-stream"], &body);
+    });
+    let mut recorder = Recorder::start(&server, "responses");
+    let reply = send_to("/v1/responses", recorder.port(), &request);
+    assert_eq!(reply.split_once("\r\n\r\n").unwrap().1, events);
+    let line = recorder.wait_for("  1  ");
+    assert!(line.starts_with("  1  calls read_file a.txt (2 messages, 1 tool, "), "{line}");
+
+    // llama-server treats the pieces of a text differently from one text.
+    let server = serve(|_, stream| llama(stream, 200, r#"{"output": []}"#));
+    let mut other = Recorder::start(&server, "responses-of-llama");
+    send_to("/v1/responses", other.port(), &request);
+    other.wait_for("  1  ");
+    // The rest of this conversation is only on the server.
+    let mut next = request;
+    next["previous_response_id"] = json!("resp_1");
+    assert!(send_to("/v1/responses", other.port(), &next).ends_with(r#"{"output": []}"#));
+    other.wait_for("not recorded: /v1/responses");
+    let text = std::fs::read_to_string(other.stop()).unwrap();
+    assert_eq!(text.lines().count(), 2);
+    assert!(
+        text.contains(r#"{"role":"user","content":[{"type":"text","text":"What is in a.txt?"}]}"#),
+        "{text}"
+    );
+
+    let text = std::fs::read_to_string(recorder.stop()).unwrap();
+    assert_eq!(text.lines().count(), 2);
+    let mut turn: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    turn.as_object_mut().unwrap().remove("duration_ms");
+    let tool = json!({"name": "read_file", "strict": false, "parameters": {"type": "object"}});
+    let expected = json!({
+        "path": "/v1/chat/completions",
+        "request": {
+            "model": "small",
+            "messages": [{"role": "system", "content": "You are careful."},
+                {"role": "user", "content": "What is in a.txt?"}],
+            "tools": [{"type": "function", "function": tool}],
+            "tool_choice": "auto",
+            "stream": true,
+        },
+        "answer": {"status": 200, "text": "", "calls": [{"name": "read_file", "arguments": arguments}],
+            "is_cut_off": false, "prompt_tokens": 42},
+    });
+    assert_eq!(turn, expected);
 }
 
 #[test]
@@ -300,22 +374,26 @@ fn an_app_that_cannot_be_recorded_is_not_started() {
     );
 }
 
-/// A program that shows its settings like OpenCode, and otherwise the settings that it gets from lmcheck.
-fn fake_opencode(folder: &str, settings: &Value) -> PathBuf {
+/// A program that shows its settings if it is asked for them with the word `asked`, and otherwise what it gets from
+/// lmcheck: its arguments and one variable.
+fn fake_app(folder: &str, name: &str, asked: &str, settings: &Value, variable: &str) -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder);
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("settings.json"), settings.to_string()).unwrap();
-    let program = folder.join("opencode");
+    std::fs::write(folder.join("settings.json"), format!("{settings}\n")).unwrap();
+    let program = folder.join(name);
     if cfg!(windows) {
-        let script =
-            "@if \"%1\"==\"debug\" (type \"%~dp0settings.json\") else (set OPENCODE_CONFIG_CONTENT)\r\n";
-        std::fs::write(folder.join("opencode.cmd"), script).unwrap();
+        let script = format!(
+            "@if \"%1\"==\"{asked}\" (type \"%~dp0settings.json\") else (echo:%*& set {variable})\r\n@exit /b 0\r\n"
+        );
+        std::fs::write(folder.join(format!("{name}.cmd")), script).unwrap();
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let script = "#!/bin/sh\nif [ \"$1\" = debug ]; then cat \"$(dirname \"$0\")/settings.json\"; \
-                      else echo \"$OPENCODE_CONFIG_CONTENT\"; fi\n";
+        let script = format!(
+            "#!/bin/sh\nif [ \"$1\" = {asked} ]; then cat \"$(dirname \"$0\")/settings.json\"; \
+             else echo \"$*\"; echo \"{variable}=${variable}\"; fi\n"
+        );
         std::fs::write(&program, script).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
@@ -327,7 +405,7 @@ fn leads_only_the_right_provider_of_opencode_to_lmcheck() {
     let settings = json!({"provider": {
         "cloud": {"options": {"baseURL": "https://example.com/v1", "apiKey": "secret-key"}},
         "local": {"options": {"baseURL": "http://localhost:4567/v1"}}}});
-    let program = fake_opencode("opencode-settings", &settings);
+    let program = fake_app("opencode-settings", "opencode", "debug", &settings, "OPENCODE_CONFIG_CONTENT");
     let program = program.to_str().unwrap();
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("opencode.jsonl");
     let earlier = "{\"lmcheck_session\":1,\"server\":\"http://127.0.0.1:1\"}\n";
@@ -352,6 +430,69 @@ fn leads_only_the_right_provider_of_opencode_to_lmcheck() {
 
       cloud  https://example.com/v1
       local  http://localhost:4567/v1
+    ");
+}
+
+#[test]
+fn leads_only_the_right_provider_of_codex_to_lmcheck() {
+    let settings = json!({"id": 1, "result": {"config": {"model_provider": "my.box", "model_providers": {
+        "cloud": {"base_url": "https://example.com/v1", "experimental_bearer_token": "secret-key"},
+        "my.box": {"base_url": "http://localhost:4567/v1"}}}}});
+    let program = fake_app("codex-settings", "codex", "app-server", &settings, "CODEX_OSS_BASE_URL");
+    let program = program.to_str().unwrap();
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("codex.jsonl");
+    let record = |port: &str, arguments: &[&str]| {
+        lmcheck(&[&["record", port, "--save", file.to_str().unwrap(), "--", program], arguments].concat())
+    };
+    let outcome = record("4567", &["exec", "Hi"]);
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    // Windows puts quotes around it.
+    let given = outcome.stdout.lines().next().unwrap().replace('"', "");
+    let rest = given.strip_prefix("-c model_providers={'my.box'={base_url='http://127.0.0.1:").unwrap();
+    let (port, rest) = rest.split_once('/').unwrap();
+    assert!(port.parse::<u16>().is_ok() && port != "4567", "{given}");
+    assert_eq!(rest.trim(), "v1'}} exec Hi");
+    assert!(
+        outcome.stderr.starts_with("For this run, its provider \"my.box\" leads to lmcheck."),
+        "{}",
+        outcome.stderr
+    );
+
+    // The address of its own provider for Ollama is only in a variable.
+    let outcome = record("11434", &["--oss", "exec", "Hi"]);
+    let mut lines = outcome.stdout.lines();
+    assert_eq!(lines.next().map(str::trim), Some("--oss exec Hi"), "{}", outcome.stderr);
+    let address = lines.next().unwrap();
+    assert!(
+        address.starts_with("CODEX_OSS_BASE_URL=http://127.0.0.1:") && address.ends_with("/v1"),
+        "{address}"
+    );
+    assert!(!address.contains("11434"), "{address}");
+
+    // An address in the arguments needs nothing else.
+    let outcome = record("4568", &["-c", "model_providers.x.base_url=http://localhost:4568/v1"]);
+    assert!(
+        outcome.stderr.starts_with("For this run, the address in its arguments leads"),
+        "{}",
+        outcome.stderr
+    );
+
+    for (port, arguments) in [
+        ("11434", &["exec", "Hi"][..]),
+        ("11434", &["--oss", "--local-provider", "lmstudio"]),
+        ("4568", &["--oss"]),
+    ] {
+        let outcome = record(port, arguments);
+        assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""), "{arguments:?}");
+    }
+    assert_snapshot!(record("4568", &[]).stderr, @r"
+    error: nothing was started, because Codex has no provider with the address
+    http://127.0.0.1:4568
+
+    Its providers use these:
+
+      cloud  https://example.com/v1
+      my.box  http://localhost:4567/v1
     ");
 }
 

@@ -40,14 +40,15 @@ Your app talks to lmcheck, and lmcheck passes everything on to the server and
 back. It keeps the requests and answers in a file on this computer, but no keys.
 
 With an app after --, lmcheck starts it and replaces the address of the server
-for this run: in the settings of OpenCode, in the arguments of the app and in
-the variables it gets. Its files are not changed. The exit code is that of the
-app.
+for this run: in the settings of OpenCode and Codex, in the arguments of the app
+and in the variables it gets. Its files are not changed. The exit code is that
+of the app.
 
 Without an app, set the address that lmcheck shows in your app, and press
 Ctrl-C here when you are done.
 
   \u{1b}[1mlmcheck record 11434 -- opencode\u{1b}[0m
+  \u{1b}[1mlmcheck record 11434 -- codex --oss\u{1b}[0m
   \u{1b}[1mlmcheck record 11434 -- ollama run qwen3:4b\u{1b}[0m
   \u{1b}[1mlmcheck record 9931\u{1b}[0m";
 

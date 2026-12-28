@@ -15,6 +15,7 @@ llama-server. An address such as `http://192.168.1.20:8080` works too.
 | App | Where the address is replaced |
 | --- | --- |
 | OpenCode | In every provider of its settings with this address as `options.baseURL` |
+| Codex | In every provider of its settings with this address as `base_url`. For its own providers `ollama` and `lmstudio`, such as with `codex --oss`, in `CODEX_OSS_BASE_URL` |
 | `ollama run` and other clients of Ollama | `OLLAMA_HOST`, if the server is Ollama on its usual port |
 | Any app that takes the address as an argument or from a variable | In that argument or variable |
 
@@ -45,7 +46,12 @@ sends it to `/v1/chat/completions`.
 
 ## What can be recorded
 
-- Requests to `/v1/chat/completions` and to `/api/chat` of Ollama. Others are passed on, but not recorded. That includes
-  `/v1/responses`, which Codex uses.
+- Requests to `/v1/chat/completions`, to `/v1/responses` and to `/api/chat` of Ollama. Others are passed on, but not
+  recorded.
+- A request to `/v1/responses`, which Codex uses, is written down as the same request to `/v1/chat/completions`. Both
+  servers turn it into one themselves. It is not recorded if a part of the conversation is only on the server
+  (`previous_response_id`), or if it contains something without a chat form, such as a file. Tools of the server, such as
+  a web search, are left out. Ollama does give some of them to the model, so there the recorded request can have fewer
+  tools.
 - Servers with an `http` address. For a server with a key, set `LMCHECK_API_KEY` for `lmcheck why`, because the key of the
   app is not kept.

@@ -4,6 +4,7 @@ pub(crate) mod history;
 mod pace;
 mod relay;
 mod reply;
+mod responses;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};

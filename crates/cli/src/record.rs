@@ -277,7 +277,8 @@ fn finish(
     if !log.not_recorded.is_empty() {
         let paths: Vec<_> = log.not_recorded.iter().map(String::as_str).collect();
         let text = format!(
-            "Requests to {} went through lmcheck, but it can only explain /v1/chat/completions and /api/chat.",
+            "Requests to {} went through lmcheck, but it can only explain /v1/chat/completions, /v1/responses and \
+             /api/chat with the whole conversation in the request.",
             paths.join(" and ")
         );
         page.text(&[(PLAIN, &text)]);

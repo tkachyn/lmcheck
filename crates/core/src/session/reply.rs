@@ -68,11 +68,16 @@ pub(crate) fn reply_of(status: u16, body: &[u8]) -> Option<ModelAnswer> {
     is_known.then_some(answer)
 }
 
+/// What a server says about an error.
+pub(super) fn reason_of(error: &Value) -> String {
+    let message = error.get("message").unwrap_or(error);
+    message.as_str().map_or_else(|| message.to_string(), str::to_owned)
+}
+
 impl ModelAnswer {
     fn add(&mut self, piece: &Value) -> bool {
         if let Some(error) = piece.get("error").filter(|error| !error.is_null()) {
-            let message = error.get("message").unwrap_or(error);
-            self.refusal = Some(message.as_str().map_or_else(|| message.to_string(), str::to_owned));
+            self.refusal = Some(reason_of(error));
             return true;
         }
         let count = piece.pointer("/usage/prompt_tokens").or_else(|| piece.get("prompt_eval_count"));

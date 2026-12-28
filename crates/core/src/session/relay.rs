@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use ureq::http::Uri;
 
-use super::{Dialect, Turn, reply_of};
+use super::{Dialect, ModelAnswer, Turn, reply_of, responses};
 use crate::options::{InvalidOption, Options};
 
 const MAX_HEAD: u64 = 256 * 1024;
@@ -43,13 +43,14 @@ pub enum RelayEvent<'a> {
     /// A chat request went to the server. A [`Finished`](Self::Finished) follows in any case.
     Asked(&'a Value),
     Finished(Box<Turn>),
-    /// A request for an answer in a form that cannot be explained, with its path.
+    /// A request for an answer in a form that cannot be explained, or that lacks a part of the conversation, with its
+    /// path.
     NotRecorded(&'a str),
 }
 
 /// Requests that let a model write, besides those that can be explained.
 const OTHER_FORMS: [&str; 6] =
-    ["/v1/responses", "/v1/messages", "/v1/completions", "/completion", "/infill", "/api/generate"];
+    ["/responses", "/v1/messages", "/v1/completions", "/completion", "/infill", "/api/generate"];
 
 /// Listens on this computer only.
 pub struct Relay {
@@ -70,6 +71,25 @@ struct Head {
     path: String,
     /// Names in lower case.
     headers: Vec<(String, String)>,
+}
+
+/// A request that can be explained, in the form in which it is recorded.
+struct Recorded {
+    path: String,
+    request: Value,
+    /// Whether the app used another form.
+    is_translated: bool,
+}
+
+impl Recorded {
+    fn of(path: &str, body: &[u8]) -> Option<Self> {
+        let request = || serde_json::from_slice(body).ok();
+        if Dialect::of(path).is_some() {
+            return Some(Self { path: path.to_owned(), request: request()?, is_translated: false });
+        }
+        let path = responses::chat_path(path)?;
+        Some(Self { path, request: responses::chat_request(&request()?)?, is_translated: true })
+    }
 }
 
 /// An answer of the relay itself, for a request that it cannot pass on.
@@ -136,19 +156,23 @@ impl Relay {
                 return;
             }
         };
-        let request = Dialect::of(&head.path).and_then(|_| serde_json::from_slice::<Value>(&body).ok());
+        let recorded = Recorded::of(&head.path, &body);
         let path = head.path.split('?').next().unwrap_or_default();
-        if let Some(request) = &request {
-            watch(RelayEvent::Asked(request));
+        if let Some(recorded) = &recorded {
+            watch(RelayEvent::Asked(&recorded.request));
         } else if head.method == "POST" && OTHER_FORMS.iter().any(|form| path.ends_with(form)) {
             watch(RelayEvent::NotRecorded(path));
         }
         let started = Instant::now();
         let copy = pass_on(&server, app);
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        if let Some(request) = request {
-            let answer = copy.as_deref().and_then(read_answer);
-            let turn = Turn { path: head.path, request, answer, duration_ms };
+        if let Some(Recorded { path, mut request, is_translated }) = recorded {
+            let read = if is_translated { responses::answer_of } else { reply_of };
+            let answer = copy.as_deref().and_then(|copy| read_answer(copy, read));
+            if is_translated && !copy.as_deref().is_some_and(is_from_llama_server) {
+                responses::fit_ollama(&mut request, answer.as_ref());
+            }
+            let turn = Turn { path, request, answer, duration_ms };
             watch(RelayEvent::Finished(Box::new(turn)));
         }
     }
@@ -397,7 +421,13 @@ fn is_pause(kind: ErrorKind) -> bool {
     matches!(kind, ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted)
 }
 
-fn read_answer(reply: &[u8]) -> Option<super::ModelAnswer> {
+fn is_from_llama_server(reply: &[u8]) -> bool {
+    let mut head =
+        reply.split(|byte| *byte == b'\n').map(<[u8]>::trim_ascii).take_while(|line| !line.is_empty());
+    head.any(|line| line.eq_ignore_ascii_case(b"server: llama.cpp"))
+}
+
+fn read_answer(reply: &[u8], read: fn(u16, &[u8]) -> Option<ModelAnswer>) -> Option<ModelAnswer> {
     let mut reader = reply;
     let mut first = Vec::new();
     reader.read_until(b'\n', &mut first).ok()?;
@@ -414,7 +444,7 @@ fn read_answer(reply: &[u8]) -> Option<super::ModelAnswer> {
     }
     // A person can stop an answer that never ends, and that one is worth explaining too.
     let body = if is_chunked { read_chunks(&mut reader).0 } else { reader.to_vec() };
-    reply_of(status, &body)
+    read(status, &body)
 }
 
 #[cfg(test)]

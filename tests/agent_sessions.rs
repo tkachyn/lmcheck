@@ -526,6 +526,37 @@ fn a_date_that_the_app_did_not_fill_in_is_found() {
 }
 
 #[test]
+fn a_tool_without_a_description_is_not_blamed_for_a_wrong_rule() {
+    let undescribed = |name: &str| {
+        let mut tool = tool(name);
+        tool["function"].as_object_mut().unwrap().remove("description");
+        tool
+    };
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_misled = prompt.contains("archive first") && !prompt.contains("For questions like");
+        call(if is_misled { "archive" } else { "orders" }, "{\"path\": \"40117\"}")
+    });
+    let rules =
+        "You help the sales team.\nLook into the archive first.\nAnswer in one sentence.\nBe friendly.";
+    let messages = json!([say("system", rules), say("user", "What is the state of 40117?")]);
+    let request = json!({"messages": messages, "tools": [undescribed("orders"), undescribed("archive")]});
+    let explanation = ask(&server, &request, &call("archive", "{\"path\": \"40117\"}"), &expected("orders"));
+    assert!(cause(&explanation).1.contains("line 2 of the system prompt"), "{explanation:#?}");
+}
+
+#[test]
+fn a_placeholder_is_not_blamed_for_a_calculation() {
+    // It repeats every number that it reads, and cannot calculate.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("42.5") { "It is 42.5." } else { "It is 41." })
+    });
+    let request = agent("You help {{USER_NAME}}.", "How much is 17 times 2.5?", Vec::new());
+    let explanation = ask(&server, &request, &text("It is 41."), &expected("42.5"));
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
+    assert!(explanation.also.iter().any(|line| line.contains("{{USER_NAME}}")), "{explanation:#?}");
+}
+
+#[test]
 fn an_old_version_of_a_text_is_no_row_of_a_table() {
     let server = FakeServer::llama_server(healthy, |prompt, _| {
         text(if prompt.contains("up to 35 pounds") { "Up to 35 pounds." } else { "Up to 60 pounds." })

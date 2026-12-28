@@ -10,9 +10,11 @@ use crate::checks::calls_in;
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::options::tool_name;
-use crate::report::{FixKind, Level};
+use crate::report::FixKind;
 use crate::session::{is_rules, text_of};
 use crate::text::{clean, mentions};
+
+const FILL_IN: &str = "Look why the app does not replace this placeholder before it sends the request.";
 
 impl Investigation<'_> {
     /// Fills in a placeholder that the app has left in the text, such as one for the date.
@@ -25,7 +27,12 @@ impl Investigation<'_> {
         let place = parts::name_of_message(&self.chat, index);
         let summary = format!("Your app did not fill in {} in {place}.", clean(&name, 60));
         let values = match &self.lab.mistake {
-            Mistake::Lacks(words) if !is_tool(&self.chat, words) && !parts::has_words(&self.chat, words) => {
+            // Any other words, such as the result of a calculation, would only be given away here.
+            Mistake::Lacks(words)
+                if !is_tool(&self.chat, words)
+                    && !parts::has_words(&self.chat, words)
+                    && (day_before(words).is_some() || is_unknown_name(&self.chat, words)) =>
+            {
                 // For a question about tomorrow, it is the day before.
                 [day_before(words), Some(words.clone())].into_iter().flatten().collect()
             }
@@ -46,11 +53,10 @@ impl Investigation<'_> {
             let is_filled =
                 self.try_change(&chat, format!("With a value in place of {}", clean(&name, 60)))?;
             if is_filled {
-                let text = "Look why the app does not replace this placeholder before it sends the request.";
                 self.conclude(
                     CauseKind::Conversation,
                     format!("{summary} So the model never got what stands there, and makes it up."),
-                    advice(FixKind::Request, text, true),
+                    advice(FixKind::Request, FILL_IN, true),
                 );
                 return Ok(true);
             }
@@ -59,17 +65,14 @@ impl Investigation<'_> {
         let needs_date = matches!(&self.lab.mistake, Mistake::Lacks(words)
             if day_before(words).is_some() && !parts::has_words(&self.chat, words));
         if is_about_time(&name) && needs_date {
-            let text = "Look why the app does not replace this placeholder before it sends the request.";
             self.conclude(
                 CauseKind::Conversation,
                 format!(
                     "{summary} So the model does not know the day, and no date in its answer can be right."
                 ),
-                advice(FixKind::Request, text, false),
+                advice(FixKind::Request, FILL_IN, false),
             );
-            if let Some(cause) = self.result.cause.as_mut() {
-                cause.level = Level::Likely;
-            }
+            self.is_only_likely();
             return Ok(true);
         }
         self.result.also.push(summary);
@@ -137,8 +140,8 @@ impl Investigation<'_> {
                         true,
                     ),
                 );
-                if let Some(cause) = self.result.cause.as_mut().filter(|_| !is_chosen) {
-                    cause.level = Level::Likely;
+                if !is_chosen {
+                    self.is_only_likely();
                 }
                 return Ok(true);
             }
@@ -152,8 +155,10 @@ impl Investigation<'_> {
         let Some(tool) = self.chat.tools.iter().position(|tool| tool_name(tool) == Some(&words)) else {
             return Ok(false);
         };
-        let question = parts::question(&self.chat).and_then(|index| text_of(self.chat.messages.get(index)?));
-        let (Some(definition), Some(question)) = (self.chat.tools.get(tool), question) else {
+        let asked = parts::question(&self.chat).and_then(|index| self.chat.messages.get(index)).cloned();
+        let question = asked.as_ref().and_then(text_of);
+        let (Some(definition), Some(asked), Some(question)) = (self.chat.tools.get(tool), asked, question)
+        else {
             return Ok(false);
         };
         let description = definition.pointer("/function/description").and_then(Value::as_str);
@@ -172,6 +177,13 @@ impl Investigation<'_> {
         if !self.try_change(&chat, format!("With a description that says what {name} is for"))? {
             return Ok(false);
         }
+        // Such a description can also outweigh a wrong rule. Then the model does better without the rest of the request.
+        let bare = Chat { messages: vec![asked], ..self.chat.clone() };
+        if self.chat.messages.len() > 1
+            && self.lab.may_help(&bare, "With nothing but the question and the tools")?
+        {
+            return Ok(false);
+        }
         let what = if description.trim().is_empty() {
             "has no description".to_owned()
         } else {
@@ -182,6 +194,8 @@ impl Investigation<'_> {
             format!("The model cannot know what the tool {name} is for: it {what}."),
             advice(FixKind::Request, "Write into the descriptions of the tools what each one is for.", true),
         );
+        // The description that was tried speaks of this very question, which is more than an app can say.
+        self.is_only_likely();
         Ok(true)
     }
 

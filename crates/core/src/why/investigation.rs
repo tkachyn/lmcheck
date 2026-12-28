@@ -4,9 +4,10 @@ use super::lab::Lab;
 use super::losses::{Losses, Sight, added_tokens, into_last_message};
 use super::mistake::Mistake;
 use super::parts::{self, Unit};
-use super::refusal::explain_refusal;
+use super::refusal::{explain_length, explain_refusal};
 use super::sanity::{knows_simple_things, remembers_long_text};
 use super::search::{is_fewer, minimise};
+use super::size::{billions, size_in_name};
 use super::{Cause, CauseKind, Explanation, MistakeInfo, Progress, Question, Trial};
 use crate::checks::into_first_user_message;
 use crate::engine::{Chat, Engine, Remedy};
@@ -14,7 +15,7 @@ use crate::http::{Failure, Transport};
 use crate::options::tool_name;
 use crate::report::{ErrorCode, Fix, FixKind};
 use crate::session::{ModelAnswer, Turn, role};
-use crate::text::without_thoughts;
+use crate::text::{clean, without_thoughts};
 
 /// Attempts for one search. Enough to find one message among a hundred.
 pub(super) const MAX_SEARCH: usize = 40;
@@ -84,7 +85,23 @@ impl<'a> Investigation<'a> {
             }
             return losses.map_or(Ok(()), |losses| self.report_loss(&losses));
         }
-        if !self.repeat()? {
+        let is_back = match self.repeat() {
+            Err(failure) => {
+                // Newer versions of a server refuse a long conversation that older ones cut off.
+                let refused = self.lab.refused.take();
+                if !refused.is_some_and(|answer| explain_length(self.engine, &answer, self.result)) {
+                    return Err(failure);
+                }
+                self.result.also.push(
+                    "The server refuses this request now. It answered when the session was recorded, probably without \
+                     the parts that did not fit."
+                        .to_owned(),
+                );
+                return Ok(());
+            }
+            Ok(is_back) => is_back,
+        };
+        if !is_back {
             let lost = losses.map(|losses| losses.describe(&self.chat));
             self.result.also.extend(lost);
             return Ok(());
@@ -98,17 +115,20 @@ impl<'a> Investigation<'a> {
             _ => {}
         }
         if (is_replaced && self.explain_replaced()?)
+            || self.try_usual_field()?
             || self.restore_history()?
             || self.search_settings()?
             || self.search_own_settings()?
             || self.search_rules()?
             || self.compare_with_written()?
+            || self.try_other_format()?
             || self.is_damaged()?
             || self.search_added_text()?
             || self.name_results()?
             || self.search_conversation()?
-            || self.search_tools()?
+            // Before the tools themselves: a tool that is described wrongly should be corrected, not switched off.
             || self.search_descriptions()?
+            || self.search_tools()?
             || self.search_last_message()?
             || self.say_it_elsewhere()?
         {
@@ -131,24 +151,53 @@ impl<'a> Investigation<'a> {
             }
             _ => "",
         };
+        if self.is_smaller_model() {
+            return Ok(());
+        }
         self.result.cause = Some(Cause {
             kind: CauseKind::Model,
             summary: format!(
-                "The model itself cannot do this step reliably. Everything that your app sent arrived, and the mistake \
-                 stays whatever else is left out.{hint}"
+                "Nothing that was tried makes a difference, so the most likely reason is the model itself: this step is \
+                 too hard for it.{hint}"
             ),
         });
         // Not a judgement about a model of this size in general, only the most likely way out.
-        let size = self.engine.parameters().filter(|count| *count < SMALL).map(|count| {
-            let billions = count / 100_000_000;
-            format!(" This one is small, with {}.{} billion parameters.", billions / 10, billions % 10)
-        });
+        let size = self
+            .engine
+            .parameters()
+            .filter(|count| *count < SMALL)
+            .map(|count| format!(" This one is small, with {} billion parameters.", billions(count)));
         let text = format!(
             "Ask for one small step at a time and say exactly what to do, or use a larger model.{}",
             size.unwrap_or_default()
         );
         self.result.fix = Some(advice(FixKind::Model, &text, false));
         Ok(())
+    }
+
+    /// Whether the server answers with a much smaller model than the app asks for by name. Servers with one model take
+    /// every name.
+    fn is_smaller_model(&mut self) -> bool {
+        let asked = self.turn.model().and_then(|name| Some((clean(name, 100), size_in_name(name)?)));
+        let Some(((name, wanted), actual)) = asked.zip(self.engine.parameters()) else { return false };
+        // Names round the size, and some count only a part of the model.
+        if actual >= wanted / 2 {
+            return false;
+        }
+        self.conclude(
+            CauseKind::OtherModel,
+            format!(
+                "Your app asks for {name}, but the server answers with a much smaller model, which has {} billion \
+                 parameters. Nothing else that was tried makes a difference.",
+                billions(actual)
+            ),
+            advice(
+                FixKind::Model,
+                "Start the server with the model that the app asks for. A server with one model takes every name.",
+                false,
+            ),
+        );
+        true
     }
 
     fn blame_server(&mut self, summary: &str) {
@@ -197,7 +246,9 @@ impl<'a> Investigation<'a> {
         let delivery = losses.delivery(self.engine, &self.chat)?;
         let kind = delivery.as_ref().map_or(losses.kind(), |delivery| delivery.kind);
         self.result.also.clear();
-        self.result.cause = Some(Cause { kind, summary: losses.describe(&self.chat) });
+        let summary = delivery.as_ref().and_then(|delivery| delivery.summary.clone());
+        let summary = summary.unwrap_or_else(|| losses.describe(&self.chat));
+        self.result.cause = Some(Cause { kind, summary });
         self.result.fix = Some(match delivery {
             Some(delivery) => {
                 self.result.corrected_template = delivery.template;
@@ -388,7 +439,8 @@ impl<'a> Investigation<'a> {
                 .push(format!("{} Bringing it back made no clear difference.", losses.describe(&self.chat)));
             return Ok(false);
         }
-        self.conclude(delivery.kind, losses.describe(&self.chat), delivery.fix);
+        let summary = delivery.summary.unwrap_or_else(|| losses.describe(&self.chat));
+        self.conclude(delivery.kind, summary, delivery.fix);
         self.result.corrected_template = delivery.template;
         Ok(true)
     }
@@ -440,9 +492,14 @@ impl<'a> Investigation<'a> {
         self.judge(change.to_owned(), counts);
         if let Some(added) = added_tokens(self.engine, &self.lab, &self.chat)? {
             let amount = if added > 0 { "more" } else { "fewer" };
+            self.say(Progress::Step("looking for the text that is changed"));
+            let changed = self.find_changed_text()?.map(|unit| vec![unit]);
+            let place = changed.as_ref().map(|units| parts::names(&self.chat, units));
+            self.result.quote = changed.and_then(|units| parts::quote(&self.chat, &units));
             let summary = format!(
-                "Something between your app and the model server changes the request. The model gets {} tokens {amount} \
-                 than your app sent, and without that change it gives a good answer.",
+                "Something between your app and the model server changes {}. The model gets {} tokens {amount} than your \
+                 app sent, and without that change it gives a good answer.",
+                place.as_deref().unwrap_or("the request"),
                 added.unsigned_abs()
             );
             let text = "Look at the settings of the program between your app and the model server, or connect the app to \
@@ -519,6 +576,19 @@ impl<'a> Investigation<'a> {
         let all = parts::names(&self.chat, &settings);
         if self.may_help(&settings)? {
             let found = minimise(settings, MAX_SEARCH, |some| self.seems_gone(some))?;
+            if let Some(limit) = parts::limit(&self.chat, &found) {
+                let summary =
+                    format!("The answer was cut off at {limit} tokens, the limit that the app sets.");
+                let fix = "Raise the limit for the length of an answer in the settings of the app.";
+                if self.confirm_as(
+                    &found,
+                    CauseKind::Settings,
+                    summary,
+                    advice(FixKind::Request, fix, true),
+                )? {
+                    return Ok(true);
+                }
+            }
             let advice = "Remove this from the request, or change its value, in the settings of the app.";
             if self.confirm(&found, CauseKind::Settings, advice)? {
                 return Ok(true);
@@ -533,11 +603,25 @@ impl<'a> Investigation<'a> {
         if texts.is_empty() {
             return Ok(false);
         }
-        if self.may_help(&texts)? {
+        let mut searched = texts;
+        let mut is_led = self.may_help(&searched)?;
+        if !is_led && let Mistake::Lacks(words) = &self.lab.mistake {
+            // Without the words themselves no answer can be good, whatever else is wrong.
+            let others = parts::texts_without(&self.chat, words);
+            if !others.is_empty() && others != searched && self.may_help(&others)? {
+                (searched, is_led) = (others, true);
+            }
+        }
+        let texts = searched;
+        if is_led {
             let mut found = minimise(texts.clone(), MAX_SEARCH, |some| self.seems_gone(some))?;
             if let [Unit::Message(index)] = found.as_slice() {
                 let lines = parts::lines(&self.chat, *index);
-                if !lines.is_empty() && self.seems_gone(&lines)? {
+                // All lines are the whole text, so another result means that the first one was luck.
+                if !lines.is_empty() && !self.seems_gone(&lines)? {
+                    return Ok(false);
+                }
+                if !lines.is_empty() {
                     found = minimise(lines, MAX_SEARCH, |some| self.seems_gone(some))?;
                 }
             }

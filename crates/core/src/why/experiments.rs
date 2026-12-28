@@ -1,21 +1,22 @@
 //! Experiments that change more than one part of a request, or something that is not in the request at all.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::investigation::{Investigation, MAX_SEARCH, advice};
-use super::losses::{Losses, into_last_message};
+use super::losses::{Delivery, Losses, difference_in_tokens, into_last_message};
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Rule, RuleKind, Unit};
 use super::search::minimise;
-use super::{CauseKind, added};
+use super::{CauseKind, added, formats};
 use crate::checks::contains_call;
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
 use crate::session::history::{Original, first_new_text, only_earlier, original, similar_word};
-use crate::session::role;
+use crate::session::{role, text_of};
 use crate::text::{clean, without_thoughts};
+use crate::tools::unusual_field;
 
 /// Tells whether what the model wrote, without its thoughts, is free of the mistake.
 type IsFine = Box<dyn Fn(&str) -> bool>;
@@ -71,6 +72,17 @@ impl Investigation<'_> {
         Ok(false)
     }
 
+    /// For servers that do not show what the model gets from the definitions of the tools.
+    pub(super) fn try_usual_field(&mut self) -> Result<bool, Failure> {
+        let Some(field) = unusual_field(&self.chat) else { return Ok(false) };
+        let delivery = Delivery::in_usual_field(&self.chat, field);
+        if !self.try_change(&delivery.chat, delivery.change)? {
+            return Ok(false);
+        }
+        self.conclude(delivery.kind, delivery.summary.unwrap_or_default(), delivery.fix);
+        Ok(true)
+    }
+
     fn blame_app_for_history(&mut self, summary: String) {
         let text = "Correct what the app writes in place of the old messages, or let it keep more of them.";
         self.conclude(CauseKind::Rewritten, summary, advice(FixKind::Request, text, true));
@@ -109,6 +121,54 @@ impl Investigation<'_> {
         );
         self.conclude(CauseKind::NeverArrived, summary, advice(FixKind::Option, &text, false));
         Ok(true)
+    }
+
+    /// The first text that a program in between does not pass on as it is. Nothing if it changes every request.
+    pub(super) fn find_changed_text(&self) -> Result<Option<Unit>, Failure> {
+        const MAX_MESSAGES: usize = 12;
+        const MAX_MARKS: i64 = 4;
+        let difference = |text: &str| {
+            let messages = vec![json!({"role": "user", "content": text})];
+            let chat = Chat { messages, tools: Vec::new(), ..self.chat.clone() };
+            difference_in_tokens(self.engine, &self.lab, &chat)
+        };
+        // Servers add marks of their own to every request.
+        let usual = difference("Hi")?;
+        if usual.is_none_or(|usual| usual.abs() > MAX_MARKS) {
+            return Ok(None);
+        }
+        let is_changed = |text: &str| Ok::<_, Failure>(difference(text)? != usual);
+        let texts = self.chat.messages.iter().enumerate().rev();
+        for (index, text) in
+            texts.filter_map(|(at, message)| Some((at, text_of(message)?))).take(MAX_MESSAGES)
+        {
+            if !is_changed(&text)? {
+                continue;
+            }
+            let lines: Vec<_> = text.lines().collect();
+            let mut range = 0..lines.len();
+            while range.len() > 1 {
+                let middle = range.start + range.len() / 2;
+                let halves = [range.start..middle, middle..range.end];
+                let mut changed = None;
+                for half in halves {
+                    if is_changed(&lines.get(half.clone()).unwrap_or_default().join("\n"))? {
+                        changed = Some(half);
+                        break;
+                    }
+                }
+                // Too little changes in each half, or only both together are changed.
+                let Some(half) = changed else { break };
+                range = half;
+            }
+            let is_all = range.len() == lines.len();
+            return Ok(Some(if is_all {
+                Unit::Message(index)
+            } else {
+                Unit::Lines(index, range.start, range.end)
+            }));
+        }
+        Ok(None)
     }
 
     /// Settings that nobody sees in the request, because the server was started with them.
@@ -242,6 +302,38 @@ impl Investigation<'_> {
             }
             _ => return None,
         })
+    }
+
+    /// Writes the conversation in the form that the model was trained with, if the server uses another one.
+    pub(super) fn try_other_format(&mut self) -> Result<bool, Failure> {
+        let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
+        if self.engine.cannot_render(&self.chat).is_some() {
+            return Ok(false);
+        }
+        let Ok(shown) = self.engine.render(&self.chat)? else { return Ok(false) };
+        let Some(format) = formats::unused(self.engine, &shown)? else { return Ok(false) };
+        let prompt = format.write(&self.chat);
+        let fails = |seed: u32| {
+            let written = self.engine.write(&prompt, &self.lab.writing(&self.chat, seed))?;
+            Ok(!written.is_ok_and(|text| is_fine(without_thoughts(&prompt, &text))))
+        };
+        let change = format!("With the conversation in the {} format, which the model knows", format.name);
+        let summary = format!(
+            "The chat template on the server is for another model. This model was trained with the {} format, and the \
+             server does not use it.",
+            format.name
+        );
+        if !self.lab.may_help_with(&change, &fails)? {
+            self.result.also.push(summary);
+            return Ok(false);
+        }
+        let counts = self.lab.count_with(&change, fails)?;
+        if !self.judge(change, counts) {
+            self.result.also.push(summary);
+            return Ok(false);
+        }
+        self.conclude(CauseKind::WrongFormat, summary, self.engine.fix(&Remedy::CorrectTemplate));
+        Ok(true)
     }
 
     /// Leaves out what the chat template says by itself.

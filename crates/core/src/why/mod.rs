@@ -6,6 +6,7 @@
 
 mod added;
 mod experiments;
+mod formats;
 mod investigation;
 mod lab;
 mod losses;
@@ -15,6 +16,7 @@ mod refusal;
 mod sanity;
 mod search;
 mod shortened;
+mod size;
 
 use std::time::Instant;
 
@@ -147,6 +149,10 @@ pub enum CauseKind {
     Rewritten,
     /// The chat template puts a text of its own into the conversation, which leads the model to the mistake.
     Added,
+    /// The server answers with a much smaller model than the one that the app asked for.
+    OtherModel,
+    /// The server writes the conversation in a form that belongs to another model.
+    WrongFormat,
     /// Something that is part of the conversation leads the model to the mistake.
     Conversation,
     /// The app offers tools that lead the model to the mistake.
@@ -231,8 +237,9 @@ pub fn explain_with(
 /// Describes what is visibly wrong with an answer, for a list of turns.
 #[must_use]
 pub fn visible_mistake(turn: &Turn) -> Option<String> {
-    let mistake = Mistake::in_answer(turn.answer.as_ref()?, &turn.chat());
-    mistake.is_certain().then(|| mistake.describe())
+    let (answer, chat) = (turn.answer.as_ref()?, turn.chat());
+    let mistake = Mistake::in_answer(answer, &chat);
+    mistake.is_certain().then(|| mistake.describe_in(answer, &chat))
 }
 
 /// The mistake that the person named.

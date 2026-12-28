@@ -7,6 +7,7 @@ use crate::engine::Chat;
 use crate::options::tool_name;
 use crate::session::{Call, ModelAnswer, role};
 use crate::text::clean;
+use crate::tools::schema;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Mistake {
@@ -151,6 +152,13 @@ impl Mistake {
             Self::Lacks(words) if is_tool(chat, words) => {
                 format!("did not call {}", clean(words, 60))
             }
+            // Servers throw away a call that they cannot read, and apps then stop without a word.
+            Self::Empty => match answer.pace.map(|pace| pace.written_tokens) {
+                Some(count) if count > 1 => {
+                    format!("wrote {count} tokens, but your app received an empty answer")
+                }
+                _ => self.describe(),
+            },
             _ => self.describe(),
         }
     }
@@ -200,9 +208,7 @@ fn wrong_call(call: &Call, chat: &Chat) -> Option<Mistake> {
     let Ok(arguments @ Value::Object(_)) = serde_json::from_str(arguments) else {
         return bad(Problem::NotJson);
     };
-    if let Some(problem) =
-        tool.pointer("/function/parameters").and_then(|schema| problem(schema, &arguments, ""))
-    {
+    if let Some(problem) = schema(tool).and_then(|schema| problem(schema, &arguments, "")) {
         return bad(problem);
     }
     // Only the last step counts: after another call, or if the user asks again, the result can be different.

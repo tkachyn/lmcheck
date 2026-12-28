@@ -253,6 +253,16 @@
         },
         {
           "type": "string",
+          "const": "other-model",
+          "description": "The server answers with a much smaller model than the one that the app asked for."
+        },
+        {
+          "type": "string",
+          "const": "wrong-format",
+          "description": "The server writes the conversation in a form that belongs to another model."
+        },
+        {
+          "type": "string",
           "const": "conversation",
           "description": "Something that is part of the conversation leads the model to the mistake."
         },

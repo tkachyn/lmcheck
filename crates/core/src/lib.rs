@@ -13,6 +13,7 @@ mod recall;
 mod report;
 mod session;
 mod text;
+mod tools;
 mod why;
 
 pub use checks::{CheckInfo, CheckKind, list_checks};

@@ -55,6 +55,10 @@ pub(crate) struct Lab<'a> {
     pub ids: RefCell<Vec<Option<String>>>,
     /// The answers since this was emptied.
     pub said: RefCell<Vec<String>>,
+    /// Whether an answer without the wrong words is good even if it is of another kind, such as a call in place of a text.
+    pub takes_any_form: bool,
+    /// How many attempts were cut off by the limit of the attempts.
+    pub cut_off: Cell<u32>,
     /// How many requests the server refused, although it answers the one of the app.
     pub refusals: Cell<u32>,
     /// The answer to a request that the server refuses now, although it once answered it.
@@ -88,6 +92,8 @@ impl<'a> Lab<'a> {
             seeds: Vec::new(),
             ids: RefCell::default(),
             said: RefCell::default(),
+            takes_any_form: false,
+            cut_off: Cell::default(),
             refusals: Cell::default(),
             refused: RefCell::default(),
             progress,
@@ -280,13 +286,17 @@ impl<'a> Lab<'a> {
     }
 
     fn keeps_form(&self, answer: &ModelAnswer) -> bool {
-        self.recorded.as_ref().is_none_or(|recorded| self.mistake.keeps_form(answer, recorded))
+        self.takes_any_form
+            || self.recorded.as_ref().is_none_or(|recorded| self.mistake.keeps_form(answer, recorded))
     }
 
     fn accepted_answer(&self, chat: &Chat, seed: u32) -> Result<ModelAnswer, Failure> {
         let answer = self.answer(chat, seed)?;
         if answer.status == 429 {
             self.check_accepted(&answer)?;
+        }
+        if self.was_too_short(chat, &answer) {
+            self.cut_off.update(|count| count + 1);
         }
         if answer.refusal.is_some() {
             self.refusals.update(|count| count + 1);
@@ -326,7 +336,8 @@ impl<'a> Lab<'a> {
     pub fn count_delivered(&self, chat: &Chat, what: &str) -> Result<(u32, u32), Failure> {
         self.count_with(what, |seed| {
             let answer = self.accepted_answer(chat, seed)?;
-            Ok(!self.mistake.is_corrected_by_delivery(&answer, chat) || !self.keeps_form(&answer))
+            // Now the model gets what the app sent, so an answer in another form is what the app would get.
+            Ok(!self.mistake.is_corrected_by_delivery(&answer, chat))
         })
     }
 

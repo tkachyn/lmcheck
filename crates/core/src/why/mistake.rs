@@ -6,7 +6,7 @@ use crate::checks::contains_call;
 use crate::engine::Chat;
 use crate::options::tool_name;
 use crate::session::{Call, ModelAnswer, role, text_of};
-use crate::text::{clean, mentions};
+use crate::text::{clean, mentions, without_thoughts};
 use crate::tools::schema;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +59,8 @@ impl Mistake {
             return Self::Marks;
         }
         // Without a tool, the model talks until it is stopped, and then the length is not the problem.
-        let talks = !chat.tools.is_empty() && !answer.text.trim().is_empty();
+        let text = said(answer);
+        let talks = !chat.tools.is_empty() && !text.trim().is_empty();
         if answer.is_cut_off && !talks {
             return Self::CutOff;
         }
@@ -72,10 +73,10 @@ impl Mistake {
         if let Some(call) = answer.calls.first() {
             return Self::Calls(call.clone());
         }
-        let written = chat.tools.iter().filter_map(tool_name).find(|name| contains_call(&answer.text, name));
+        let written = chat.tools.iter().filter_map(tool_name).find(|name| contains_call(text, name));
         match written {
             Some(tool) => Self::CallAsText(tool.to_owned()),
-            None if answer.text.trim().is_empty() => Self::Empty,
+            None if text.trim().is_empty() => Self::Empty,
             None if chat.tools.is_empty() => Self::Text,
             None => Self::NoTool,
         }
@@ -232,7 +233,12 @@ impl Mistake {
 
 pub(crate) fn contains(answer: &ModelAnswer, words: &str) -> bool {
     let calls = answer.calls.iter().flat_map(|call| [&call.name, &call.arguments]);
-    calls.chain([&answer.text]).any(|text| mentions(text, words))
+    calls.map(String::as_str).chain([said(answer)]).any(|text| mentions(text, words))
+}
+
+/// The text of an answer without the thoughts, which some servers leave in it.
+fn said(answer: &ModelAnswer) -> &str {
+    without_thoughts("", &answer.text)
 }
 
 /// Marks around messages. Those for thoughts and calls are left out, because a server can leave them in a good answer.
@@ -293,16 +299,39 @@ fn wrong_call(call: &Call, chat: &Chat) -> Option<Mistake> {
     }
     // Only the last step counts: after another call, or if the user asks again, the result can be different.
     let steps = chat.messages.iter().rev().take_while(|message| role(message) != "user");
-    let last = steps.filter_map(|message| message.get("tool_calls")?.as_array()).next();
-    let is_repeated =
-        last.into_iter().flatten().filter_map(known_call).any(|earlier| is_same_call(&earlier, call));
-    (is_repeated && !can_change(&call.name, chat)).then(|| Mistake::Repeated(call.clone()))
+    let steps = steps.filter_map(|message| message.get("tool_calls")?.as_array());
+    let was_made =
+        |calls: &Vec<Value>| calls.iter().filter_map(known_call).any(|earlier| is_same_call(&earlier, call));
+    let times = steps.take_while(|calls| was_made(calls)).count();
+    let is_second_try = times == 1 && has_failed(chat);
+    let is_repeated = times > 0 && !is_second_try && !can_change(&call.name, chat);
+    is_repeated.then(|| Mistake::Repeated(call.clone()))
+}
+
+/// The last results in small letters, except for long ones: these are files or pages, in which a single word means nothing.
+fn short_results(chat: &Chat) -> impl Iterator<Item = String> {
+    const LONGEST: usize = 400;
+    let results = chat.messages.iter().rev().take_while(|message| role(message) == "tool");
+    results.filter_map(text_of).filter(|text| text.len() <= LONGEST).map(|text| text.to_lowercase())
+}
+
+/// Whether the last call failed for a reason that can be gone the next time.
+fn has_failed(chat: &Chat) -> bool {
+    const REASONS: [&str; 8] = [
+        "timeout",
+        "timed out",
+        "econn",
+        "connection",
+        "network",
+        "unavailable",
+        "rate limit",
+        "too many requests",
+    ];
+    short_results(chat).any(|text| REASONS.iter().any(|reason| text.contains(reason)))
 }
 
 /// Whether asking a second time is what the last results call for, such as when something is still running.
 fn can_change(tool: &str, chat: &Chat) -> bool {
-    /// A longer result is a file or a page, in which these words mean nothing.
-    const LONGEST: usize = 400;
     const TOOLS: [&str; 5] = ["status", "wait", "poll", "progress", "sleep"];
     const STATES: [&str; 14] = [
         "running",
@@ -321,9 +350,7 @@ fn can_change(tool: &str, chat: &Chat) -> bool {
         "retry",
     ];
     let has_one = |text: &str, words: &[&str]| words.iter().any(|word| text.contains(word));
-    let results = chat.messages.iter().rev().take_while(|message| role(message) == "tool");
-    let mut results = results.filter_map(text_of).filter(|text| text.len() <= LONGEST);
-    has_one(&tool.to_lowercase(), &TOOLS) || results.any(|text| has_one(&text.to_lowercase(), &STATES))
+    has_one(&tool.to_lowercase(), &TOOLS) || short_results(chat).any(|text| has_one(&text, &STATES))
 }
 
 pub(crate) fn known_call(call: &Value) -> Option<Call> {

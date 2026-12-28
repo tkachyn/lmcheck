@@ -77,7 +77,7 @@ impl Investigation<'_> {
         let is_any_enough = if others.len() < 2 {
             None
         } else {
-            self.are_usually_right("Without another part of about the same size", &others)?
+            self.are_better("Without another part of about the same size", &others)?
         };
         let (texts, calls): (Vec<_>, Vec<_>) =
             found.iter().cloned().partition(|unit| matches!(unit, Unit::Message(_) | Unit::Lines(..)));
@@ -178,7 +178,7 @@ impl Investigation<'_> {
         let chats: Vec<_> = groups.iter().map(|units| parts::without(&self.chat, units)).collect();
         let change =
             if is_whole { "Without other tools" } else { "Without what the app says about other tools" };
-        if self.are_usually_right(change, &chats)? != Some(true) {
+        if self.are_better(change, &chats)? != Some(true) {
             return Ok(false);
         }
         let any = if is_whole { "any of them is" } else { "the text about any of them is" };
@@ -211,7 +211,7 @@ impl Investigation<'_> {
         }
         // Without another place, it cannot be told apart.
         Ok(chats.is_empty()
-            || self.are_usually_right("With what you expected in other places", &chats)? != Some(false))
+            || self.are_better("With what you expected in other places", &chats)? != Some(false))
     }
 
     fn blame_length(&mut self, is_long: bool) {
@@ -232,6 +232,29 @@ impl Investigation<'_> {
                 false,
             ),
         );
+    }
+
+    /// Whether the mistake is rarer with these requests than with the one of the app. A model that makes it only every second
+    /// time is often right without any change.
+    fn are_better(&mut self, change: &str, chats: &[Chat]) -> Result<Option<bool>, Failure> {
+        let first = self.are_usually_right(change, chats)?;
+        let Some(trial) = self.result.trials.last_mut().filter(|_| first == Some(true)) else {
+            return Ok(first);
+        };
+        let (mut mistakes, mut answers) = (trial.mistakes, trial.answers);
+        let is_better = |mistakes, answers| is_fewer(self.lab.before, (mistakes, answers));
+        for chat in chats.iter().cycle().skip(answers as usize) {
+            if is_better(mistakes, answers) || answers >= self.lab.most() {
+                break;
+            }
+            let is_wrong = self.lab.fails(chat, SEEDS + self.lab.checks)?;
+            self.lab.checks += 1;
+            (self.lab.progress)(Progress::Answer { is_wrong });
+            answers += 1;
+            mistakes += u32::from(is_wrong);
+        }
+        (trial.mistakes, trial.answers) = (mistakes, answers);
+        Ok(is_better(mistakes, answers).then_some(true))
     }
 
     /// Whether the answers to these requests are clearly more often right than wrong, or the other way round.

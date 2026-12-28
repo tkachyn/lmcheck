@@ -75,21 +75,42 @@ pub(crate) fn without_thoughts<'a>(prompt: &str, written: &'a str) -> &'a str {
 }
 
 /// Whether a text has these words. Upper case does not matter, and neither do the signs that group the digits of a
-/// large number: "124,950" is the same as "124950". A number is not in a longer one: "12" is not in "2012".
+/// large number: "124,950" is the same as "124950". A number is not in a longer one: "12" is not in "2012". Neither is a
+/// short word: "rm" is not in "format". A longer one can go on: "invoice" is in "invoices".
 pub(crate) fn mentions(text: &str, words: &str) -> bool {
-    let (text, words) = (plain_numbers(text), plain_numbers(words));
-    let is_digit = |letter: Option<char>| letter.is_some_and(|letter| letter.is_ascii_digit());
-    let starts = is_digit(words.chars().next());
-    let ends = is_digit(words.chars().next_back());
-    text.match_indices(&words).any(|(at, found)| {
-        let before = text.get(..at).and_then(|text| text.chars().next_back());
-        let after = text.get(at + found.len()..).and_then(|text| text.chars().next());
-        !(starts && is_digit(before)) && !(ends && is_digit(after))
+    /// Letters of a word that is unlikely to be the beginning of another one.
+    const LONG: usize = 5;
+    let (letters, wanted) = (plain_numbers(text), plain_numbers(words));
+    let small = |letter: &char| letter.to_lowercase().next().unwrap_or(*letter);
+    let text: Vec<char> = letters.iter().map(small).collect();
+    let words: Vec<char> = wanted.iter().map(small).collect();
+    let (Some(first), Some(last)) = (words.first(), words.last()) else { return true };
+    let is_long = words.len() >= LONG && last.is_alphabetic();
+    // Whether a word or a number goes on from this letter to the next one. In "readFile", a word begins in the middle.
+    let goes_on = |at: usize| match (letters.get(at), letters.get(at + 1)) {
+        (Some(one), Some(other)) if one.is_ascii_digit() || other.is_ascii_digit() => {
+            one.is_ascii_digit() && other.is_ascii_digit()
+        }
+        (Some(one), Some(other)) => {
+            has_spaces(*one) && has_spaces(*other) && !(one.is_lowercase() && other.is_uppercase())
+        }
+        _ => false,
+    };
+    text.windows(words.len()).enumerate().any(|(at, found)| {
+        found.first() == Some(first)
+            && found == words.as_slice()
+            && !at.checked_sub(1).is_some_and(goes_on)
+            && (is_long || !goes_on(at + words.len() - 1))
     })
 }
 
-fn plain_numbers(text: &str) -> String {
-    let letters: Vec<_> = text.to_lowercase().chars().collect();
+/// Whether this is a letter of a script that puts spaces between words, such as Latin, Greek and Cyrillic.
+fn has_spaces(letter: char) -> bool {
+    letter.is_alphabetic() && letter < '\u{590}'
+}
+
+fn plain_numbers(text: &str) -> Vec<char> {
+    let letters: Vec<_> = text.chars().collect();
     let is_digit = |index: usize| letters.get(index).is_some_and(char::is_ascii_digit);
     let is_group = |index: usize| {
         let has_three = (1..=3).all(|next| is_digit(index + next)) && !is_digit(index + 4);
@@ -104,7 +125,31 @@ fn plain_numbers(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{clean, without_thoughts};
+    use super::{clean, mentions, without_thoughts};
+
+    #[test]
+    fn finds_words_but_not_a_part_of_another_one() {
+        for (text, words) in [
+            ("Two invoices", "invoice"),
+            ("getInvoice(3)", "invoice"),
+            ("get_invoice", "Invoice"),
+            ("npm run test", "npm run test"),
+            ("in 124,950 days", "124950"),
+            ("24h", "24"),
+            ("端口是9090。", "端口"),
+            ("cd /tmp && rm -rf x", "rm"),
+        ] {
+            assert!(mentions(text, words), "{words} in {text}");
+        }
+        for (text, words) in [
+            ("npm run format", "rm"),
+            ("Care makes good software", "make"),
+            ("In 2012", "12"),
+            ("the preinvoice", "invoice"),
+        ] {
+            assert!(!mentions(text, words), "{words} in {text}");
+        }
+    }
 
     #[test]
     fn finds_words_whatever_their_case_and_grouping() {

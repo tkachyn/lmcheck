@@ -81,6 +81,11 @@ fn is_very_small(quantization: &str) -> bool {
     ["Q1_", "Q2_", "IQ1_", "IQ2_", "TQ1_", "TQ2_"].iter().any(|start| name.starts_with(start))
 }
 
+/// Answers to exactly the request of the app if it matters whether other words at its end change something.
+const MORE: u32 = 6;
+/// Seeds for them.
+const EXACT_SEEDS: u32 = 9000;
+
 impl<'a> Investigation<'a> {
     pub fn new(
         engine: &'a dyn Engine,
@@ -512,15 +517,12 @@ impl<'a> Investigation<'a> {
     /// Sends the request as it was. Returns whether the mistake comes up often enough to look for its cause.
     fn repeat(&mut self) -> Result<bool, Failure> {
         const EXACT: &str = "As your app sent it";
-        let mut comes_again = true;
-        let mut are_same = false;
+        let mut exact = (0, 0);
         if !self.lab.varies && !self.lab.is_numbered {
             // Copies of one answer say nothing about chance, so two of them are enough.
-            let exact = self.ask_again(EXACT, 2, 2)?;
-            comes_again = exact.0 > 0;
-            are_same = self.lab.has_said_the_same();
+            exact = self.ask_again(EXACT, 2, 2)?;
             // Stored answers have the same name, and are looked at later.
-            self.lab.varies = !comes_again || self.lab.only_id().is_none();
+            self.lab.varies = exact.0 == 0 || self.lab.only_id().is_none();
             if self.lab.varies {
                 self.note(EXACT, exact);
             }
@@ -539,11 +541,44 @@ impl<'a> Investigation<'a> {
         if is_fewer(self.lab.before, (0, self.lab.most())) {
             return Ok(true);
         }
-        if comes_again && are_same && self.is_stored_without_a_name()? {
-            return Ok(false);
+        let mut is_tipped = false;
+        if exact.0 > 0 && exact.0 == exact.1 {
+            // Now it matters whether the exact request is different, and two answers cannot tell.
+            let (mistakes, are_same) = self.ask_exactly()?;
+            exact = (exact.0 + mistakes, exact.1 + MORE);
+            if are_same && mistakes == MORE && self.is_stored_without_a_name()? {
+                return Ok(false);
+            }
+            is_tipped = is_fewer(exact, self.lab.before);
         }
-        self.blame_chance(self.lab.before.0, comes_again);
+        self.blame_chance(exact.0 + self.lab.before.0, is_tipped);
         Ok(false)
+    }
+
+    /// Sends exactly the request of the app a few more times. Returns how many answers were wrong, and whether all of them
+    /// were the same.
+    fn ask_exactly(&mut self) -> Result<(u32, bool), Failure> {
+        const CHANGE: &str = "As your app sent it, more often";
+        self.lab.said.take();
+        self.say(Progress::Trying(CHANGE));
+        let varies = std::mem::replace(&mut self.lab.varies, false);
+        let mut mistakes = 0;
+        for seed in 1..=MORE {
+            let is_wrong = self.lab.fails(&self.chat, EXACT_SEEDS + seed)?;
+            self.say(Progress::Answer { is_wrong });
+            mistakes += u32::from(is_wrong);
+        }
+        self.lab.varies = varies;
+        self.note(CHANGE, (mistakes, MORE));
+        Ok((mistakes, self.lab.has_said_the_same()))
+    }
+
+    /// Whether something gives a whole answer although only its first token was asked for.
+    fn ignores_the_length(&self) -> Result<bool, Failure> {
+        /// Letters that no single token has.
+        const LONG: usize = 16;
+        let answer = self.lab.shortest_answer(&self.chat)?;
+        Ok(!answer.calls.is_empty() || answer.text.trim().chars().count() > LONG)
     }
 
     /// Whether the same wrong answer comes to the same request although the model would write another one.
@@ -553,7 +588,12 @@ impl<'a> Investigation<'a> {
             // The model can also do better with what this request loses on its way.
             Some(writes) => self.has_arrived && !writes,
             // At a temperature like this, answers differ unless something keeps them.
-            None => !self.lab.is_steady(&self.chat) && !self.lab.is_deterministic(&self.chat)?,
+            // A short answer or a call is often the same without any store.
+            None => {
+                !self.lab.is_steady(&self.chat)
+                    && self.ignores_the_length()?
+                    && !self.lab.is_deterministic(&self.chat)?
+            }
         };
         if is_kept {
             self.conclude(CauseKind::Stored, STORED.to_owned(), advice(FixKind::Option, NO_STORE, false));
@@ -596,26 +636,27 @@ impl<'a> Investigation<'a> {
         Ok((mistakes, done))
     }
 
-    fn blame_chance(&mut self, mistakes: u32, comes_again: bool) {
+    /// `mistakes` is how often the mistake came again, and `is_tipped` whether harmless words end it.
+    fn blame_chance(&mut self, mistakes: u32, is_tipped: bool) {
         let is_steady = self.lab.is_steady(&self.chat);
-        let summary = if !comes_again && is_steady {
+        let summary = if mistakes == 0 && is_steady {
             "The same request gets a good answer now, although your app always asks for the likeliest one. Either \
              something on the server has changed since then, or the model is so undecided here that the smallest \
              difference in its calculation matters."
         } else if is_steady {
             "The model is unsure between good and wrong answers here. Your app always asks for the likeliest one, and \
              that happens to be wrong."
-        } else if mistakes == 0 && !comes_again {
+        } else if mistakes == 0 {
             "The same request did not lead to the mistake again. A model picks its words partly by chance, and this was \
              bad luck."
-        } else if comes_again {
+        } else if is_tipped {
             "The model is undecided here: a word of thanks or a line at the end makes the difference. So no single part of \
              the request is to blame."
         } else {
             "The same request leads to the mistake only sometimes. A model picks its words partly by chance, and is \
              unsure here."
         };
-        let fix = if is_steady || comes_again {
+        let fix = if is_steady || is_tipped {
             advice(FixKind::Request, "Say in the last message more exactly what to do.", false)
         } else {
             let text = "A lower temperature makes the model choose the likeliest answer more often.";

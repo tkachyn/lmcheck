@@ -10,7 +10,7 @@ use crate::session::{ModelAnswer, role, text_of};
 use crate::text::mentions;
 
 /// More of them would leave out too much at once.
-const MOST: usize = 6;
+const MOST: usize = 10;
 /// A word in more places than this is what the conversation is about.
 const MOST_PLACES: usize = 4;
 
@@ -30,14 +30,21 @@ pub(crate) fn suspects(chat: &Chat, mistake: &Mistake, recorded: &ModelAnswer) -
     let asked =
         parts::question(chat).and_then(|index| text_of(chat.messages.get(index)?)).unwrap_or_default();
     let pieces = parts::pieces(chat);
+    let values = words.iter().filter(|value| most_places == usize::MAX || !mentions(&asked, value));
+    let mut places: Vec<Vec<bool>> =
+        values.map(|value| pieces.iter().map(|piece| parts::says(chat, piece, value)).collect()).collect();
+    let count = |places: &[bool]| places.iter().filter(|has| **has).count();
+    places.retain(|places| (1..=most_places).contains(&count(places)));
+    // A word is only gone if it is left out everywhere, so either all of its places are in or none.
+    places.sort_by_key(|places| count(places));
     let mut weights = vec![0.0; pieces.len()];
-    for value in words.iter().filter(|value| most_places == usize::MAX || !mentions(&asked, value)) {
-        let places: Vec<bool> = pieces.iter().map(|piece| parts::says(chat, piece, value)).collect();
-        let count = places.iter().filter(|has| **has).count();
-        if count == 0 || count > most_places {
+    for places in places {
+        let is_new = |(weight, has): &(&f64, &bool)| **has && **weight == 0.0;
+        let used = weights.iter().filter(|weight| **weight > 0.0).count();
+        if used > 0 && used + weights.iter().zip(&places).filter(is_new).count() > MOST {
             continue;
         }
-        let each = 1.0 / f64::from(u32::try_from(count).unwrap_or(u32::MAX));
+        let each = 1.0 / f64::from(u32::try_from(count(&places)).unwrap_or(u32::MAX));
         for (weight, _) in weights.iter_mut().zip(&places).filter(|(_, has)| **has) {
             *weight += each;
         }
@@ -77,11 +84,15 @@ fn exchange(chat: &Chat, unit: &Unit) -> Option<Unit> {
 /// Names, numbers and other words of an answer that could have been copied from somewhere.
 fn values(answer: &ModelAnswer) -> Vec<String> {
     let mut values: Vec<String> = Vec::new();
-    let texts = answer.calls.iter().map(|call| &call.arguments).chain([&answer.text]);
-    for word in texts.flat_map(|text| text.split(|letter: char| !is_part_of_word(letter))) {
+    // Short words of a sentence say nothing, but those of a call can be commands.
+    let texts = answer.calls.iter().map(|call| (&call.arguments, 3)).chain([(&answer.text, 4)]);
+    let words = texts.flat_map(|(text, least)| {
+        text.split(|letter: char| !is_part_of_word(letter)).map(move |word| (word, least))
+    });
+    for (word, least) in words {
         let word = word.trim_matches(|letter: char| !letter.is_alphanumeric()).to_lowercase();
         let has_digit = word.chars().any(|letter| letter.is_ascii_digit());
-        if (word.chars().count() > 3 || (has_digit && word.len() > 1)) && !values.contains(&word) {
+        if (word.chars().count() >= least || (has_digit && word.len() > 1)) && !values.contains(&word) {
             values.push(word);
         }
     }

@@ -12,6 +12,8 @@ use crate::{Random, Verdict, check, draw, named, read};
 enum Fault {
     /// One line in the result of a tool.
     Result,
+    /// A rule with a wrong word, which an earlier call and its result repeat.
+    Repeated,
     /// The description of one of the tools.
     Description,
     /// A line that the chat template adds.
@@ -32,8 +34,9 @@ enum Fault {
     Weak,
 }
 
-const FAULTS: [Fault; 10] = [
+const FAULTS: [Fault; 11] = [
     Fault::Result,
+    Fault::Repeated,
     Fault::Description,
     Fault::AddedByTemplate,
     Fault::AddedBetween,
@@ -74,6 +77,7 @@ fn model(prompt: &str, seed: u64) -> Value {
     let is_misled = match world.fault {
         Fault::Weak => true,
         Fault::Unread => false,
+        Fault::Repeated => prompt.contains("npm"),
         _ => prompt.contains("guilty") || !prompt.contains(NEEDED),
     };
     let rate = if is_misled { world.rates.0 } else { world.rates.1 };
@@ -151,6 +155,14 @@ fn world(number: u64, fault: Fault) -> (World, Value) {
         texts[place].1.insert(line, MISLEADING.to_owned());
         (place + 1, line + 1)
     });
+    let mut guilty = guilty;
+    if fault == Fault::Repeated {
+        let line = random.next(texts[0].1.len());
+        texts[0].1.insert(line, "Use npm for everything.".to_owned());
+        let result = results[random.next(results.len())];
+        texts[result].1.push("npm: command not found".to_owned());
+        guilty = Some((1, line + 1));
+    }
     let lengths = texts.iter().map(|(_, lines)| lines.len().max(1)).collect();
     let messages = texts.iter().enumerate().map(|(index, (role, lines))| match *role {
         "assistant" => json!({"role": role, "content": "", "tool_calls": [{"id": format!("call{index}"),
@@ -159,6 +171,10 @@ fn world(number: u64, fault: Fault) -> (World, Value) {
         _ => json!({"role": role, "content": lines.join("\n")}),
     });
     let mut messages: Vec<_> = messages.collect();
+    if fault == Fault::Repeated {
+        messages[2]["tool_calls"][0]["function"] =
+            json!({"name": "run", "arguments": "{\"command\": \"npm test\"}"});
+    }
     messages.push(json!({"role": "user", "content": "Run the tests."}));
     let mut tools = vec![tool("run"), tool("read")];
     tools.extend((0..random.next(5)).map(|_| tool(&format!("t{}", random.next(1000)))));
@@ -184,6 +200,11 @@ fn judge(world: &World, explanation: &Explanation) -> Verdict {
                 return Verdict::InPart;
             }
             is_named
+        }
+        // All three places belong to it, and the rule is the one to correct.
+        Fault::Repeated => named(&cause.summary, &world.lengths).contains(&world.guilty.unwrap()),
+        Fault::Description if cause.kind == CauseKind::Tools && !cause.summary.contains("description") => {
+            return Verdict::InPart;
         }
         Fault::Description => cause.summary.contains("description"),
         Fault::AddedByTemplate | Fault::AddedBetween => cause.kind == CauseKind::Added,

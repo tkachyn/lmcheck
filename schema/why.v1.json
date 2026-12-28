@@ -224,6 +224,10 @@
         "kind": {
           "$ref": "#/$defs/CauseKind"
         },
+        "level": {
+          "$ref": "#/$defs/Level",
+          "description": "`proven` if the cause itself was seen. `likely` if a change there ended the mistake, because there can be other\nreasons."
+        },
         "summary": {
           "type": "string",
           "description": "Names the parts of the request, but never quotes them."
@@ -231,6 +235,7 @@
       },
       "required": [
         "kind",
+        "level",
         "summary"
       ],
       "description": "Why the answer was wrong."
@@ -319,6 +324,26 @@
         }
       ]
     },
+    "Level": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "proven",
+          "description": "Observed directly in what the running engine produced."
+        },
+        {
+          "type": "string",
+          "const": "likely",
+          "description": "Inferred from what the engine produced."
+        },
+        {
+          "type": "string",
+          "const": "different",
+          "description": "Does not match a reference, which can be deliberate."
+        }
+      ],
+      "description": "How certain a finding is."
+    },
     "Trial": {
       "type": "object",
       "properties": {
@@ -368,7 +393,7 @@
         },
         "tried": {
           "type": "boolean",
-          "description": "Whether the fix was tried on this server, without generating text, and the prompt then contained what had been\nmissing.",
+          "description": "Whether the fix was tried on this server and worked: the prompt then contained what had been missing or, for the\ncause of a wrong answer, the mistake was gone.",
           "default": false
         }
       },

@@ -1032,10 +1032,13 @@ pub(crate) fn brief_names(chat: &Chat, units: &[Unit]) -> String {
     joined(&names)
 }
 
-/// Writes 1, 2, 3, 5 as "messages 1 to 3 and 5". `numbers` are in order.
+/// Writes 1, 2, 3, 5 as "messages 1 to 3 and 5".
 fn numbered(noun: &str, numbers: &[usize]) -> String {
+    let mut numbers = numbers.to_vec();
+    numbers.sort_unstable();
+    numbers.dedup();
     let mut ranges: Vec<(usize, usize)> = Vec::new();
-    for number in numbers {
+    for number in &numbers {
         match ranges.last_mut() {
             Some((_, last)) if *number <= *last + 1 => *last = *number,
             _ => ranges.push((*number, *number)),

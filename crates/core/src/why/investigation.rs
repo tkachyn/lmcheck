@@ -45,8 +45,8 @@ const NO_STORE: &str = "Switch off the store of answers in the program between y
 pub(crate) struct Investigation<'a> {
     pub(super) engine: &'a dyn Engine,
     pub(super) lab: Lab<'a>,
-    /// The request without the parts of the conversation that make no difference.
-    pub(super) short: Option<Chat>,
+    /// Parts of the conversation that make no difference, and that a search leaves out to have less to read.
+    pub(super) spare: Vec<Unit>,
     /// Nothing if it cannot be found out what the model receives.
     sight: Option<Sight<'a>>,
     pub(super) chat: Chat,
@@ -95,7 +95,7 @@ impl<'a> Investigation<'a> {
         Ok(Self {
             engine,
             lab,
-            short: None,
+            spare: Vec::new(),
             sight,
             chat,
             turn,
@@ -398,7 +398,7 @@ impl<'a> Investigation<'a> {
         self.result.also.clear();
         let summary = delivery.as_ref().and_then(|delivery| delivery.summary.clone());
         let summary = summary.unwrap_or_else(|| losses.describe(&self.chat));
-        self.result.cause = Some(Cause { kind, summary });
+        self.result.cause = Some(Cause::new(kind, summary));
         self.result.fix = Some(match delivery {
             Some(delivery) => {
                 self.result.corrected_template = delivery.template;
@@ -483,7 +483,7 @@ impl<'a> Investigation<'a> {
     }
 
     pub(super) fn conclude(&mut self, kind: CauseKind, summary: String, fix: Fix) {
-        self.result.cause = Some(Cause { kind, summary });
+        self.result.cause = Some(Cause::new(kind, summary));
         self.result.fix = Some(fix);
     }
 
@@ -889,14 +889,14 @@ impl<'a> Investigation<'a> {
         Ok(true)
     }
 
-    /// The request with the mistake in which a search has the least to read.
-    pub(super) fn shortest(&self) -> &Chat {
-        self.short.as_ref().unwrap_or(&self.chat)
+    /// The request without these parts, and without those that make no difference.
+    pub(super) fn without(&self, units: &[Unit]) -> Chat {
+        parts::without(&self.chat, &[self.spare.as_slice(), units].concat())
     }
 
     pub(super) fn seems_gone(&self, units: &[Unit]) -> Result<bool, Failure> {
         let change = format!("Without {}", parts::brief_names(&self.chat, units));
-        self.lab.seems_gone(&parts::without(self.shortest(), units), &change)
+        self.lab.seems_gone(&self.without(units), &change)
     }
 
     pub(super) fn say(&self, progress: Progress) {
@@ -906,7 +906,7 @@ impl<'a> Investigation<'a> {
     /// The same for the first step of a search, which decides whether there is a search at all.
     pub(super) fn may_help(&self, units: &[Unit]) -> Result<bool, Failure> {
         let change = format!("Without {}", parts::brief_names(&self.chat, units));
-        self.lab.may_help(&parts::without(self.shortest(), units), &change)
+        self.lab.may_help(&self.without(units), &change)
     }
 
     /// Repeats the instructions where models pay the most attention. A model that is too weak also does better like this, so

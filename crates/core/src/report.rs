@@ -129,8 +129,8 @@ pub struct Fix {
     pub command: Option<String>,
     /// Whether the server has to be started again.
     pub needs_restart: bool,
-    /// Whether the fix was tried on this server, without generating text, and the prompt then contained what had been
-    /// missing.
+    /// Whether the fix was tried on this server and worked: the prompt then contained what had been missing or, for the
+    /// cause of a wrong answer, the mistake was gone.
     #[serde(default)]
     pub tried: bool,
 }

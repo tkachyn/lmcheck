@@ -202,8 +202,8 @@ export interface Fix {
    */
   needs_restart: boolean;
   /**
-   * Whether the fix was tried on this server, without generating text, and the prompt then contained what had been
-   * missing.
+   * Whether the fix was tried on this server and worked: the prompt then contained what had been missing or, for the
+   * cause of a wrong answer, the mistake was gone.
    */
   tried: boolean;
 }

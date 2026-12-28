@@ -5,7 +5,7 @@ use std::env::consts::{ARCH, OS};
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 
-use lmcheck_core::{CauseKind, Explanation, InvalidOption, clean, group};
+use lmcheck_core::{CauseKind, Explanation, InvalidOption, Level, clean, group};
 
 use crate::output;
 use crate::page::{PLAIN, Page, QUIET};
@@ -68,7 +68,7 @@ fn markdown(explanation: &Explanation) -> String {
     let mut text = format!("**The model {}**\n\n| | |\n| --- | --- |\n", cell(mistake));
     let mut row = |name: &str, value: &str| text += &format!("| {name} | {} |\n", cell(value));
     if let Some(cause) = &explanation.cause {
-        row(if is_seen(cause.kind) { "Cause" } else { "Likely cause" }, &cause.summary);
+        row(if cause.level == Level::Proven { "Cause" } else { "Likely cause" }, &cause.summary);
         let place = place_seen(cause.kind).unwrap_or("A change there helped. There can be other reasons");
         let numbers = if explanation.trials.len() > 1 { ". What was tried is below" } else { "" };
         row("How it is known", &format!("{place}{numbers}"));
@@ -127,11 +127,6 @@ pub fn is_helped(explanation: &Explanation) -> bool {
     explanation.cause.is_none()
         && explanation.mistake.is_some()
         && explanation.fix.as_ref().is_some_and(|fix| fix.tried)
-}
-
-/// Whether the cause itself was seen, and not only a change that helped.
-pub fn is_seen(kind: CauseKind) -> bool {
-    place_seen(kind).is_some()
 }
 
 /// Whoever reads a report was not there, and has to know what was seen and what is only a conclusion.

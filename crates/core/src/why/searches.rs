@@ -56,8 +56,10 @@ impl Investigation<'_> {
         all.retain(|unit| !self.is_needed(unit));
         // A wrong word is often repeated in calls and results, so leaving out only one place may not be enough.
         if all.len() > 1 && self.seems_gone(&all)? {
+            self.shorten_around(&all)?;
             let found = self.smallest(all)?;
             let mut found = self.narrow(found)?;
+            self.spare.clear();
             found.sort_by_key(parts::position);
             return self.confirm_suspects(&found);
         }
@@ -264,12 +266,33 @@ impl Investigation<'_> {
         if spare.is_empty() {
             return Ok(());
         }
-        let short = parts::without(&self.chat, &spare);
         let change = format!("Without {}", parts::brief_names(&self.chat, &spare));
         self.lab.checks += 1;
+        let short = parts::without(&self.chat, &spare);
         if !self.lab.is_usually_good(&short, &change, SEEDS + self.lab.checks)? {
-            self.short = Some(short);
+            self.spare = spare;
         }
+        Ok(())
+    }
+
+    /// Leaves out everything else that these parts do not need to make the difference, for as long as they are searched.
+    fn shorten_around(&mut self, found: &[Unit]) -> Result<(), Failure> {
+        let is_spare =
+            |unit: &Unit| !found.iter().any(|one| parts::contains(one, unit)) && !self.is_needed(unit);
+        let spare: Vec<_> = parts::pieces(&self.chat).into_iter().filter(is_spare).collect();
+        if spare.is_empty() {
+            return Ok(());
+        }
+        let mut gone = [spare.as_slice(), found].concat();
+        gone.sort_by_key(parts::position);
+        let change = |units: &[Unit]| format!("Without {}", parts::brief_names(&self.chat, units));
+        let seed = SEEDS + self.lab.checks;
+        if !self.lab.is_usually_good(&parts::without(&self.chat, &spare), &change(&spare), seed)?
+            && self.lab.is_usually_good(&parts::without(&self.chat, &gone), &change(&gone), seed)?
+        {
+            self.spare = spare;
+        }
+        self.lab.checks += 1;
         Ok(())
     }
 
@@ -277,7 +300,7 @@ impl Investigation<'_> {
     /// been missing. If it cannot even answer the question alone, that would be in vain.
     pub(super) fn search_whole_request(&mut self) -> Result<bool, Failure> {
         let Mistake::Lacks(words) = &self.lab.mistake else { return Ok(false) };
-        if self.short.take().is_none() {
+        if std::mem::take(&mut self.spare).is_empty() {
             return Ok(false);
         }
         let Some(chat) = parts::alone(&self.chat, words, is_tool(&self.chat, words)) else {
@@ -321,7 +344,7 @@ impl Investigation<'_> {
                 some.sort_by_key(parts::position);
                 let change = format!("Without {}", parts::brief_names(&self.chat, &some));
                 seed += 1;
-                self.lab.is_usually_good(&parts::without(self.shortest(), &some), &change, seed)
+                self.lab.is_usually_good(&self.without(&some), &change, seed)
             })?;
             self.lab.checks += 1;
             let Some(next) = next else { return Ok(None) };

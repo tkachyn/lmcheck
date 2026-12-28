@@ -28,8 +28,9 @@ pub struct SearchLog {
     /// Shows every step on its own line.
     is_verbose: bool,
     last_kind: RefCell<Option<String>>,
-    /// The change that is tried, as long as its line only says that it is one of several.
+    /// The change that is tried, if it is one of several and has no answer yet.
     unnamed: RefCell<Option<String>>,
+    shares_line: Cell<bool>,
 }
 
 impl SearchLog {
@@ -47,6 +48,7 @@ impl SearchLog {
             is_verbose: arguments.verbose,
             last_kind: RefCell::default(),
             unnamed: RefCell::default(),
+            shares_line: Cell::new(false),
         }
     }
 
@@ -54,6 +56,7 @@ impl SearchLog {
         say(&self.intro.take());
         match progress {
             Progress::Step(step) => {
+                self.last_kind.take();
                 if *self.last_step.borrow() != step {
                     self.end_line();
                     let mut page = Page::new(self.width);
@@ -72,17 +75,22 @@ impl SearchLog {
             Progress::Trying(change) => {
                 let kind = kind_of(change).filter(|_| !self.is_verbose);
                 let is_one_of_several = kind.is_some() && *self.last_kind.borrow() == kind;
-                match &kind {
-                    Some(_) if is_one_of_several && self.unnamed.borrow().is_some() => {}
-                    Some(kind) if is_one_of_several => self.begin_line(kind),
-                    _ => self.begin_line(change),
+                if !is_one_of_several {
+                    self.begin_line(change);
+                    self.shares_line.set(false);
                 }
                 self.unnamed.replace(is_one_of_several.then(|| change.to_owned()));
                 self.last_kind.replace(kind);
             }
             Progress::Answer { is_wrong } => {
-                if !is_wrong && let Some(change) = self.unnamed.take() {
-                    self.begin_line(&change);
+                // The steps that change nothing share a line, and the others are worth their own.
+                if let Some(change) = self.unnamed.take() {
+                    if !is_wrong {
+                        self.begin_line(&change);
+                    } else if !self.shares_line.get() {
+                        self.begin_line(self.last_kind.borrow().as_deref().unwrap_or(&change));
+                    }
+                    self.shares_line.set(is_wrong);
                 }
                 let (style, word) = if is_wrong { (FAULT, "wrong") } else { (GOOD, "good") };
                 if self.column.get() + 1 + word.len() > self.width {

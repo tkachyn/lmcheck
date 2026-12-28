@@ -250,7 +250,10 @@ pub fn chosen(session: &Session, number: usize, width: usize) -> String {
     page.text(&[(PLAIN, &format!("Looking at answer {number} of {}:", session.turns.len()))]);
     page.gap();
     write_asked(&mut page, turn.asked().as_deref());
-    write_turn(&mut page, &[], turn, number, false);
+    // A file with a single request has no answer.
+    if turn.answer.is_some() || turn.duration_ms > 0 {
+        write_turn(&mut page, &[], turn, number, false);
+    }
     page.finish()
 }
 

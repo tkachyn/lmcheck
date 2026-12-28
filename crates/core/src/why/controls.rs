@@ -16,8 +16,7 @@ use crate::report::FixKind;
 const LONG: usize = 1000;
 /// Letters of a conversation that cannot distract any model by its length.
 const SHORT: usize = 300;
-/// How many more answers of one kind than of the other say which one is usual, and after how many answers to give up.
-const LEAD: u32 = 2;
+/// After how many answers to give up if neither good nor wrong ones are usual.
 const MOST: usize = 7;
 /// Seeds that nothing else uses.
 const SEEDS: u32 = 3000;
@@ -133,6 +132,7 @@ impl Investigation<'_> {
     /// Whether the answers to these requests are clearly more often right than wrong, or the other way round.
     fn are_usually_right(&mut self, change: &str, chats: &[Chat]) -> Result<Option<bool>, Failure> {
         self.say(Progress::Trying(change));
+        let lead = self.lab.lead();
         let (mut mistakes, mut answers) = (0_u32, 0_u32);
         for chat in chats.iter().cycle().take(MOST) {
             let is_wrong = self.lab.fails(chat, SEEDS + self.lab.checks)?;
@@ -140,12 +140,12 @@ impl Investigation<'_> {
             self.say(Progress::Answer { is_wrong });
             answers += 1;
             mistakes += u32::from(is_wrong);
-            if mistakes.abs_diff(answers - mistakes) >= LEAD {
+            if mistakes.abs_diff(answers - mistakes) >= lead {
                 break;
             }
         }
         self.result.trials.push(Trial { change: change.to_owned(), answers, mistakes });
-        let is_clear = mistakes * 2 + LEAD <= answers || (answers - mistakes) * 2 + LEAD <= answers;
+        let is_clear = mistakes.abs_diff(answers - mistakes) >= lead;
         Ok(is_clear.then_some(mistakes * 2 < answers))
     }
 

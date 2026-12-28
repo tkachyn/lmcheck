@@ -354,12 +354,17 @@ impl<'a> Lab<'a> {
         self.seeds.rotate_left(used);
     }
 
+    /// How many more answers of one kind than of the other say which one is usual. A model that makes the mistake every time
+    /// says more with each answer.
+    pub fn lead(&self) -> u32 {
+        if self.before.0 == self.before.1 { 2 } else { 3 }
+    }
+
     /// Whether good answers are usual with a change. For a search in which a wrong step in either direction leads astray, so
     /// it takes answers until one kind leads clearly.
     pub fn is_usually_good(&self, chat: &Chat, what: &str, first_seed: u32) -> Result<bool, Failure> {
         const MOST: u32 = 9;
-        // A model that makes the mistake every time says more with each answer.
-        let lead = if self.before.0 == self.before.1 { 2 } else { 3 };
+        let lead = self.lead();
         (self.progress)(Progress::Trying(what));
         let (mut good, mut wrong) = (0_u32, 0_u32);
         for seed in first_seed..first_seed + MOST {

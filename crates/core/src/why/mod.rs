@@ -5,7 +5,9 @@
 //! makes the mistake go away more often than luck would is the cause.
 
 mod added;
+mod controls;
 mod experiments;
+mod facts;
 mod formats;
 mod investigation;
 mod lab;
@@ -15,8 +17,10 @@ mod parts;
 mod refusal;
 mod sanity;
 mod search;
+mod searches;
 mod shortened;
-mod size;
+pub(crate) mod size;
+mod suspects;
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -334,6 +338,15 @@ fn investigate(
             Mistake::Contains(_) => "the answer does not have the words that should be wrong in it",
             _ => "the answer already has the words that you expected",
         }));
+    }
+    if let Some(words) = &question.expected {
+        let offers = |turn: &Turn| mistake::is_tool(&turn.chat(), words);
+        if !offers(any) && session.turns.iter().any(offers) {
+            return Err(bad_session(
+                "the app did not offer the tool that you expected with this request, so the model could not call it. \
+                 Apps also send requests of their own, such as for a title",
+            ));
+        }
     }
     // From here on, it is worth waiting for.
     progress(Progress::Step("looking at the server"));

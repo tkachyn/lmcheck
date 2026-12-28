@@ -73,6 +73,11 @@ pub(crate) trait Engine {
         None
     }
 
+    /// The text of one token, if the server tells.
+    fn text_of_token(&self, _: u64) -> Result<Option<String>, Failure> {
+        Ok(None)
+    }
+
     /// How many parameters the model has, if the server says so.
     fn parameters(&self) -> Option<u64>;
 

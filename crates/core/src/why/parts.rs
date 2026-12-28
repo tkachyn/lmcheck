@@ -1,12 +1,12 @@
 //! The parts of a conversation that can be left out to see whether they make the difference.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::mistake::{Mistake, known_call};
 use crate::engine::{Chat, OwnSetting};
 use crate::options::tool_name;
 use crate::session::{is_rules, role, text_of};
-use crate::text::clean;
+use crate::text::{clean, has_words as text_has_words};
 use crate::tools::{schema, schema_field};
 
 /// Stands in for a text that is left out. The message itself stays, because templates check the order of messages.
@@ -18,12 +18,16 @@ const MAX_PIECES: usize = 64;
 pub(crate) enum Unit {
     /// The path of a setting in the request, such as `temperature` or `options/top_k`.
     Setting(String),
+    /// One value of a setting that has several, by its key or its position.
+    Entry(String, String),
     /// A setting that the server uses by itself.
     OwnSetting(OwnSetting),
     /// The text of a message, and what the model thought before it.
     Message(usize),
     /// The arguments of the tool calls in a message.
     Calls(usize),
+    /// A question and the answer to it, at this position and the next.
+    Exchange(usize),
     /// Some lines of a message, from the first to before the last.
     Lines(usize, usize, usize),
     Tool(usize),
@@ -69,25 +73,25 @@ pub(crate) fn texts(chat: &Chat) -> Vec<Unit> {
     units
 }
 
-/// The same as [`texts`], except for the lines that have these words in them.
-pub(crate) fn texts_without(chat: &Chat, words: &str) -> Vec<Unit> {
-    let words = words.to_lowercase();
-    let has_words = |unit: &Unit| match unit {
+/// The same as [`texts`], except for the lines that have these words in them, and for the lines `needed`.
+pub(crate) fn texts_without(chat: &Chat, words: &str, needed: &[(usize, usize)]) -> Vec<Unit> {
+    let is_needed = |unit: &Unit| match unit {
         Unit::Message(index) | Unit::Calls(index) => {
-            chat.messages.get(*index).is_some_and(|message| has_text(message, &words))
+            needed.iter().any(|(message, _)| message == index)
+                || chat.messages.get(*index).is_some_and(|message| has_text(message, words))
         }
         Unit::Lines(index, start, end) => {
             let text = chat.messages.get(*index).and_then(text_of).unwrap_or_default();
-            let mut lines = text.lines().skip(*start).take(end - start);
-            lines.any(|line| line.to_lowercase().contains(&words))
+            needed.iter().any(|(message, line)| message == index && (*start..*end).contains(line))
+                || text.lines().skip(*start).take(end - start).any(|line| text_has_words(line, words))
         }
         _ => false,
     };
     let pieces = |unit: Unit| match unit {
-        Unit::Message(index) if has_words(&unit) => lines(chat, index),
+        Unit::Message(index) if is_needed(&unit) => single_lines(chat, index),
         _ => vec![unit],
     };
-    texts(chat).into_iter().flat_map(pieces).filter(|unit| !has_words(unit)).collect()
+    texts(chat).into_iter().flat_map(pieces).filter(|unit| !is_needed(unit)).collect()
 }
 
 /// The request with more text at the end of the question.
@@ -96,6 +100,44 @@ pub(crate) fn with_more_to_say(chat: &Chat, more: &str) -> Chat {
     let text = question(&chat).and_then(|index| Some((index, text_of(chat.messages.get(index)?)?)));
     if let Some((index, text)) = text {
         replace(&mut chat, index, &format!("{text}{more}"));
+    }
+    chat
+}
+
+/// The request with a few words that say nothing. Others for each number, or one of them could be what matters.
+pub(crate) fn with_harmless_words(chat: &Chat, number: u32) -> Chat {
+    let mut chat = chat.clone();
+    let text = question(&chat).and_then(|index| Some((index, text_of(chat.messages.get(index)?)?)));
+    if let Some((index, text)) = text {
+        let text = match number % 4 {
+            0 => format!("Hello. {text}"),
+            1 => format!("{text} Thank you."),
+            2 => format!("Here is my question. {text}"),
+            _ => format!("{text}\n\nThanks in advance!"),
+        };
+        replace(&mut chat, index, &text);
+    }
+    chat
+}
+
+/// The request with sentences that say nothing in place of these messages, each as long as the text that it replaces.
+pub(crate) fn with_filler(chat: &Chat, units: &[Unit]) -> Chat {
+    const FILLER: &str = "The weather was mild that day, and nothing special happened in the small town. ";
+    let mut chat = chat.clone();
+    for unit in units {
+        let (Unit::Message(index) | Unit::Lines(index, ..)) = unit else { continue };
+        let Some(text) = chat.messages.get(*index).and_then(text_of) else { continue };
+        let (start, end) =
+            if let Unit::Lines(_, start, end) = unit { (*start, *end) } else { (0, usize::MAX) };
+        let lines = text.lines().enumerate().map(|(line, text)| {
+            if (start..end).contains(&line) {
+                FILLER.chars().cycle().take(text.chars().count()).collect()
+            } else {
+                text.to_owned()
+            }
+        });
+        let text = lines.collect::<Vec<String>>().join("\n");
+        replace(&mut chat, *index, &text);
     }
     chat
 }
@@ -124,13 +166,12 @@ pub(crate) fn with_other_words(chat: &Chat, words: &str, others: &str) -> Chat {
 
 /// Whether the app sent these words anywhere.
 pub(crate) fn has_words(chat: &Chat, words: &str) -> bool {
-    let words = words.to_lowercase();
-    chat.messages.iter().chain(&chat.tools).any(|value| has_text(value, &words))
+    chat.messages.iter().chain(&chat.tools).any(|value| has_text(value, words))
 }
 
 fn has_text(value: &Value, words: &str) -> bool {
     match value {
-        Value::String(text) => text.to_lowercase().contains(words),
+        Value::String(text) => text_has_words(text, words),
         Value::Array(items) => items.iter().any(|item| has_text(item, words)),
         Value::Object(fields) => fields.values().any(|field| has_text(field, words)),
         _ => false,
@@ -289,15 +330,64 @@ pub(crate) fn settings(chat: &Chat) -> Vec<Unit> {
         .collect()
 }
 
+/// The single values of a setting, if it has several that mean something without the others.
+pub(crate) fn entries(chat: &Chat, units: &[Unit]) -> Vec<Unit> {
+    let [Unit::Setting(path)] = units else { return Vec::new() };
+    let is_plain = |value: &Value| value.is_number() || value.is_string() || value.is_boolean();
+    let keys: Vec<String> = match value_at(&chat.extra, path) {
+        Some(Value::Object(fields)) if fields.values().all(is_plain) => fields.keys().cloned().collect(),
+        Some(Value::Array(items)) if items.iter().all(|item| is_plain(item) || item.is_array()) => {
+            (0..items.len()).map(|index| index.to_string()).collect()
+        }
+        _ => Vec::new(),
+    };
+    keys.into_iter().map(|key| Unit::Entry(path.clone(), key)).collect()
+}
+
+fn value_at<'a>(settings: &'a Map<String, Value>, path: &str) -> Option<&'a Value> {
+    match path.split_once('/') {
+        Some((group, name)) => settings.get(group)?.get(name),
+        None => settings.get(path),
+    }
+}
+
+/// The value of an entry, such as a word that ends the answer.
+fn entry<'a>(chat: &'a Chat, path: &str, key: &str) -> Option<&'a Value> {
+    match value_at(&chat.extra, path)? {
+        Value::Object(fields) => fields.get(key),
+        Value::Array(items) => items.get(key.parse::<usize>().ok()?),
+        _ => None,
+    }
+}
+
+/// The token that an entry of `logit_bias` is about. Some servers take a list of pairs.
+pub(crate) fn token(chat: &Chat, unit: &Unit) -> Option<u64> {
+    let Unit::Entry(path, key) = unit else { return None };
+    if !path.ends_with("logit_bias") {
+        return None;
+    }
+    entry(chat, path, key)?.get(0).map_or_else(|| key.parse().ok(), Value::as_u64)
+}
+
+fn name_of_entry(chat: &Chat, path: &str, key: &str) -> String {
+    let name = clean(path.rsplit('/').next().unwrap_or(path), 60);
+    let unit = Unit::Entry(path.to_owned(), key.to_owned());
+    if let Some(token) = token(chat, &unit) {
+        return format!("token {token} in {name}");
+    }
+    let number =
+        key.parse::<usize>().ok().filter(|_| value_at(&chat.extra, path).is_some_and(Value::is_array));
+    match number {
+        Some(number) => format!("value {} of {name}", number + 1),
+        None => format!("{} in {name}", clean(key, 60)),
+    }
+}
+
 /// The number of tokens that an answer can have, if that is the only one of these parts.
 pub(crate) fn limit(chat: &Chat, units: &[Unit]) -> Option<u64> {
     let [Unit::Setting(path)] = units else { return None };
     let is_limit = ["max_tokens", "max_completion_tokens", "options/num_predict"].contains(&path.as_str());
-    let value = match path.split_once('/') {
-        Some((group, name)) => chat.extra.get(group)?.get(name),
-        None => chat.extra.get(path),
-    };
-    value.filter(|_| is_limit)?.as_u64()
+    value_at(&chat.extra, path).filter(|_| is_limit)?.as_u64()
 }
 
 /// The lines of a message, in pieces. Nothing for a short text.
@@ -308,6 +398,26 @@ pub(crate) fn lines(chat: &Chat, message: usize) -> Vec<Unit> {
     }
     let size = count.div_ceil(MAX_PIECES);
     (0..count).step_by(size).map(|start| Unit::Lines(message, start, (start + size).min(count))).collect()
+}
+
+/// How many letters a part of the conversation has.
+pub(crate) fn letters(chat: &Chat, units: &[Unit]) -> usize {
+    units.iter().filter_map(|unit| text_of_unit(chat, unit)).map(|text| text.chars().count()).sum()
+}
+
+/// The same lines, each of them alone.
+pub(crate) fn single_lines(chat: &Chat, message: usize) -> Vec<Unit> {
+    lines(chat, message).iter().flat_map(one_by_one).collect()
+}
+
+/// Several lines as single ones. Everything else stays as it is.
+pub(crate) fn one_by_one(unit: &Unit) -> Vec<Unit> {
+    match unit {
+        Unit::Lines(index, start, end) => {
+            (*start..*end).map(|line| Unit::Lines(*index, line, line + 1)).collect()
+        }
+        _ => vec![unit.clone()],
+    }
 }
 
 /// The request without these parts.
@@ -360,7 +470,33 @@ pub(crate) fn without(chat: &Chat, units: &[Unit]) -> Chat {
                 }
             }
             Unit::Descriptions(index) => _ = chat.tools.get_mut(*index).map(drop_descriptions),
-            Unit::Tool(_) => {}
+            Unit::Entry(path, key) => {
+                let value = match path.split_once('/') {
+                    Some((group, name)) => chat.extra.get_mut(group).and_then(|group| group.get_mut(name)),
+                    None => chat.extra.get_mut(path),
+                };
+                match value {
+                    Some(Value::Object(fields)) => _ = fields.shift_remove(key),
+                    // Marked, because without it the others would have another position.
+                    Some(Value::Array(items)) => {
+                        if let Some(item) = key.parse::<usize>().ok().and_then(|index| items.get_mut(index)) {
+                            *item = Value::Null;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Unit::Tool(_) | Unit::Exchange(_) => {}
+        }
+    }
+    for unit in units {
+        let Unit::Entry(path, _) = unit else { continue };
+        let value = match path.split_once('/') {
+            Some((group, name)) => chat.extra.get_mut(group).and_then(|group| group.get_mut(name)),
+            None => chat.extra.get_mut(path),
+        };
+        if let Some(items) = value.and_then(Value::as_array_mut) {
+            items.retain(|item| !item.is_null());
         }
     }
     if let Some((index, ..)) = lines.first().copied()
@@ -372,6 +508,12 @@ pub(crate) fn without(chat: &Chat, units: &[Unit]) -> Chat {
         let rest = kept.join("\n");
         replace(&mut chat, index, if rest.trim().is_empty() { LEFT_OUT } else { &rest });
     }
+    let mut position = 0;
+    chat.messages.retain(|_| {
+        position += 1;
+        let has = |first: usize| units.contains(&Unit::Exchange(first));
+        !has(position - 1) && !position.checked_sub(2).is_some_and(has)
+    });
     let mut position = 0;
     chat.tools.retain(|_| {
         position += 1;
@@ -530,6 +672,12 @@ pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
             Unit::Calls(index) => {
                 names.push(format!("the arguments of the tool call in message {}", index + 1))
             }
+            Unit::Exchange(index) => names.push(format!(
+                "messages {} and {}, an earlier question and the answer to it",
+                index + 1,
+                index + 2
+            )),
+            Unit::Entry(path, key) => names.push(name_of_entry(chat, path, key)),
             _ => {}
         }
     }
@@ -608,8 +756,9 @@ pub(crate) fn brief_names(chat: &Chat, units: &[Unit]) -> String {
             _ => {}
         }
     }
-    let is_listed =
-        |unit: &Unit| matches!(unit, Unit::Message(_) | Unit::Calls(_) | Unit::Lines(..) | Unit::Rules(..));
+    let is_listed = |unit: &Unit| {
+        matches!(unit, Unit::Message(_) | Unit::Calls(_) | Unit::Lines(..) | Unit::Rules(..) | Unit::Tool(_))
+    };
     if units.len() == 1 || (units.len() <= NAMED && !units.iter().any(is_listed)) {
         return names(chat, units);
     }
@@ -625,9 +774,20 @@ pub(crate) fn brief_names(chat: &Chat, units: &[Unit]) -> String {
     if settings > 0 {
         names.push(format!("{settings} settings"));
     }
-    let tools = count(|unit| matches!(unit, Unit::Tool(_)));
-    if tools > 0 {
-        names.push(format!("{tools} of {} tools", chat.tools.len()));
+    let tools = units.iter().filter_map(|unit| match unit {
+        Unit::Tool(index) => Some(clean(tool_name(chat.tools.get(*index)?)?, 40)),
+        _ => None,
+    });
+    let tools: Vec<_> = tools.collect();
+    if tools.len() > NAMED + 1 {
+        let (first, others) = tools.split_at(NAMED);
+        names.push(format!("the tools {} and {} others", first.join(", "), others.len()));
+    } else if !tools.is_empty() {
+        names.push(format!("the tools {}", joined(&tools)));
+    }
+    let entries = count(|unit| matches!(unit, Unit::Entry(..)));
+    if entries > 0 {
+        names.push(format!("{entries} values of the setting"));
     }
     let own = count(|unit| matches!(unit, Unit::OwnSetting(_)));
     if own > 0 {
@@ -695,20 +855,34 @@ pub(crate) fn advice_for_text(chat: &Chat, units: &[Unit]) -> &'static str {
     }
 }
 
-/// Whether these words, or the same letters and digits written in another way, stand in one of the parts.
-pub(crate) fn say(chat: &Chat, units: &[Unit], words: &str) -> bool {
-    let plain =
-        |text: &str| text.to_lowercase().chars().filter(|one| one.is_alphanumeric()).collect::<String>();
-    let words = plain(words);
-    let texts = units.iter().filter_map(|unit| match unit {
+/// What a part of the conversation says.
+fn text_of_unit(chat: &Chat, unit: &Unit) -> Option<String> {
+    match unit {
         Unit::Message(index) => Some(chat.messages.get(*index)?.to_string()),
         Unit::Calls(index) => Some(chat.messages.get(*index)?.get("tool_calls")?.to_string()),
+        Unit::Exchange(index) => {
+            let both = chat.messages.get(*index..index + 2)?.iter().map(Value::to_string);
+            Some(both.collect::<Vec<_>>().join(" "))
+        }
         Unit::Lines(index, start, end) => {
             let text = text_of(chat.messages.get(*index)?)?;
             Some(text.lines().skip(*start).take(end - start).collect::<Vec<_>>().join("\n"))
         }
         _ => None,
-    });
+    }
+}
+
+/// Whether these words stand in a part of the conversation.
+pub(crate) fn says(chat: &Chat, unit: &Unit, words: &str) -> bool {
+    text_of_unit(chat, unit).is_some_and(|text| text_has_words(&text, words))
+}
+
+/// Whether these words, or the same letters and digits written in another way, stand in one of the parts.
+pub(crate) fn say(chat: &Chat, units: &[Unit], words: &str) -> bool {
+    let plain =
+        |text: &str| text.to_lowercase().chars().filter(|one| one.is_alphanumeric()).collect::<String>();
+    let words = plain(words);
+    let texts = units.iter().filter_map(|unit| text_of_unit(chat, unit));
     !words.is_empty() && texts.into_iter().any(|text| plain(&text).contains(&words))
 }
 
@@ -734,6 +908,11 @@ pub(crate) fn quote(chat: &Chat, units: &[Unit]) -> Option<String> {
             let text = chat.tools.get(*index)?.pointer("/function/description")?.as_str()?;
             return Some(clean(text, 160));
         }
+        Unit::Exchange(index) => {
+            let both = chat.messages.get(*index..index + 2)?.iter().filter_map(text_of);
+            return Some(both.map(|text| clean(&text, 100)).collect::<Vec<_>>().join(": "));
+        }
+        Unit::Entry(path, key) => return Some(clean(&entry(chat, path, key)?.to_string(), 60)),
         Unit::Tool(_) | Unit::Setting(_) | Unit::OwnSetting(_) | Unit::Rules(..) => return None,
     };
     let text = text_of(chat.messages.get(index)?)?;

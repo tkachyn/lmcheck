@@ -31,7 +31,9 @@ pub(crate) struct Lab<'a> {
     enough: u64,
     pub model: Option<String>,
     pub mistake: Mistake,
-    /// How often each variation is tried.
+    /// The answer that is explained.
+    pub recorded: Option<ModelAnswer>,
+    /// How many answers the first look at a variation takes.
     pub runs: u32,
     /// Mistakes and answers that the variations are compared with.
     pub before: (u32, u32),
@@ -42,6 +44,8 @@ pub(crate) struct Lab<'a> {
     /// Whether every attempt gets another number after the last message. For servers that give the same answer to the
     /// same request whatever the settings are.
     pub is_numbered: bool,
+    /// How many answers were only a control.
+    pub checks: u32,
     /// Seeds that gave the mistake with the request as it was.
     pub seeds: Vec<u32>,
     /// The names that the server gave to its answers.
@@ -68,11 +72,13 @@ impl<'a> Lab<'a> {
             enough: turn.answer.as_ref().map_or(MOST_TOKENS, enough_for),
             model: turn.model().map(str::to_owned),
             mistake: Mistake::Text,
+            recorded: None,
             runs,
             before: (0, 0),
             varies: false,
             server: Vec::new(),
             is_numbered: false,
+            checks: 0,
             seeds: Vec::new(),
             ids: RefCell::default(),
             said: RefCell::default(),
@@ -252,7 +258,12 @@ impl<'a> Lab<'a> {
 
     /// Whether one more answer is wrong, with the same mistake or another one.
     pub fn fails(&self, chat: &Chat, seed: u32) -> Result<bool, Failure> {
-        Ok(!self.mistake.is_corrected_by(&self.accepted_answer(chat, seed)?, chat))
+        let answer = self.accepted_answer(chat, seed)?;
+        Ok(!self.mistake.is_corrected_by(&answer, chat) || !self.keeps_form(&answer))
+    }
+
+    fn keeps_form(&self, answer: &ModelAnswer) -> bool {
+        self.recorded.as_ref().is_none_or(|recorded| self.mistake.keeps_form(answer, recorded))
     }
 
     fn accepted_answer(&self, chat: &Chat, seed: u32) -> Result<ModelAnswer, Failure> {
@@ -278,17 +289,27 @@ impl<'a> Lab<'a> {
     /// The same for a variation that leaves nothing out and only makes sure that everything arrives.
     pub fn count_delivered(&self, chat: &Chat, what: &str) -> Result<(u32, u32), Failure> {
         self.count_with(what, |seed| {
-            Ok(!self.mistake.is_corrected_by_delivery(&self.accepted_answer(chat, seed)?, chat))
+            let answer = self.accepted_answer(chat, seed)?;
+            Ok(!self.mistake.is_corrected_by_delivery(&answer, chat) || !self.keeps_form(&answer))
         })
     }
 
+    /// How many answers the last look at a variation takes. A mistake that is not made every time needs more of them.
+    pub fn most(&self) -> u32 {
+        self.runs * if self.before.1 > self.runs { 4 } else { 2 }
+    }
+
     /// The same for another way to get an answer. `fails` tells whether it has the mistake.
+    ///
+    /// The result is looked at only two or three times, each with twice as many answers as before. After every answer,
+    /// luck would have more chances. Like this, a change without any effect passes in less than 1 % of all cases.
     pub fn count_with(
         &self,
         what: &str,
         fails: impl Fn(u32) -> Result<bool, Failure>,
     ) -> Result<(u32, u32), Failure> {
-        let most = self.runs * 2;
+        let most = self.most();
+        let mut look = self.runs;
         let mut mistakes = 0;
         (self.progress)(Progress::Trying(what));
         for run in 1..=most {
@@ -296,19 +317,21 @@ impl<'a> Lab<'a> {
             let is_wrong = fails(FRESH_SEEDS + run)?;
             (self.progress)(Progress::Answer { is_wrong });
             mistakes += u32::from(is_wrong);
-            let is_better = is_fewer(self.before, (mistakes, run));
-            if (run >= self.runs && is_better)
-                || mistakes * 2 > self.runs
+            if (run == look && is_fewer(self.before, (mistakes, run)))
+                || mistakes * 2 > self.before.1
                 || !is_fewer(self.before, (mistakes, most))
             {
                 return Ok((mistakes, run));
+            }
+            if run == look {
+                look *= 2;
             }
         }
         Ok((mistakes, most))
     }
 
     /// How many good answers in a row are more than luck. If the mistake is not made every time, two are not enough.
-    fn doubts(&self) -> usize {
+    pub fn doubts(&self) -> usize {
         let (mistakes, answers) = self.before;
         let luck = f64::from(answers - mistakes.min(answers)) / f64::from(answers.max(1));
         (2..5).find(|count| luck.powi(*count) < 0.03).map_or(5, |count| usize::try_from(count).unwrap_or(5))

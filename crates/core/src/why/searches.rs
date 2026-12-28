@@ -1,0 +1,290 @@
+//! Searches that leave out parts of a request, to find the few without which the answer is good.
+
+use super::investigation::{Investigation, MAX_SEARCH, advice};
+use super::mistake::{Mistake, is_tool};
+use super::parts::{self, Unit};
+use super::search::minimise;
+use super::suspects::suspects;
+use super::{CauseKind, Progress};
+use crate::http::Failure;
+use crate::report::{Fix, FixKind};
+
+impl Investigation<'_> {
+    /// Whether the answer cannot be good without this part.
+    pub(super) fn is_needed(&self, unit: &Unit) -> bool {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return false };
+        parts::says(&self.chat, unit, words) || self.is_data(unit)
+    }
+
+    /// Whether these are lines of the same table or list as the right answer. Then the model only took the wrong one.
+    fn is_data(&self, unit: &Unit) -> bool {
+        let Unit::Lines(index, start, end) = unit else { return false };
+        (*start..*end).all(|line| self.data.contains(&(*index, line)))
+    }
+
+    /// Notes that the model took its answer from the wrong place, if that is all that a part has to do with it.
+    fn is_only_mixed_up(&mut self, found: &[Unit]) -> bool {
+        if found.is_empty() || !found.iter().all(|unit| self.is_data(unit)) {
+            return false;
+        }
+        let right = self.data.iter().find(|(index, line)| {
+            let Mistake::Lacks(words) = &self.lab.mistake else { return false };
+            parts::says(&self.chat, &Unit::Lines(*index, *line, line + 1), words)
+        });
+        if let Some((index, line)) = right {
+            let taken = parts::names(&self.chat, found);
+            let right = parts::names(&self.chat, &[Unit::Lines(*index, *line, line + 1)]);
+            let note = format!("The model takes its answer from {taken}. What you expected is in {right}.");
+            if !self.result.also.contains(&note) {
+                self.result.also.push(note);
+            }
+        }
+        true
+    }
+
+    /// Tries the parts first that have words of the wrong answer in them.
+    pub(super) fn try_suspects(&mut self) -> Result<bool, Failure> {
+        let Some(recorded) = &self.lab.recorded else { return Ok(false) };
+        for suspect in suspects(&self.chat, &self.lab.mistake, recorded) {
+            let found = [suspect];
+            if self.is_data(&found[0]) || !self.seems_gone(&found)? {
+                continue;
+            }
+            let advice = parts::advice_for_text(&self.chat, &found);
+            if self.confirm(&found, CauseKind::Conversation, advice)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Tries once more what a search has found. Returns whether it makes the difference.
+    fn confirm(&mut self, found: &[Unit], kind: CauseKind, advice_text: &str) -> Result<bool, Failure> {
+        if kind == CauseKind::Conversation && self.is_only_mixed_up(found) {
+            return Ok(false);
+        }
+        let names = parts::names(&self.chat, found);
+        if let (Mistake::Contains(words), CauseKind::Conversation) = (&self.lab.mistake, kind)
+            && !is_tool(&self.chat, words)
+            && !parts::say(&self.chat, found, words)
+        {
+            // Without the numbers, a model cannot add them up wrongly. That does not make the numbers wrong.
+            let summary = format!("The mistake comes up only together with {names}.");
+            let text = "Look whether this text is right. If it is, the model draws the wrong conclusion from it: ask \
+                        again with --expected and the right answer, and lmcheck can look for what helps.";
+            return self.confirm_as(found, kind, summary, advice(FixKind::Request, text, false));
+        }
+        let summary = format!("The model is led to the mistake by {names}.");
+        self.confirm_as(found, kind, summary, advice(FixKind::Request, advice_text, true))
+    }
+
+    pub(super) fn confirm_as(
+        &mut self,
+        found: &[Unit],
+        kind: CauseKind,
+        summary: String,
+        fix: Fix,
+    ) -> Result<bool, Failure> {
+        self.say(Progress::Step("counting once more, to be sure"));
+        let change = format!("Without {}", parts::names(&self.chat, found));
+        let counts = self.lab.count(&parts::without(&self.chat, found), &change)?;
+        if !self.judge(change, counts)? {
+            return Ok(false);
+        }
+        if kind == CauseKind::Conversation && self.is_any_part_enough(found)? {
+            return Ok(true);
+        }
+        self.result.quote = parts::quote(&self.chat, found);
+        self.conclude(kind, summary, fix);
+        Ok(true)
+    }
+
+    pub(super) fn search_settings(&mut self) -> Result<bool, Failure> {
+        let settings = parts::settings(&self.chat);
+        if settings.is_empty() {
+            return Ok(false);
+        }
+        let all = parts::names(&self.chat, &settings);
+        if self.may_help(&settings)? {
+            let found = minimise(settings, MAX_SEARCH, |some| self.seems_gone(some))?;
+            if let Some(limit) = parts::limit(&self.chat, &found) {
+                let summary =
+                    format!("The answer was cut off at {limit} tokens, the limit that the app sets.");
+                let fix = "Raise the limit for the length of an answer in the settings of the app.";
+                if self.confirm_as(
+                    &found,
+                    CauseKind::Settings,
+                    summary,
+                    advice(FixKind::Request, fix, true),
+                )? {
+                    return Ok(true);
+                }
+            }
+            let found = self.find_entry(found)?;
+            if self.forbids_only_a_token(&found)? {
+                return Ok(true);
+            }
+            let advice = "Remove this from the request, or change its value, in the settings of the app.";
+            return self.confirm(&found, CauseKind::Settings, advice);
+        }
+        self.stays_without(&all);
+        Ok(false)
+    }
+
+    /// The values that matter, if the setting that was found has several.
+    fn find_entry(&self, found: Vec<Unit>) -> Result<Vec<Unit>, Failure> {
+        let entries = parts::entries(&self.chat, &found);
+        if entries.is_empty() || !self.seems_gone(&entries)? {
+            return Ok(found);
+        }
+        minimise(entries, MAX_SEARCH, |some| self.seems_gone(some))
+    }
+
+    /// Lists of forbidden tokens are made for one model, and the same numbers mean something else for another one.
+    fn forbids_only_a_token(&mut self, found: &[Unit]) -> Result<bool, Failure> {
+        let [unit] = found else { return Ok(false) };
+        let Some(token) = parts::token(&self.chat, unit) else { return Ok(false) };
+        let text = self.engine.text_of_token(token)?.map(|text| crate::text::clean(&text, 40));
+        let means = text.map(|text| format!(", which is \"{text}\" for this model")).unwrap_or_default();
+        let summary =
+            format!("The model is led to the mistake by {}{means}.", parts::names(&self.chat, found));
+        let advice = advice(
+            FixKind::Request,
+            "Remove this token from logit_bias in the settings of the app. The numbers of tokens differ between models, \
+             so such a list has to be made for each of them.",
+            true,
+        );
+        self.confirm_as(found, CauseKind::Settings, summary, advice)
+    }
+
+    pub(super) fn search_conversation(&mut self) -> Result<bool, Failure> {
+        let texts = parts::texts(&self.chat);
+        if texts.is_empty() {
+            return Ok(false);
+        }
+        let mut searched = texts;
+        let mut is_led = self.may_help(&searched)?;
+        if !is_led && let Mistake::Lacks(words) = &self.lab.mistake {
+            // Without the words themselves no answer can be good, whatever else is wrong.
+            let others = parts::texts_without(&self.chat, words, &self.data);
+            if !others.is_empty() && others != searched && self.may_help(&others)? {
+                (searched, is_led) = (others, true);
+            }
+        }
+        let texts = searched;
+        if is_led {
+            let mut found = minimise(texts.clone(), MAX_SEARCH, |some| self.seems_gone(some))?;
+            if let [Unit::Message(index)] = found.as_slice() {
+                let lines = parts::lines(&self.chat, *index);
+                // All lines are the whole text, so another result means that the first one was luck.
+                if !lines.is_empty() && !self.seems_gone(&lines)? {
+                    return Ok(false);
+                }
+                if !lines.is_empty() {
+                    found = self.find_lines(lines)?;
+                }
+            }
+            let advice = parts::advice_for_text(&self.chat, &found);
+            // Several parts can lead to the mistake together, and then one of them is not enough.
+            return Ok(self.confirm(&found, CauseKind::Conversation, advice)?
+                || (found != texts && self.confirm(&texts, CauseKind::Conversation, advice)?));
+        }
+        self.stays_without("everything that was said before the last question");
+        Ok(false)
+    }
+
+    /// The lines that matter. A long text is divided into pieces of several lines first.
+    fn find_lines(&self, lines: Vec<Unit>) -> Result<Vec<Unit>, Failure> {
+        let found = minimise(lines, MAX_SEARCH, |some| self.seems_gone(some))?;
+        let single: Vec<_> = found.iter().flat_map(parts::one_by_one).collect();
+        if single.len() == found.len() {
+            return Ok(found);
+        }
+        minimise(single, MAX_SEARCH, |some| self.seems_gone(some))
+    }
+
+    /// Without all of its instructions, a model can make the same mistake for another reason. So only some of the lines
+    /// are left out at once, which takes the most steps of all searches.
+    pub(super) fn search_system_prompt(&mut self) -> Result<bool, Failure> {
+        let lines = parts::system_lines(&self.chat);
+        if lines.is_empty() {
+            return Ok(false);
+        }
+        if let Some(found) = self.search_some(&lines)? {
+            let advice = parts::advice_for_text(&self.chat, &found);
+            return self.confirm(&found, CauseKind::Conversation, advice);
+        }
+        self.stays_without("any part of the system prompt");
+        Ok(false)
+    }
+
+    pub(super) fn search_tools(&mut self) -> Result<bool, Failure> {
+        let tools = parts::spare_tools(&self.chat, &self.lab.mistake);
+        if tools.is_empty() {
+            return Ok(false);
+        }
+        // Without all of them the model may have none that it needs, so only some are left out at once.
+        if let Some(found) = self.search_some(&tools)? {
+            let advice = "Switch this off in the app if you do not need it.";
+            return self.confirm(&found, CauseKind::Tools, advice);
+        }
+        self.stays_without(if tools.len() == 1 { "the other tool" } else { "the other tools" });
+        Ok(false)
+    }
+
+    pub(super) fn search_descriptions(&mut self) -> Result<bool, Failure> {
+        let units = parts::descriptions(&self.chat);
+        if units.is_empty() {
+            return Ok(false);
+        }
+        let found = if self.may_help(&units)? {
+            Some(minimise(units, MAX_SEARCH, |some| self.seems_gone(some))?)
+        } else {
+            self.search_some(&units)?
+        };
+        if let Some(found) = found {
+            let advice = "Correct what the app says about these tools, and look whether the texts of two tools were \
+                          mixed up.";
+            return self.confirm(&found, CauseKind::Tools, advice);
+        }
+        self.stays_without("what the app says about its tools");
+        Ok(false)
+    }
+
+    /// Apps add files and reminders to what the user said.
+    pub(super) fn search_last_message(&mut self) -> Result<bool, Failure> {
+        let lines =
+            parts::question(&self.chat).map(|index| parts::lines(&self.chat, index)).unwrap_or_default();
+        if lines.is_empty() {
+            return Ok(false);
+        }
+        if let Some(found) = self.search_some(&lines)? {
+            return self.confirm(&found, CauseKind::Conversation, "Change this text, or leave it out.");
+        }
+        self.stays_without("any part of the last message");
+        Ok(false)
+    }
+
+    /// Looks for a part of `units` without which the answer is good, when leaving out all of them would take away too
+    /// much.
+    fn search_some(&self, units: &[Unit]) -> Result<Option<Vec<Unit>>, Failure> {
+        for parts in [2, 4, 8] {
+            if units.is_empty() || (parts > 2 && parts > units.len()) {
+                break;
+            }
+            let size = units.len().div_ceil(parts);
+            // Pieces that overlap, because what belongs together can lie across the middle.
+            for start in (0..units.len()).step_by(size.div_ceil(2)) {
+                let some = units.get(start..(start + size).min(units.len())).unwrap_or_default();
+                let is_rest = start > 0 && some.len() < size;
+                // A model without any tool cannot use one.
+                let is_everything =
+                    self.chat.tools.len() == some.len() && matches!(some, [Unit::Tool(_), ..]);
+                if !is_rest && !is_everything && self.seems_gone(some)? {
+                    return self.find_lines(some.to_vec()).map(Some);
+                }
+            }
+        }
+        Ok(None)
+    }
+}

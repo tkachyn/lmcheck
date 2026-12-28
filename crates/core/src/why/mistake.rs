@@ -5,8 +5,8 @@ use serde_json::Value;
 use crate::checks::contains_call;
 use crate::engine::Chat;
 use crate::options::tool_name;
-use crate::session::{Call, ModelAnswer, role};
-use crate::text::clean;
+use crate::session::{Call, ModelAnswer, role, text_of};
+use crate::text::{clean, has_words};
 use crate::tools::schema;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,7 +101,21 @@ impl Mistake {
         }
     }
 
-    /// The same if the model only got what the app had sent all along. Then an answer without a call can be the right one,
+    /// Whether a new answer still has the form of the recorded one. Words that are only gone because the model does
+    /// something else now, such as after its task was left out, prove nothing.
+    pub fn keeps_form(&self, answer: &ModelAnswer, recorded: &ModelAnswer) -> bool {
+        let Self::Contains(words) = self else { return true };
+        if recorded.calls.iter().any(|call| call.name == *words) {
+            return true;
+        }
+        if !recorded.calls.is_empty() {
+            return answer.calls.iter().any(|call| recorded.calls.iter().any(|old| old.name == call.name));
+        }
+        let (old, new) = (recorded.text.trim().chars().count(), answer.text.trim().chars().count());
+        answer.calls.is_empty() && new <= old * 4 + 60 && old <= new * 5 + 20
+    }
+
+    /// Like [`is_corrected_by`](Self::is_corrected_by), if the model only got what the app had sent all along. Then an answer without a call can be the right one,
     /// such as to a greeting. After leaving something out, that would prove nothing: without its tools, a model calls none.
     pub fn is_corrected_by_delivery(&self, answer: &ModelAnswer, chat: &Chat) -> bool {
         let is_wrong_call =
@@ -206,9 +220,8 @@ impl Mistake {
 }
 
 fn contains(answer: &ModelAnswer, words: &str) -> bool {
-    let words = words.to_lowercase();
     let calls = answer.calls.iter().flat_map(|call| [&call.name, &call.arguments]);
-    calls.chain([&answer.text]).any(|text| text.to_lowercase().contains(&words))
+    calls.chain([&answer.text]).any(|text| has_words(text, words))
 }
 
 pub(crate) fn is_tool(chat: &Chat, name: &str) -> bool {
@@ -238,7 +251,34 @@ fn wrong_call(call: &Call, chat: &Chat) -> Option<Mistake> {
     let last = steps.filter_map(|message| message.get("tool_calls")?.as_array()).next();
     let is_repeated =
         last.into_iter().flatten().filter_map(known_call).any(|earlier| is_same_call(&earlier, call));
-    is_repeated.then(|| Mistake::Repeated(call.clone()))
+    (is_repeated && !can_change(&call.name, chat)).then(|| Mistake::Repeated(call.clone()))
+}
+
+/// Whether asking a second time is what the last results call for, such as when something is still running.
+fn can_change(tool: &str, chat: &Chat) -> bool {
+    /// A longer result is a file or a page, in which these words mean nothing.
+    const LONGEST: usize = 400;
+    const TOOLS: [&str; 5] = ["status", "wait", "poll", "progress", "sleep"];
+    const STATES: [&str; 14] = [
+        "running",
+        "pending",
+        "in progress",
+        "in_progress",
+        "queued",
+        "waiting",
+        "processing",
+        "not ready",
+        "not finished",
+        "not done",
+        "starting",
+        "loading",
+        "try again",
+        "retry",
+    ];
+    let has_one = |text: &str, words: &[&str]| words.iter().any(|word| text.contains(word));
+    let results = chat.messages.iter().rev().take_while(|message| role(message) == "tool");
+    let mut results = results.filter_map(text_of).filter(|text| text.len() <= LONGEST);
+    has_one(&tool.to_lowercase(), &TOOLS) || results.any(|text| has_one(&text.to_lowercase(), &STATES))
 }
 
 pub(crate) fn known_call(call: &Value) -> Option<Call> {

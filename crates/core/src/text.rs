@@ -18,6 +18,20 @@ pub fn clean(text: &str, max_chars: usize) -> String {
     out.trim().to_owned()
 }
 
+/// Whether these words are in the text, in capital letters or not. A number is not the same as a longer one.
+#[must_use]
+pub(crate) fn has_words(text: &str, words: &str) -> bool {
+    let (text, words) = (text.to_lowercase(), words.to_lowercase());
+    let is_digit = |letter: Option<char>| letter.is_some_and(|letter| letter.is_ascii_digit());
+    let starts = is_digit(words.chars().next());
+    let ends = is_digit(words.chars().next_back());
+    text.match_indices(&words).any(|(at, found)| {
+        let before = text.get(..at).and_then(|text| text.chars().next_back());
+        let after = text.get(at + found.len()..).and_then(|text| text.chars().next());
+        !(starts && is_digit(before)) && !(ends && is_digit(after))
+    })
+}
+
 /// 12,345 is easier to read than 12345.
 #[must_use]
 pub fn group(number: u64) -> String {

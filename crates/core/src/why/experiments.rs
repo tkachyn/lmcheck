@@ -103,7 +103,7 @@ impl Investigation<'_> {
             return Ok(false);
         }
         let counts = self.lab.count(chat, &change)?;
-        Ok(self.judge(change, counts))
+        self.judge(change, counts)
     }
 
     /// Sends the tools that got lost before the others. Programs that pass on only some of them take the first ones.
@@ -119,7 +119,7 @@ impl Investigation<'_> {
         chat.tools = first.into_iter().map(|(_, tool)| tool).collect();
         let change = "With the missing tools in front of the others";
         let counts = self.lab.count_delivered(&chat, change)?;
-        if !self.judge(change.to_owned(), counts) {
+        if !self.judge(change.to_owned(), counts)? {
             return Ok(false);
         }
         let kept = self.chat.tools.len() - lost.len();
@@ -235,18 +235,16 @@ impl Investigation<'_> {
         else {
             return Ok(false);
         };
+        if self.try_as_text(&found)? {
+            return Ok(true);
+        }
         let only = if let [one] = found.as_slice() { parts::rule(&self.chat, one) } else { None };
         let (summary, text) = match only {
             Some(Rule { argument, kind: RuleKind::Type(name) }) => (
                 format!(
                     "Your app says that {argument} is {name}, and that keeps the model from the right value."
                 ),
-                if ["an integer", "a number"].contains(&name) {
-                    "Correct the type in the definition of the tool that the app sends. Codes that can begin with 0 \
-                     have to be strings."
-                } else {
-                    "Correct the type in the definition of the tool that the app sends."
-                },
+                "Correct the type in the definition of the tool that the app sends.",
             ),
             Some(Rule { argument, kind: RuleKind::Values }) => (
                 format!(
@@ -264,7 +262,38 @@ impl Investigation<'_> {
                 )
             }
         };
-        self.confirm_as(&found, CauseKind::Tools, summary, advice(FixKind::Request, text, true))
+        // It was only left out, and the right definition is not known.
+        self.confirm_as(&found, CauseKind::Tools, summary, advice(FixKind::Request, text, false))
+    }
+
+    /// Numbers with a 0 in front, or with more digits than programs keep, have to be strings.
+    fn try_as_text(&mut self, found: &[Unit]) -> Result<bool, Failure> {
+        let [unit] = found else { return Ok(false) };
+        let (
+            Some(Rule { argument, kind: RuleKind::Type(name @ ("an integer" | "a number")) }),
+            Unit::Rules(tool, place),
+        ) = (parts::rule(&self.chat, unit), unit)
+        else {
+            return Ok(false);
+        };
+        let mut chat = self.chat.clone();
+        if let Some(field) = chat.tools.get_mut(*tool).and_then(|tool| tool.pointer_mut(place)) {
+            field["type"] = json!("string");
+        }
+        if !self.try_change(&chat, format!("With {argument} as a string"))? {
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::Tools,
+            format!("Your app says that {argument} is {name}, and that keeps the model from the right value."),
+            advice(
+                FixKind::Request,
+                "Make it a string in the definition of the tool that the app sends. Codes that can begin with 0 are no \
+                 numbers.",
+                true,
+            ),
+        );
+        Ok(true)
     }
 
     /// Leaves out all of these, and then as few as possible.
@@ -348,7 +377,7 @@ impl Investigation<'_> {
             return Ok(false);
         }
         let counts = self.lab.count_with(&change, fails)?;
-        if !self.judge(change, counts) {
+        if !self.judge(change, counts)? {
             return Ok(false);
         }
         self.conclude(CauseKind::WrongFormat, summary, self.engine.fix(&Remedy::CorrectTemplate));
@@ -403,7 +432,7 @@ impl Investigation<'_> {
         }
         self.say(Progress::Step("counting once more, to be sure"));
         let counts = self.lab.count(&chat, change)?;
-        if !self.judge(change.to_owned(), counts) {
+        if !self.judge(change.to_owned(), counts)? {
             return Ok(false);
         }
         let mut summary =
@@ -476,7 +505,7 @@ impl Investigation<'_> {
             }
             self.say(Progress::Step("counting once more, to be sure"));
             let counts = self.lab.count_with(change, fails)?;
-            if !self.judge(change.to_owned(), counts) {
+            if !self.judge(change.to_owned(), counts)? {
                 continue;
             }
             let template = self.engine.own_template(true);
@@ -566,7 +595,7 @@ impl Investigation<'_> {
         let found = minimise(added, MAX_SEARCH, is_gone)?;
         let change = "Without a text that the chat template adds";
         let counts = self.lab.count_with(change, |seed| fails(&found, seed))?;
-        if !self.judge(change.to_owned(), counts) {
+        if !self.judge(change.to_owned(), counts)? {
             return Ok(false);
         }
         let texts = added::texts(&prompt, &found);

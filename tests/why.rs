@@ -42,7 +42,7 @@ fn tools_that_never_arrive_are_the_cause() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::NeverArrived);
     assert!(summary.starts_with("Your system prompt and all 2 tools never reached the model."), "{summary}");
-    assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
+    assert_eq!(counts(&explanation), [(5, 5), (0, 5), (1, 1)]);
     assert!(explanation.fix.unwrap().tried);
     assert!(explanation.corrected_template.unwrap().ends_with("ORIGINAL"));
 }
@@ -100,7 +100,7 @@ fn a_loss_that_makes_no_difference_is_not_the_cause() {
     // The words of the conversation must not reach another program.
     assert!(!serde_json::to_string(&explanation).unwrap().contains("everything."));
     assert!(explanation.also[0].starts_with("Your system prompt never reached the model."));
-    assert_eq!(counts(&explanation).last(), Some(&(0, 5)));
+    assert!(counts(&explanation).ends_with(&[(0, 5), (1, 1), (1, 1)]), "{explanation:#?}");
     assert!(server.answers.get() < 45, "{} answers", server.answers.get());
 }
 
@@ -129,7 +129,7 @@ fn a_model_can_be_too_busy_with_its_tools() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
     assert!(summary.starts_with("The model gives a good answer if your app offers no tools."), "{summary}");
-    assert_eq!(explanation.trials.last().unwrap().change, "Without any tools");
+    assert_eq!(explanation.trials[1].change, "Without any tools");
     // Without tools, no answer can have the call that was expected.
     let question = Question { expected: Some("weather".to_owned()), ..default_question() };
     assert_eq!(ask(&server, request, &question).cause, None);
@@ -232,7 +232,7 @@ fn a_full_context_makes_the_model_forget() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::ContextFull, "{explanation:#?}");
     assert!(summary.starts_with("Messages 2 to 4 of 6 never reached the model."), "{summary}");
-    assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
+    assert_eq!(counts(&explanation), [(5, 5), (0, 5), (1, 1)]);
     let fix = explanation.fix.unwrap();
     assert_eq!(fix.command.as_deref(), Some("OLLAMA_CONTEXT_LENGTH=8192"));
 }
@@ -298,7 +298,7 @@ fn a_setting_that_nobody_has_heard_of_can_be_the_cause() {
         cause(&explanation),
         (CauseKind::Settings, "The model is led to the mistake by the setting mystery_mode.")
     );
-    assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
+    assert_eq!(counts(&explanation), [(5, 5), (0, 5), (1, 1)]);
 }
 
 #[test]
@@ -451,7 +451,7 @@ fn an_answer_from_a_store_is_not_the_models() {
     let explanation = explain_with(&server, &options, &session, &default_question(), &|_| {});
     assert_eq!(explanation.mistake.as_ref().unwrap().id, "repeated-call");
     assert_eq!(cause(&explanation).0, CauseKind::Stored);
-    assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
+    assert_eq!(counts(&explanation), [(5, 5), (0, 5), (1, 1)]);
 }
 
 #[test]
@@ -519,7 +519,7 @@ fn a_greeting_is_a_good_answer_once_the_model_gets_everything() {
     let explanation = ask(&server, request, &default_question());
     assert_eq!(explanation.mistake.as_ref().unwrap().id, "call-as-text");
     assert_eq!(cause(&explanation).0, CauseKind::ContextFull, "{explanation:#?}");
-    assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
+    assert_eq!(counts(&explanation), [(5, 5), (0, 5), (1, 1)]);
 }
 
 #[test]
@@ -560,7 +560,7 @@ fn what_ollama_cuts_off_after_it_has_built_the_prompt_is_found() {
     assert_eq!(kind, CauseKind::ContextFull);
     assert!(summary.starts_with("Your question, your system prompt and 2 of 4 tools never"), "{summary}");
     assert!(summary.contains("only the last 2,048 of about 5,"), "{summary}");
-    assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
+    assert_eq!(counts(&explanation), [(5, 5), (0, 5), (1, 1)]);
 }
 
 /// A tool with one argument, and a model that keeps to its definition.
@@ -584,12 +584,15 @@ fn a_definition_that_forbids_the_right_value_is_found() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Tools);
     assert!(summary.starts_with("Your app says that place of find_shop is an integer, and"), "{summary}");
-    assert_eq!(explanation.trials[1].change, "Without the rule that place of find_shop is an integer");
-    assert!(explanation.fix.unwrap().summary.contains("begin with 0"));
+    assert_eq!(explanation.trials[1].change, "With place of find_shop as a string");
+    let fix = explanation.fix.unwrap();
+    assert!(fix.tried && fix.summary.contains("begin with 0"), "{fix:?}");
 
     let explanation = limited(&json!({"type": "string", "enum": ["boston", "cambridge"]}));
     let (_, summary) = cause(&explanation);
     assert!(summary.starts_with("Your app allows only some values for place of find_shop, and"), "{summary}");
+    // The list was only left out. Nobody tried a better one.
+    assert!(!explanation.fix.unwrap().tried);
 }
 
 #[test]
@@ -902,7 +905,7 @@ fn tools_in_the_form_of_another_api_are_found() {
         let (kind, summary) = cause(&explanation);
         assert_eq!(kind, CauseKind::NeverArrived, "{explanation:#?}");
         assert!(summary.contains("\"input_schema\""), "{summary}");
-        assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
+        assert_eq!(counts(&explanation), [(5, 5), (0, 5), (1, 1)]);
         let fix = explanation.fix.unwrap();
         assert!(fix.tried && fix.summary.contains("\"parameters\""), "{fix:?}");
     }

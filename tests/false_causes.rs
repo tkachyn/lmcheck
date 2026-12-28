@@ -364,3 +364,206 @@ fn the_words_of_the_question_are_not_in_the_result_for_programs() {
         assert!(detail.contains("Zanzibar") || detail.contains("Mallory"));
     }
 }
+
+fn say(role: &str, content: &str) -> Value {
+    json!({"role": role, "content": content})
+}
+
+#[test]
+fn a_model_that_any_change_tips_shows_no_cause() {
+    // Wrong only for exactly this request.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_same = prompt == "Be kind.\nnull\nHi.\nnull\nHello.\nnull\nWho wrote it?\nnull\n";
+        text(if is_same { "It was Mallory." } else { "It was Alice." })
+    });
+    let messages = [
+        say("system", "Be kind."),
+        say("user", "Hi."),
+        say("assistant", "Hello."),
+        say("user", "Who wrote it?"),
+    ];
+    let request = json!({"messages": messages, "top_k": 3});
+    let turns = vec![turn(request, answer(&text("It was Mallory.")))];
+    let explanation = explain(&server, turns, &expected("Alice"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Chance, "{explanation:#?}");
+    assert!(summary.starts_with("The model is undecided here: a greeting"), "{summary}");
+    assert!(!explanation.fix.unwrap().tried);
+}
+
+#[test]
+fn a_part_is_not_the_cause_if_any_other_one_does_as_well() {
+    let model = |prompt: &str, _| {
+        let is_whole = !prompt.contains("(left out)") && prompt.matches("Note").count() == 5;
+        text(if is_whole { "It was Mallory." } else { "It was Alice." })
+    };
+    let server = FakeServer::llama_server(healthy, model);
+    let notes = |text: &dyn Fn(u32) -> String| {
+        let notes = (1..=5).flat_map(|number| [say("user", &text(number)), say("assistant", "All right.")]);
+        json!({"messages": notes.chain([say("user", "Who wrote it?")]).collect::<Vec<_>>()})
+    };
+    let short = notes(&|number| format!("Note {number}."));
+    let turns = vec![turn(short, answer(&text("It was Mallory.")))];
+    let explanation = explain(&server, turns, &expected("Alice"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Chance, "{explanation:#?}");
+    assert!(summary.contains("leaving out any small part of the conversation"), "{summary}");
+
+    // Here only the length counts, whatever stands in the notes.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.len() > 9000 { "It was Mallory." } else { "It was Alice." })
+    });
+    let long = notes(&|number| format!("Note {number}: {}", "Nothing new here. ".repeat(110)));
+    let turns = vec![turn(long, answer(&text("It was Mallory.")))];
+    let explanation = explain(&server, turns, &expected("Alice"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Conversation, "{explanation:#?}");
+    assert!(summary.starts_with("The conversation is too long for this model."), "{summary}");
+}
+
+/// Something changes on the server while it is asked, so every later answer is better.
+#[test]
+fn a_mistake_that_ends_by_itself_was_not_ended_by_a_change() {
+    let server = FakeServer::llama_server(healthy, |_, seed| {
+        text(if seed <= 5 { "It was Mallory." } else { "It was Alice." })
+    });
+    let request = json!({"messages": [say("system", "Be kind."), say("user", "Who wrote it?")], "top_k": 3});
+    let turns = vec![turn(request, answer(&text("It was Mallory.")))];
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let session = Session { server: None, turns };
+    let explanation = explain_with(&server, &options, &session, &expected("Alice"), &|_| {});
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
+}
+
+const STAFF: &str =
+    "Name, team, phone\nSara Lund, Support, 214\nSara Berg, Sales, 217\nTom Reuter, Support, 219";
+
+/// A model that cannot tell two rows apart, and takes the first of them that is there.
+fn takes_the_wrong_row(prompt: &str, _: u64) -> Value {
+    text(match (prompt.contains("217"), prompt.contains("214")) {
+        (true, _) => "Sara Berg has 217.",
+        (_, true) => "Sara Lund has 214.",
+        _ => prompt,
+    })
+}
+
+#[test]
+fn a_right_row_is_not_blamed_because_the_model_took_it() {
+    let mut server = FakeServer::llama_server(healthy, takes_the_wrong_row);
+    let mut request = with_result("Which number has Sara from support?", STAFF);
+    let turns = |request: &Value| vec![turn(request.clone(), answer(&text("Sara Berg has 217.")))];
+    let explanation = explain(&server, turns(&request), &expected("214"));
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
+
+    // What is known about the model explains it better.
+    server.parameters = 494_000_000;
+    request["model"] = "qwen2.5-3b-instruct".into();
+    let explanation = explain(&server, turns(&request), &expected("214"));
+    assert_eq!(cause(&explanation).0, CauseKind::OtherModel, "{explanation:#?}");
+}
+
+#[test]
+fn a_second_value_for_the_same_thing_is_the_cause() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("8080") { "Port 8080." } else { "Port 9090." })
+    });
+    let config = "host: alpha\nport: 8080\nuser: web\nport: 9090";
+    let request = with_result("Which port does it use?", config);
+    let explanation = explain(&server, vec![turn(request, answer(&text("Port 8080.")))], &expected("9090"));
+    let summary = cause(&explanation).1;
+    assert!(summary.contains("line 2 of message 3, the result of read"), "{summary}");
+}
+
+#[test]
+fn a_wrong_example_is_found_and_not_the_task() {
+    // Knows the task only from the rules, and the label only from the example.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let has_example = prompt.contains("cannot log in.\nnull\nbilling");
+        let label = if has_example { "billing" } else { "account" };
+        let long = "You can reset your password on the page for your account. Ask support if that does not help you.";
+        text(if prompt.contains("one word") { label } else { long })
+    });
+    let request = json!({"messages": [
+        say("system", "Sort the tickets. Answer with one word: billing or account."),
+        say("user", "Send me the invoice."), say("assistant", "billing"),
+        say("user", "I cannot log in."), say("assistant", "billing"),
+        say("user", "Close it."), say("assistant", "account"),
+        say("user", "My password is wrong.")
+    ]});
+    let explanation = explain(&server, vec![turn(request, answer(&text("billing")))], &wrong("billing"));
+    let summary = cause(&explanation).1;
+    assert!(summary.contains("messages 4 and 5"), "{explanation:#?}");
+    assert_eq!(explanation.quote.as_deref(), Some("I cannot log in.: billing"));
+}
+
+#[test]
+fn asking_again_is_right_while_something_is_running() {
+    let again = answer(&call("read", "{\"path\": \"a\"}"));
+    let mistake =
+        |result: &str| visible_mistake(&turn(with_result("Wait for the build", result), again.clone()));
+    assert_eq!(mistake("{\"state\": \"running\"}"), None);
+    assert!(mistake("{\"state\": \"done\"}").unwrap().contains("again"));
+    // In a long text, such words are about something else.
+    assert!(mistake(&"The server is running.\n".repeat(40)).unwrap().contains("again"));
+}
+
+#[test]
+fn a_tool_that_was_not_offered_cannot_be_expected() {
+    let server = FakeServer::llama_server(healthy, |_, _| text("Title"));
+    let title = json!({"messages": [say("user", "Write a title.")]});
+    let work = json!({"messages": [say("user", "Read a")], "tools": [tool("read")]});
+    let turns =
+        || vec![turn(title.clone(), answer(&text("Title"))), turn(work.clone(), answer(&text("Title")))];
+    let explain_turn =
+        |number| explain(&server, turns(), &Question { turn: Some(number), ..expected("read") });
+    let error = explain_turn(1).error.unwrap();
+    assert!(error.message.contains("did not offer the tool"), "{error:?}");
+    assert_eq!(explain_turn(2).error, None);
+}
+
+#[test]
+fn a_result_without_data_cannot_lead_to_the_answer() {
+    let server = FakeServer::llama_server(healthy, |_, _| text("At 12:10."));
+    let explain_result = |result: &str| {
+        let request = with_result("When does it leave?", result);
+        explain(&server, vec![turn(request, answer(&text("At 12:10.")))], &expected("14:35"))
+    };
+    let explanation = explain_result("[object Object]");
+    let summary = cause(&explanation).1;
+    assert!(
+        summary.contains("message 3, the result of read, there is only \"[object Object]\""),
+        "{summary}"
+    );
+    let fix = explanation.fix.unwrap();
+    assert!(!fix.tried && fix.summary.contains("JSON"), "{fix:?}");
+    assert_eq!(explain_result("It leaves in the afternoon.").cause, None);
+}
+
+#[test]
+fn a_number_that_is_rounded_on_the_way_is_not_the_models_mistake() {
+    let mut server = FakeServer::llama_server(healthy, |_, _| call("pay", "{\"path\": 9318264750183927}"));
+    server.reader = |mut message| {
+        message["tool_calls"][0]["function"]["arguments"] = "{\"path\": 9318264750183928}".into();
+        message
+    };
+    let request = json!({"messages": [say("user", "Pay to 9318264750183927")], "tools": [tool("pay")]});
+    let received = answer(&call("pay", "{\"path\": 9318264750183928}"));
+    let explanation = explain(&server, vec![turn(request, received)], &expected("9318264750183927"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
+    assert!(summary.contains("received a rounded one"), "{summary}");
+}
+
+#[test]
+fn only_the_token_that_matters_is_named() {
+    let template = |body: &Value| Ok(format!("{}{}", healthy(body)?, body["logit_bias"]));
+    let server = FakeServer::llama_server(template, |prompt, _| {
+        text(if prompt.contains("\"66\"") { "values.yml" } else { "values.yaml" })
+    });
+    let request = json!({"messages": [say("user", "Which file?")],
+        "logit_bias": {"65": -100, "66": -100, "67": -100}});
+    let explanation = explain(&server, vec![turn(request, answer(&text("values.yml")))], &expected("yaml"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Settings, "{explanation:#?}");
+    assert!(summary.contains("token 66 in logit_bias, which is \"B\" for this model"), "{summary}");
+}

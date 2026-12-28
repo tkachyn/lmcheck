@@ -137,6 +137,7 @@ fn explains_in_words() {
     Wrong  5 of 5  As your app sent it
            0 of 5  With the system prompt at the start of the first user message,
                    which lets the tools arrive too
+           1 of 1  As your app sent it, once more
 
     Fix    In the app, put the text of the system prompt at the start of the first
            user message. If you cannot change the app, use another model or correct
@@ -163,7 +164,7 @@ fn a_result_can_go_into_a_bug_report() {
     assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
     let system = format!(" on {} {}", std::env::consts::OS, std::env::consts::ARCH);
     let text = outcome.stdout.replace(env!("CARGO_PKG_VERSION"), "VERSION").replace(&system, " on SYSTEM");
-    assert_snapshot!(text, @r"
+    assert_snapshot!(text, @"
     **The model answered without using a tool**
 
     | | |
@@ -181,6 +182,7 @@ fn a_result_can_go_into_a_bug_report() {
     | --- | --- |
     | As your app sent it | 5 of 5 |
     | With the system prompt at the start of the first user message, which lets the tools arrive too | 0 of 5 |
+    | As your app sent it, once more | 1 of 1 |
     ");
     let nowhere = recorded("bug-report-nowhere");
     let text = std::fs::read_to_string(&nowhere).unwrap();

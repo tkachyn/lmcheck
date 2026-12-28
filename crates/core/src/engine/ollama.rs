@@ -11,6 +11,7 @@ use crate::http::{Failure, Request, Transport};
 use crate::options::Options;
 use crate::report::{EngineInfo, ErrorCode, Fix, FixKind};
 use crate::text::clean;
+use crate::why::size::size_in_name;
 
 /// Settings that every request can replace, and the values with which they do nothing or that the program uses by itself.
 const USUAL_SETTINGS: [(&str, f64); 9] = [
@@ -549,14 +550,20 @@ const MOST_TIMES_LARGER: u64 = 4;
 /// The smallest model in Ollama's list that is clearly larger than this one.
 fn next_larger(list: &Value, model: &str) -> Option<String> {
     let models = list.get("models")?.as_array()?.iter();
-    let models =
-        models.filter_map(|model| Some((model.get("name")?.as_str()?, model.get("size")?.as_u64()?)));
-    let models: Vec<_> = models.filter(|(name, _)| !is_cloud_model(name)).collect();
+    let models = models.filter_map(|model| {
+        let parameters = model.pointer("/details/parameter_size").and_then(Value::as_str);
+        Some((model.get("name")?.as_str()?, model.get("size")?.as_u64()?, parameters.and_then(size_in_name)))
+    });
+    let models: Vec<_> = models.filter(|(name, ..)| !is_cloud_model(name)).collect();
     let is_this = |name: &str| name == model || name.strip_suffix(":latest") == Some(model);
-    let (_, size) = models.iter().find(|(name, _)| is_this(name))?;
-    let is_larger = |other: u64| other > size + size / 2 && other <= size * MOST_TIMES_LARGER;
-    let others = models.iter().filter(|(_, other)| is_larger(*other));
-    others.min_by_key(|(_, other)| *other).map(|(name, _)| (*name).to_owned())
+    let (_, size, parameters) = models.iter().find(|(name, ..)| is_this(name))?;
+    let is_larger = |other: u64, size: u64| other > size + size / 2;
+    let others = models.iter().filter(|(_, other_size, other_parameters)| {
+        // The same model with more precise numbers has a larger file, but knows nothing more.
+        let has_more = parameters.zip(*other_parameters).is_none_or(|(this, other)| is_larger(other, this));
+        has_more && is_larger(*other_size, *size) && *other_size <= size * MOST_TIMES_LARGER
+    });
+    others.min_by_key(|(_, size, _)| *size).map(|(name, ..)| (*name).to_owned())
 }
 
 fn show_request(model: &str) -> Request {

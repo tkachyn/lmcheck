@@ -1,11 +1,14 @@
 //! What can be seen in a request without any experiment.
 
+use serde_json::Value;
+
 use super::CauseKind;
 use super::investigation::{Investigation, advice};
-use super::mistake::{Mistake, is_tool};
+use super::mistake::{Mistake, Problem, is_tool};
 use super::parts;
 use crate::report::FixKind;
 use crate::session::{role, text_of};
+use crate::text::clean;
 
 /// What JavaScript makes of an object.
 const OBJECT: &str = "[object Object]";
@@ -22,6 +25,56 @@ enum Gap {
 }
 
 impl Investigation<'_> {
+    /// Names the setting of the app where a context should be raised, because it has priority over that of the server.
+    pub(super) fn mind_own_context(&mut self) {
+        let options = self.chat.extra.get("options").and_then(|options| options.get("num_ctx"));
+        if options.or_else(|| self.chat.extra.get("num_ctx")).is_none() {
+            return;
+        }
+        let Some(fix) = &mut self.result.fix else { return };
+        let needed =
+            fix.command.as_deref().and_then(|command| command.strip_prefix("OLLAMA_CONTEXT_LENGTH="));
+        if let Some(needed) = needed {
+            fix.command = Some(format!("\"num_ctx\": {needed}"));
+            "Raise num_ctx in the settings of the app. It has priority over the settings of Ollama. This uses more memory."
+                .clone_into(&mut fix.summary);
+            fix.kind = FixKind::Request;
+            fix.needs_restart = false;
+        }
+    }
+
+    /// What can be seen in the answer and could matter, whatever the cause is.
+    pub(super) fn note_details(&mut self) {
+        let Some(answer) = &self.lab.recorded else { return };
+        if let Mistake::BadArguments { tool, problem: Problem::WrongType(field) } = &self.lab.mistake {
+            let got = answer.calls.iter().find(|call| call.name == *tool);
+            let got = got.and_then(|call| serde_json::from_str::<Value>(&call.arguments).ok());
+            if got
+                .is_some_and(|got| got.get(field).is_some_and(|value| value.is_object() || value.is_array()))
+            {
+                self.result.also.push(format!(
+                    "{} arrived as an object or a list. If the model wrote it as a text, the server has read that text once \
+                     too often.",
+                    clean(field, 60)
+                ));
+            }
+        }
+        let is_twice = answer.calls.iter().enumerate().any(|(index, call)| {
+            answer
+                .calls
+                .iter()
+                .take(index)
+                .any(|other| other.name == call.name && other.arguments == call.arguments)
+        });
+        if is_twice {
+            self.result.also.push(
+                "The answer has the same call twice. If the tool changes something, look that your app does not run it \
+                 twice."
+                    .to_owned(),
+            );
+        }
+    }
+
     /// Whether the last results are what a program makes of data that it cannot turn into text. Nobody wants that, so this
     /// needs no experiment.
     pub(super) fn has_lost_data(&mut self) -> bool {
@@ -64,6 +117,21 @@ impl Investigation<'_> {
         let Mistake::Lacks(words) = &self.lab.mistake else { return };
         if is_tool(&self.chat, words) || parts::has_words(&self.chat, words) {
             return;
+        }
+        if let Some(index) = self.chat.messages.len().checked_sub(1)
+            && self
+                .chat
+                .messages
+                .get(index)
+                .filter(|message| role(message) == "tool")
+                .and_then(text_of)
+                .is_some_and(|text| ["[]", "{}"].contains(&text.trim()))
+        {
+            self.result.also.push(format!(
+                "The tool found nothing: there is only an empty list or object in {}. If there is something to find, look \
+                 what it searched for.",
+                parts::name_of_message(&self.chat, index)
+            ));
         }
         let Some((index, gap)) = self.last_gap() else { return };
         let name = parts::name_of_message(&self.chat, index);

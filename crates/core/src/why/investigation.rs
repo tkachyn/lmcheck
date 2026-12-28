@@ -1,11 +1,13 @@
 //! The experiments, from the quickest and most certain to those that take many answers.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use super::lab::Lab;
+use serde_json::Value;
+
+use super::lab::{Lab, MOST_TOKENS};
 use super::losses::{Arrival, Losses, Sight, added_tokens, into_last_message};
-use super::mistake::{Mistake, is_tool};
+use super::mistake::{Mistake, contains, is_tool};
 use super::parts::{self, Unit};
 use super::refusal::{explain_length, explain_refusal};
 use super::sanity::{knows_simple_things, remembers_long_text};
@@ -18,8 +20,9 @@ use crate::engine::{Chat, Engine, Remedy};
 use crate::http::{Failure, Transport};
 use crate::options::tool_name;
 use crate::report::{ErrorCode, Fix, FixKind};
-use crate::session::{ModelAnswer, Turn, has_images, role};
-use crate::text::{group, model_name};
+use crate::session::{Call, ModelAnswer, Turn, has_images, role};
+
+use crate::text::{clean, group, model_name};
 
 /// Attempts for one search. Enough to find one message among a hundred.
 pub(super) const MAX_SEARCH: usize = 40;
@@ -62,6 +65,8 @@ pub(crate) struct Investigation<'a> {
     question: &'a Question,
     /// Whether the model wrote a call in a form that cannot be compared with what the app got.
     pub(super) is_unread: Rc<Cell<bool>>,
+    /// A tool that the model called although the app does not offer it, so that the server left out the call.
+    pub(super) dropped: Rc<RefCell<Option<String>>>,
     /// Whether it was tried if the model needs more room for its answers than the recorded one had.
     has_room: bool,
     /// Whether the mistake went away without a part, but not with a text that says nothing in its place.
@@ -111,6 +116,7 @@ impl<'a> Investigation<'a> {
             may_be_too_long: false,
             has_room: false,
             is_unread: Rc::default(),
+            dropped: Rc::default(),
             sight,
             chat,
             turn,
@@ -128,6 +134,8 @@ impl<'a> Investigation<'a> {
     /// Explains the answer that was asked about.
     pub fn run(mut self) -> Result<(), Failure> {
         self.find_cause()?;
+        self.mind_own_context();
+        self.note_details();
         let has_other_cause =
             self.result.cause.as_ref().is_some_and(|cause| cause.kind != CauseKind::OtherModel);
         if has_other_cause && let Some((name, actual)) = self.other_model() {
@@ -151,6 +159,9 @@ impl<'a> Investigation<'a> {
     fn find_cause(&mut self) -> Result<(), Failure> {
         let recorded = self.find_mistake()?;
         if self.lab.mistake == Mistake::Refused {
+            if recorded.status >= 500 && self.fails_at_limit()? {
+                return Ok(());
+            }
             return explain_refusal(self.engine, &self.chat, &recorded, self.result);
         }
         if self.has_filled_context(&recorded) {
@@ -219,11 +230,15 @@ impl<'a> Investigation<'a> {
         if (is_replaced && self.explain_replaced()?)
             || self.has_lost_data()
             || self.is_spoiled_in_pieces()?
+            || self.has_mixed_up_name()?
             // If a program in between changes the request, everything else that helps may only do so by accident.
             || (is_changed && self.compare_with_written()?)
             || self.has_unknown_marks()?
             || self.try_usual_field()?
             || self.restore_history()?
+            || self.restore_thoughts()?
+            || self.try_without_empty_texts()?
+            || self.restore_own_rules()?
             || self.search_settings()?
             || self.search_own_settings()?
             // A model that keeps so little of its numbers is under suspicion, and everything else would take long with it.
@@ -277,6 +292,7 @@ impl<'a> Investigation<'a> {
         // This is the result unless a larger model shows more. If that one fails or takes too long, nothing is lost.
         self.say_what_is_left();
         self.has_empty_result();
+        self.note_thoughts();
         _ = self.try_larger_model();
         Ok(())
     }
@@ -370,9 +386,7 @@ impl<'a> Investigation<'a> {
             ),
         );
         // The other model was not tried.
-        if let Some(cause) = &mut self.result.cause {
-            cause.level = Level::Likely;
-        }
+        self.is_only_likely();
         true
     }
 
@@ -452,6 +466,79 @@ impl<'a> Investigation<'a> {
         Ok(())
     }
 
+    /// Whether the server only fails because the answer ends too early, such as in the middle of a call that it cannot read
+    /// then.
+    fn fails_at_limit(&mut self) -> Result<bool, Failure> {
+        const CONTROLS: u32 = 2;
+        let settings = parts::settings(&self.chat);
+        let limit = |unit: &Unit| parts::limit(&self.chat, std::slice::from_ref(unit));
+        let limits: Vec<_> = settings.into_iter().filter(|unit| limit(unit).is_some()).collect();
+        let Some(least) = limits.iter().filter_map(limit).min() else { return Ok(false) };
+        let chat = parts::without(&self.chat, &limits);
+        let before = self.lab.allow(MOST_TOKENS);
+        let mut is_reason = true;
+        for (chat, is_expected) in [(self.chat.clone(), true), (chat, false)] {
+            let mut mistakes = 0;
+            for seed in 1..=CONTROLS {
+                mistakes += u32::from(self.lab.answer(&chat, seed)?.refusal.is_some());
+            }
+            let change = if is_expected {
+                "As your app sent it"
+            } else {
+                "Without the limit for the length of the answer"
+            };
+            self.note(change, (mistakes, CONTROLS));
+            is_reason &= mistakes == if is_expected { CONTROLS } else { 0 };
+            if !is_reason {
+                break;
+            }
+        }
+        self.lab.allow(before);
+        if is_reason {
+            let summary = format!(
+                "The answer was cut off at {least} tokens, the limit that the app sets. The server could not read what \
+                 there was of it, and sent an error."
+            );
+            let fix = "Raise the limit for the length of an answer in the settings of the app.";
+            self.conclude(CauseKind::Settings, summary, advice(FixKind::Request, fix, true));
+            self.is_only_likely();
+        }
+        Ok(is_reason)
+    }
+
+    /// Whether the name of the tool in a call stands for the value of an argument. Then the server has read the call wrongly,
+    /// and leaving out that value would only hide it.
+    fn has_mixed_up_name(&mut self) -> Result<bool, Failure> {
+        let Some(recorded) = self.lab.recorded.as_ref().filter(|_| !self.chat.tools.is_empty()) else {
+            return Ok(false);
+        };
+        let is_value = |call: &&Call| {
+            let arguments = serde_json::from_str::<Value>(&call.arguments).unwrap_or_default();
+            arguments.as_object().is_some_and(|fields| fields.values().any(|value| *value == *call.name))
+        };
+        let mut unknown = recorded.calls.iter().filter(|call| !is_tool(&self.chat, &call.name));
+        let Some(name) = unknown.find(is_value).map(|call| call.name.clone()) else { return Ok(false) };
+        if self.compare_with_written()? {
+            return Ok(true);
+        }
+        self.conclude(
+            CauseKind::AnswerChanged,
+            format!(
+                "In this call, {} is the name of the tool and also the value of an argument. So the server probably read \
+                 the call wrongly, and the model wrote another name.",
+                clean(&name, 60)
+            ),
+            advice(
+                FixKind::Option,
+                "Try a newer version of the server, or another parser for tool calls. If you cannot, give the argument \
+                 another name than \"name\" in the tools of your app.",
+                false,
+            ),
+        );
+        self.is_only_likely();
+        Ok(true)
+    }
+
     fn find_mistake(&mut self) -> Result<ModelAnswer, Failure> {
         let recorded = match self.recorded.take() {
             Some(answer) => answer,
@@ -465,7 +552,11 @@ impl<'a> Investigation<'a> {
         self.lab.mistake = match (&self.question.wrong, &self.question.expected) {
             _ if recorded.refusal.is_some() => Mistake::Refused,
             (Some(words), _) => Mistake::Contains(words.clone()),
-            (None, Some(words)) => Mistake::Lacks(words.clone()),
+            // Words that are there, but in a call that arrived as text, are not what is wrong.
+            (None, Some(words)) => match Mistake::in_answer(&recorded, &self.chat) {
+                mistake if mistake.is_certain() && contains(&recorded, words) => mistake,
+                _ => Mistake::Lacks(words.clone()),
+            },
             (None, None) => Mistake::in_answer(&recorded, &self.chat),
         };
         let mistake = &self.lab.mistake;
@@ -929,6 +1020,13 @@ impl<'a> Investigation<'a> {
         if self.is_unread.get() {
             return Ok(false);
         }
+        if let Some(name) = self.dropped.take() {
+            self.result.also.push(format!(
+                "The model called {}, which is not one of the tools, and the server left out this call without telling \
+                 your app.",
+                clean(&name, 60)
+            ));
+        }
         if !is_fewer(self.lab.before, counts) {
             self.rule_out("The model itself wrote it like this, so the server did not change the answer.");
             return Ok(false);
@@ -1042,7 +1140,7 @@ impl<'a> Investigation<'a> {
             let counts = self.lab.count(&chat, &change)?;
             if self.judge(change, counts)? {
                 let otherwise = if self.has_arrived {
-                    "The model follows them better from there."
+                    "With them there, the model gives a good answer, but that does not show what is wrong."
                 } else {
                     "From where they are now, they may not even reach the model."
                 };

@@ -42,6 +42,10 @@ name = "agent_sessions"
 path = "../../tests/agent_sessions.rs"
 
 [[test]]
+name = "reported"
+path = "../../tests/reported.rs"
+
+[[test]]
 name = "false_causes"
 path = "../../tests/false_causes.rs"
 

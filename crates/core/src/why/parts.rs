@@ -59,7 +59,7 @@ impl Definition {
 }
 
 /// Where engines and apps keep what the model thought.
-const REASONING: [&str; 3] = ["reasoning_content", "reasoning", "thinking"];
+pub(super) const REASONING: [&str; 3] = ["reasoning_content", "reasoning", "thinking"];
 
 /// The position of the last thing the user said.
 pub(crate) fn question(chat: &Chat) -> Option<usize> {
@@ -495,6 +495,26 @@ fn drop_descriptions(value: &mut Value) {
     }
 }
 
+/// The request with sentences that say nothing in place of what these tools are said to be for, just as long.
+pub(crate) fn with_filled_descriptions(chat: &Chat, tools: &[usize]) -> Chat {
+    fn fill(value: &mut Value) {
+        match value {
+            Value::Array(items) => items.iter_mut().for_each(fill),
+            Value::Object(fields) => fields.iter_mut().for_each(|(key, value)| match value {
+                Value::String(text) if key == "description" => {
+                    *text = FILLER.chars().cycle().take(text.chars().count()).collect();
+                }
+                _ => fill(value),
+            }),
+            _ => {}
+        }
+    }
+    let mut chat = chat.clone();
+    let tools = chat.tools.iter_mut().enumerate().filter(|(index, _)| tools.contains(index));
+    tools.for_each(|(_, tool)| fill(tool));
+    chat
+}
+
 /// Names of settings that hold other settings.
 const GROUPS: [&str; 3] = ["options", "chat_template_kwargs", "extra_body"];
 /// Settings that say where the answer comes from, that every attempt sets by itself, or that only matter for a
@@ -797,7 +817,8 @@ fn hide_texts(value: &mut Value) {
         Value::Number(number) => *number = 0.into(),
         Value::Array(items) => items.iter_mut().for_each(hide_texts),
         Value::Object(fields) => fields.values_mut().for_each(hide_texts),
-        _ => {}
+        // Some templates write these in another way than the model should.
+        Value::Bool(_) | Value::Null => *value = LEFT_OUT.into(),
     }
 }
 
@@ -1170,6 +1191,9 @@ pub(crate) fn advice_for_text(chat: &Chat, units: &[Unit]) -> &'static str {
     } else if units.iter().all(|unit| message(unit).is_some_and(is_rules)) {
         "This text comes from the app or from one of its files with rules, such as AGENTS.md, and not from your question. \
          Change it there. If you cannot, say in your question what the model should do instead."
+    } else if units.iter().any(|unit| matches!(unit, Unit::Calls(_))) {
+        "Start a new conversation without this call, or correct it if it is wrong. If it is right, look how the server \
+         writes it into the prompt."
     } else {
         "Start a new conversation without this text, or correct it if it is yours."
     }

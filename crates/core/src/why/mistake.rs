@@ -6,7 +6,7 @@ use crate::checks::contains_call;
 use crate::engine::Chat;
 use crate::options::tool_name;
 use crate::session::{Call, ModelAnswer, role, text_of};
-use crate::text::{clean, mentions, without_thoughts};
+use crate::text::{clean, mentions, mentions_in_json, without_thoughts};
 use crate::tools::schema;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,8 +232,8 @@ impl Mistake {
 }
 
 pub(crate) fn contains(answer: &ModelAnswer, words: &str) -> bool {
-    let calls = answer.calls.iter().flat_map(|call| [&call.name, &call.arguments]);
-    calls.map(String::as_str).chain([said(answer)]).any(|text| mentions(text, words))
+    let has_words = |call: &Call| mentions(&call.name, words) || mentions_in_json(&call.arguments, words);
+    answer.calls.iter().any(has_words) || mentions(said(answer), words)
 }
 
 /// The text of an answer without the thoughts, which some servers leave in it.

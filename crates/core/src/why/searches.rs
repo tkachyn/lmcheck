@@ -138,6 +138,9 @@ impl Investigation<'_> {
             return Ok(true);
         }
         if kind == CauseKind::Conversation {
+            if self.is_written_differently(found)? || self.is_about_thoughts(found)? {
+                return Ok(true);
+            }
             match self.find_reason(found)? {
                 Reason::Content => {}
                 Reason::Another => return Ok(true),
@@ -482,8 +485,11 @@ impl Investigation<'_> {
                     found = minimise(single, MAX_SEARCH, |some| self.seems_gone(some))?;
                 }
             }
-            let advice = "Correct what the app says about these tools, and look whether the texts of two tools were \
-                          mixed up.";
+            let advice = if found.len() > 3 {
+                "Look what the app says about these tools, switch off those that you do not need, or shorten the texts."
+            } else {
+                "Correct what the app says about these tools, and look whether the texts of two tools were mixed up."
+            };
             return self.confirm(&found, CauseKind::Tools, advice);
         }
         self.stays_without("what the app says about its tools");

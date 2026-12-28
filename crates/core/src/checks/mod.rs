@@ -25,7 +25,7 @@ use serde::Serialize;
 
 use probes::Probes;
 pub(crate) use system_prompt_not_rendered::into_first_user_message;
-pub(crate) use tool_call_as_text::{calls_in, contains_call};
+pub(crate) use tool_call_as_text::{calls_in, contains_call, names_in_calls};
 
 use crate::engine::Engine;
 use crate::http::{Failure, Transport};

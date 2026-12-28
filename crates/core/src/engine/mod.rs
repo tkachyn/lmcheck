@@ -86,6 +86,11 @@ pub(crate) trait Engine {
         Ok(None)
     }
 
+    /// The system prompt that belongs to the model itself, if the server uses it only for apps that send none.
+    fn own_rules(&self) -> Option<&str> {
+        None
+    }
+
     /// Settings that the server uses by itself for every request, and that change how the model picks its words.
     fn own_settings(&self) -> Vec<OwnSetting>;
 

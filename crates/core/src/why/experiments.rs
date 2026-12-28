@@ -13,14 +13,14 @@ use super::search::minimise;
 use super::{CauseKind, added, formats};
 use crate::Progress;
 use crate::account::with_other_texts;
-use crate::checks::{calls_in, contains_call};
+use crate::checks::{calls_in, contains_call, names_in_calls};
 use crate::engine::{Chat, Remedy, Writing};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
 use crate::session::history::{Original, first_new_text, only_earlier, original, similar_word};
 use crate::session::{ModelAnswer, has_images, is_rules, role, text_of};
-use crate::text::{clean, mentions, without_thoughts};
+use crate::text::{clean, mentions, mentions_in_json, without_thoughts};
 use crate::tools::unusual_field;
 
 /// How many lines of a template about tools are tried.
@@ -31,6 +31,11 @@ const QUOTE: usize = 200;
 /// What the calls of models begin with.
 const CALL_MARKS: [&str; 7] =
     ["<tool_call", "<|tool_call", "[TOOL_CALLS]", "<function", "<invoke", "<|python_tag|>", "<|channel|>"];
+
+/// Whether what the model wrote has these words, also in the arguments of a call.
+fn written_words(text: &str, words: &str) -> bool {
+    mentions(text, words) || calls_in(text).iter().any(|call| mentions_in_json(&call.arguments, words))
+}
 
 /// Tells whether what the model wrote, without its thoughts, is free of the mistake.
 type IsFine = Box<dyn Fn(&str) -> bool>;
@@ -46,8 +51,8 @@ impl Investigation<'_> {
                 let quote = first_new_text(&original.messages, &self.chat.messages);
                 self.result.quote = quote.map(|text| clean(&text, 160));
                 self.blame_app_for_history(format!(
-                    "Your app changed the earlier conversation after {place}, probably to shorten it. Something that \
-                     the model needs was lost or came out wrong."
+                    "Your app changed the earlier conversation after {place}. Something that the model needs was \
+                     lost or came out wrong."
                 ));
                 return Ok(true);
             }
@@ -164,7 +169,7 @@ impl Investigation<'_> {
     }
 
     /// Whether the mistake is gone with another request.
-    fn try_change(&mut self, chat: &Chat, change: String) -> Result<bool, Failure> {
+    pub(super) fn try_change(&mut self, chat: &Chat, change: String) -> Result<bool, Failure> {
         if !self.lab.may_help(chat, &change)? {
             return Ok(false);
         }
@@ -442,10 +447,20 @@ impl Investigation<'_> {
         let tools: Vec<_> = self.chat.tools.iter().filter_map(tool_name).map(str::to_owned).collect();
         Some(match self.lab.mistake.clone() {
             // The mark at the end of an answer is no answer.
-            Mistake::Empty => Box::new(|text| {
-                let text = text.trim();
-                !text.is_empty() && !(text.starts_with('<') && text.ends_with('>') && !text.contains(' '))
-            }),
+            // Neither is a call that the server cannot pass on, because the app does not offer the tool.
+            Mistake::Empty => {
+                let dropped = Rc::clone(&self.dropped);
+                Box::new(move |text| {
+                    let text = text.trim();
+                    let is_mark = text.starts_with('<') && text.ends_with('>') && !text.contains(' ');
+                    let unknown = names_in_calls(text).into_iter().find(|name| !tools.contains(name));
+                    let is_unknown = unknown.is_some() && !tools.is_empty();
+                    if is_unknown {
+                        dropped.replace(unknown);
+                    }
+                    !text.is_empty() && !is_mark && !is_unknown
+                })
+            }
             Mistake::Marks => Box::new(|text| {
                 // The one at the end only ends the answer.
                 let text = text.trim();
@@ -459,9 +474,9 @@ impl Investigation<'_> {
             Mistake::Lacks(words) if is_tool(&self.chat, &words) => {
                 Box::new(move |text| contains_call(text, &words))
             }
-            Mistake::Lacks(words) => Box::new(move |text| mentions(text, &words)),
+            Mistake::Lacks(words) => Box::new(move |text| written_words(text, &words)),
             Mistake::Contains(words) => {
-                Box::new(move |text| !text.trim().is_empty() && !mentions(text, &words))
+                Box::new(move |text| !text.trim().is_empty() && !written_words(text, &words))
             }
             _ => return None,
         })

@@ -30,6 +30,9 @@ pub(super) enum Reason {
     Unknown,
 }
 
+/// Tools whose texts are probably not wrong one by one.
+const MANY: usize = 4;
+
 impl Investigation<'_> {
     /// Notes how often the mistake came up. Returns whether that is less often than with the request as it was, and
     /// whether the mistake is back as soon as the change is undone.
@@ -156,6 +159,27 @@ impl Investigation<'_> {
         Ok(1.05 * tokens as f64 / letters(&text) * letters(&filler) / of_filler.max(1) as f64)
     }
 
+    /// Whether the length of what the app says about its tools matters, and not what it says.
+    fn is_too_much_about_tools(&mut self, tools: &[usize]) -> Result<bool, Failure> {
+        let filled = [parts::with_filled_descriptions(&self.chat, tools)];
+        let change = "With sentences that say nothing in place of these descriptions, just as long";
+        if self.are_usually_right(change, &filled)? != Some(false) {
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::Tools,
+            "The app sends more text about its tools than this model can handle. What the text says makes no \
+             difference, only its length."
+                .to_owned(),
+            advice(
+                FixKind::Request,
+                "Switch off the tools that you do not need, shorten their descriptions, or try a larger model.",
+                true,
+            ),
+        );
+        Ok(true)
+    }
+
     /// Whether the model does better without any of its tools, and not only without these. Then they are not to blame.
     pub(super) fn are_too_many_tools(&mut self, found: &[Unit]) -> Result<bool, Failure> {
         let is_whole = found.iter().any(|unit| matches!(unit, Unit::Tool(_)));
@@ -173,7 +197,11 @@ impl Investigation<'_> {
         let groups: Vec<_> = others.chunks_exact(tools.len().max(1)).collect();
         // With only one other, the model could mix up the two.
         if groups.len() < 2 {
-            return Ok(false);
+            return if is_whole || tools.len() < MANY {
+                Ok(false)
+            } else {
+                self.is_too_much_about_tools(&tools)
+            };
         }
         let chats: Vec<_> = groups.iter().map(|units| parts::without(&self.chat, units)).collect();
         let change =

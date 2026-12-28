@@ -444,7 +444,10 @@ fn raise_context(needed: u64, context: &Context) -> Fix {
     }
     let mut summary = "Start the server with a larger context. This uses more memory.".to_owned();
     if context.slots > 1 {
-        summary += " If the server divides its context between slots, multiply the value by their number.";
+        summary += &format!(
+            " The server has {} slots. If it divides its context between them, multiply the value by their number.",
+            context.slots
+        );
     }
     Fix {
         kind: FixKind::Option,

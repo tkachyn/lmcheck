@@ -1,5 +1,7 @@
 //! Handling of text that comes from the server.
 
+use serde_json::Value;
+
 /// Removes control and invisible formatting characters and shortens the text to `max_chars`.
 ///
 /// Server replies, model names and error messages are untrusted. Printed as they are, they could move the cursor,
@@ -72,6 +74,20 @@ pub(crate) fn without_thoughts<'a>(prompt: &str, written: &'a str) -> &'a str {
         }
     }
     written
+}
+
+/// Whether the arguments of a call have these words. In JSON, quotes and ends of lines are written in another way than the
+/// person knows them.
+pub(crate) fn mentions_in_json(arguments: &str, words: &str) -> bool {
+    fn has(value: &Value, words: &str) -> bool {
+        match value {
+            Value::String(text) => mentions(text, words),
+            Value::Array(items) => items.iter().any(|item| has(item, words)),
+            Value::Object(fields) => fields.values().any(|field| has(field, words)),
+            _ => false,
+        }
+    }
+    serde_json::from_str(arguments).is_ok_and(|value| has(&value, words)) || mentions(arguments, words)
 }
 
 /// Whether a text has these words. Upper case does not matter, and neither do the signs that group the digits of a

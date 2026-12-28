@@ -42,7 +42,7 @@ fn tools_that_never_arrive_are_the_cause() {
     assert_eq!(explanation.mistake.as_ref().unwrap().id, "no-tool-used");
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::NeverArrived);
-    assert!(summary.starts_with("Your system prompt and all 2 tools never reached the model."), "{summary}");
+    assert!(summary.starts_with("Your system prompt and both tools never reached the model."), "{summary}");
     assert_eq!(counts(&explanation), [(2, 2), (5, 5), (0, 5), (1, 1)]);
     assert!(explanation.fix.unwrap().tried);
     assert!(explanation.corrected_template.unwrap().ends_with("ORIGINAL"));
@@ -82,7 +82,7 @@ fn a_server_that_only_counts_its_tokens_is_enough_to_see_a_loss() {
     assert_eq!((explanation.error, explanation.engine.unwrap().name), (None, "other".to_owned()));
     let cause = explanation.cause.unwrap();
     assert_eq!(cause.kind, CauseKind::NeverArrived);
-    assert!(cause.summary.starts_with("Your system prompt and all 2 tools never"), "{}", cause.summary);
+    assert!(cause.summary.starts_with("Your system prompt and both tools never"), "{}", cause.summary);
     assert!(explanation.fix.unwrap().tried);
     assert_eq!(explanation.corrected_template, None);
 

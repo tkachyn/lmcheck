@@ -131,9 +131,20 @@ pub(crate) fn calls_in(text: &str) -> Vec<Call> {
     calls
 }
 
+/// The names of the tools that a model calls in a text, as far as the form of the calls is known.
+pub(crate) fn names_in_calls(text: &str) -> Vec<String> {
+    let tagged = [("<function=", '>'), ("<invoke name=\"", '"'), ("[TOOL_CALLS]", '[')];
+    let tagged = tagged.iter().flat_map(|(start, end)| {
+        let calls = text.split(start).skip(1).filter_map(|rest| rest.split_once(*end));
+        calls.map(|(name, _)| name.trim().to_owned())
+    });
+    let is_name = |name: &String| !name.is_empty() && !name.contains(['{', ' ', '\n']);
+    calls_in(text).into_iter().map(|call| call.name).chain(tagged).filter(is_name).collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{calls_in, contains_call};
+    use super::{calls_in, contains_call, names_in_calls};
 
     #[test]
     fn reads_calls_in_json() {
@@ -142,7 +153,12 @@ mod tests {
         let calls: Vec<_> = calls_in(text).into_iter().map(|call| (call.name, call.arguments)).collect();
         let expected = [("read", "{\"line\":12}"), ("list", "{}")];
         assert_eq!(calls, expected.map(|(name, arguments)| (name.to_owned(), arguments.to_owned())));
-        assert!(calls_in("<function=read><parameter=line>12</parameter></function>").is_empty());
+        let tagged = "<function=read><parameter=line>12</parameter></function>";
+        assert!(calls_in(tagged).is_empty());
+        assert_eq!(names_in_calls(tagged), ["read"]);
+        assert_eq!(names_in_calls("[TOOL_CALLS]read[ARGS]{\"line\": 12}"), ["read"]);
+        assert_eq!(names_in_calls("[TOOL_CALLS][{\"name\": \"read\", \"arguments\": {}}]"), ["read"]);
+        assert!(names_in_calls("Call `<function>` with [1].").is_empty());
     }
 
     #[test]

@@ -358,6 +358,7 @@ impl<'a> Losses<'a> {
         match tools.len() {
             0 => {}
             all if all == self.tools && all == 1 => names.push("the tool".to_owned()),
+            2 if self.tools == 2 => names.push("both tools".to_owned()),
             all if all == self.tools => names.push(format!("all {all} tools")),
             some => names.push(format!("{some} of {} tools", self.tools)),
         }

@@ -65,9 +65,10 @@ fn a_server_that_never_varies_its_answers_does_not_prove_anything_by_repeating_t
             {"role": "user", "content": "Read a"}
         ], "tools": [tool("read"), tool("write"), tool("list")]});
         let explanation = explain(&server, vec![turn(request, answer(&text("No.")))], &default_question());
-        *causes.entry(format!("{:?}", cause(&explanation).0)).or_insert(0) += 1;
+        let kind = explanation.cause.map(|cause| cause.kind);
+        *causes.entry(format!("{kind:?}")).or_insert(0) += 1;
     }
-    let honest: i32 = ["Model", "Chance"].iter().filter_map(|kind| causes.get(*kind)).sum();
+    let honest: i32 = ["None", "Some(Chance)"].iter().filter_map(|kind| causes.get(*kind)).sum();
     assert!(honest >= 58, "{causes:?}");
 }
 
@@ -122,7 +123,7 @@ fn a_new_conversation_is_not_a_changed_one() {
     let turns =
         vec![turn(first, answer(&text("Fixed."))), turn(second, answer(&text("I would look at the files.")))];
     let explanation = explain(&server, turns, &Question { turn: Some(2), ..default_question() });
-    assert_eq!(cause(&explanation).0, CauseKind::Model, "{explanation:#?}");
+    assert_eq!(explanation.cause, None);
 }
 
 #[test]
@@ -139,7 +140,7 @@ fn a_question_that_the_person_changed_was_not_changed_by_the_app() {
         turn(with_question("Where should I go?"), answer(&text("Which city?"))),
     ];
     let explanation = explain(&server, turns, &expected("Lisbon"));
-    assert_ne!(cause(&explanation).0, CauseKind::Rewritten, "{explanation:#?}");
+    assert_eq!(explanation.cause, None);
 }
 
 #[test]
@@ -183,7 +184,7 @@ fn marks_that_a_model_no_longer_uses_say_nothing_about_its_template() {
         server.marks = marks;
         let turns = vec![turn(request.clone(), answer(&text("I cannot.")))];
         let explanation = explain(&server, turns, &default_question());
-        assert_eq!(cause(&explanation).0, CauseKind::Model, "{explanation:#?}");
+        assert_eq!(explanation.cause, None);
         assert!(explanation.also.is_empty(), "{explanation:#?}");
     }
 }
@@ -203,7 +204,7 @@ fn a_prompt_without_its_image_proves_nothing() {
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
         {"type": "text", "text": "What is this?"}]}]});
     let explanation = explain(&server, vec![turn(request, answer(&text("")))], &default_question());
-    assert_ne!(cause(&explanation).0, CauseKind::AnswerChanged, "{explanation:#?}");
+    assert_eq!(explanation.cause, None);
 }
 
 #[test]
@@ -237,7 +238,7 @@ fn a_right_type_is_not_blamed_for_a_missing_call() {
     let request = json!({"messages": [{"role": "user", "content": "Take three"}], "tools": [take]});
     let explanation =
         explain(&server, vec![turn(request, answer(&text("I will count.")))], &default_question());
-    assert_eq!(cause(&explanation).0, CauseKind::Model, "{explanation:#?}");
+    assert_eq!(explanation.cause, None);
 }
 
 #[test]
@@ -313,7 +314,7 @@ fn the_folder_of_a_model_says_nothing_about_its_size() {
         "messages": [{"role": "user", "content": "Read a"}], "tools": [tool("read")]});
     let turns = vec![turn(request, answer(&text("I cannot.")))];
     let explanation = explain(&server, turns, &default_question());
-    assert_eq!(cause(&explanation).0, CauseKind::Model);
+    assert_eq!(explanation.cause, None);
     assert!(!serde_json::to_string(&explanation).unwrap().contains("anna"));
 }
 

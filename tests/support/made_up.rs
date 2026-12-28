@@ -157,6 +157,9 @@ impl FakeServer {
                 json!({"capabilities": ["tools"], "model_info": {"general.architecture": "x",
                 "x.context_length": 32768}}),
             ),
+            "/api/tags" => {
+                (200, json!({"models": [{"name": "fake", "size": 2}, {"name": "larger", "size": 5}]}))
+            }
             "/api/ps" => (200, json!({"models": [{"name": "fake", "context_length": self.context.get()}]})),
             "/api/chat" => match (self.template)(&body) {
                 Ok(prompt) if body["_debug_render_only"] == true => {

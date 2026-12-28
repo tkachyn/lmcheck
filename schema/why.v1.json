@@ -74,7 +74,7 @@
           "type": "null"
         }
       ],
-      "description": "Why, or null if it was not found out."
+      "description": "Why, or null if it was not found out. Then `fix` is only what is worth a try."
     },
     "trials": {
       "type": "array",
@@ -284,7 +284,7 @@
         {
           "type": "string",
           "const": "model",
-          "description": "Everything arrived, and the model makes the mistake whatever else the conversation contains."
+          "description": "A larger model on the same server gives a good answer to the same request."
         },
         {
           "type": "string",

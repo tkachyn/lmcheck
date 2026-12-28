@@ -91,7 +91,7 @@ chat template that loses the system prompt, it writes a corrected one.
 3. It leaves out half of the request, then smaller and smaller pieces, until a small part is left that makes the
    difference ([delta debugging](https://en.wikipedia.org/wiki/Delta_debugging)).
 4. It repeats the best change once more with new random numbers, and shows only this count. 5 of 5 wrong answers against
-   1 of 5 is enough for a verdict, 5 of 5 against 2 of 5 is not.
+   0 of 5 is enough for a verdict, 5 of 5 against 3 of 10 is not.
 
 In the last blind test, with faults hidden by someone who had not seen the code, it found 4 of 8 at the first try. In 3 it
 blamed the model, in 1 another wrong part. It blamed nothing in the 4 healthy sessions. [The method, all results, and what

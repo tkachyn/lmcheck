@@ -51,8 +51,8 @@ pub(crate) fn minimise<T: Clone + PartialEq, E>(
 }
 
 /// Whether `after` mistakes in `after_runs` answers are fewer than `before` in `before_runs` for a better reason than
-/// luck: such a difference, or a larger one, would come up in less than 5 % of all cases if nothing had changed
-/// (Fisher's exact test, one-sided).
+/// luck: such a difference, or a larger one, would come up in less than 1 % of all cases if nothing had changed
+/// (Fisher's exact test, one-sided). One search looks at many changes, so 5 % would name a harmless one too often.
 pub(crate) fn is_fewer((before, before_runs): (u32, u32), (after, after_runs): (u32, u32)) -> bool {
     let mistakes = before + after;
     let runs = before_runs + after_runs;
@@ -64,7 +64,7 @@ pub(crate) fn is_fewer((before, before_runs): (u32, u32), (after, after_runs): (
     };
     let chance: f64 =
         (0..=after).map(|count| ways(after_runs, count) * ways(before_runs, mistakes - count)).sum();
-    chance / ways(runs, mistakes) < 0.05
+    chance / ways(runs, mistakes) < 0.01
 }
 
 #[cfg(test)]
@@ -110,10 +110,11 @@ mod tests {
     #[test]
     fn a_small_difference_can_be_luck() {
         assert!(is_fewer((5, 5), (0, 5)));
-        assert!(is_fewer((5, 5), (1, 5)));
-        assert!(!is_fewer((5, 5), (2, 5)));
-        assert!(is_fewer((4, 5), (0, 5)));
-        assert!(!is_fewer((3, 5), (0, 5)));
+        assert!(!is_fewer((5, 5), (1, 5)));
+        assert!(is_fewer((5, 5), (2, 10)));
+        assert!(!is_fewer((5, 5), (3, 10)));
+        assert!(!is_fewer((4, 5), (0, 5)));
+        assert!(is_fewer((6, 10), (0, 10)));
         assert!(!is_fewer((0, 5), (0, 5)));
         assert!(!is_fewer((3, 3), (0, 1)));
     }

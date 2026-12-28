@@ -18,8 +18,9 @@ lmcheck counts: it lets the model answer several times before and after each cha
    lose a tool call that was correct.
 6. **Confirm.** What the search has found is counted once more, and only that count is shown.
 
-A change counts only if a difference that large would come up by luck in less than 5 of 100 cases (Fisher's exact test,
-one-sided). 5 wrong answers of 5 against 1 of 5 is enough, 5 of 5 against 2 of 5 is not. A change that only replaces one
+A change counts only if a difference that large would come up by luck in less than 1 of 100 cases (Fisher's exact test,
+one-sided). 5 wrong answers of 5 against 0 of 5 is enough. If a change helps, but not
+every time, it gets up to twice as many answers: 5 of 5 against 2 of 10 is enough, against 3 of 10 is not. A change that only replaces one
 mistake by another does not count.
 
 ## What to keep in mind
@@ -35,7 +36,8 @@ mistake by another does not count.
 - Only a mistake that can be recognised can be counted. A call of a tool that does not exist, an empty answer or a call
   that arrives as text is recognised without help. For everything else, say which word should be in the answer or should
   not. Whether a program that the model wrote is correct cannot be judged.
-- "The model itself" is a possible result, and so is that no cause was found.
+- "lmcheck cannot tell" is a possible result. The model is blamed only if a larger one on the same server gives a good
+  answer to the same request. lmcheck can try that on Ollama.
 
 ## How often it finds the cause
 

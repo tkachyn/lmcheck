@@ -286,13 +286,13 @@ impl Investigation<'_> {
         }
         let quoted = match order {
             Order::Json(Some(_)) => {
-                "\"Answer only with JSON, without any other words and without a code block\", and the schema"
+                "\"Answer only with JSON, without any other words and without a code block.\" and the schema."
                     .to_owned()
             }
             _ => format!("\"{}\"", clean(&words, 200)),
         };
         let text = format!(
-            "Say it in words as well, at the end of the question: {quoted}. That helped here, but only a server that follows \
+            "Say it in words as well, at the end of the question: {quoted} That helped here, but only a server that follows \
              \"{setting}\" can guarantee it."
         );
         Ok(Some(advice(FixKind::Request, &text, true)))

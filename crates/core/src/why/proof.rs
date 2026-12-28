@@ -21,7 +21,7 @@ use super::{Explanation, Trial};
 use crate::engine::Chat;
 use crate::http::Failure;
 use crate::report::{ErrorCode, RunError};
-use crate::session::ModelAnswer;
+use crate::session::{ModelAnswer, role};
 use crate::text::{clean, mentions};
 
 /// Version of the format of [`Attempt`].
@@ -211,7 +211,7 @@ impl Investigation<'_> {
             });
         }
         let finding = if self.is_back()? {
-            self.find_other_reason(idea, changes, example.as_ref())?
+            self.find_other_reason(idea, (chat, changes), example.as_ref())?
         } else {
             let text = "The mistake is also gone without the change now. Something else has changed, such as the server.";
             Finding { verdict: Verdict::Unsure, ..Finding::failed(Control::Undo, text) }
@@ -223,7 +223,7 @@ impl Investigation<'_> {
     fn find_other_reason(
         &mut self,
         idea: &Idea,
-        changes: &[Change],
+        (chat, changes): (&Chat, &[Change]),
         answer: Option<&ModelAnswer>,
     ) -> Result<Finding, Failure> {
         if changes.iter().any(|change| matches!(change, Change::Setting(name) if name == "model")) {
@@ -233,6 +233,14 @@ impl Investigation<'_> {
         }
         let words = Words::of(changes);
         if words.added.is_empty() {
+            // Other words in place of an earlier answer would still be an answer, and models go on as they began.
+            let is_answer = |change: &Change| {
+                let Change::Gone(Unit::Message(index)) = change else { return false };
+                self.chat.messages.get(*index).is_some_and(|message| role(message) == "assistant")
+            };
+            if changes.iter().any(is_answer) && self.is_good_at_full_length(chat)? {
+                return Ok(Finding::new(Verdict::Likely, CAUSE));
+            }
             return self.find_reason_of_loss(changes);
         }
         let only_adds = words.removed.is_empty()

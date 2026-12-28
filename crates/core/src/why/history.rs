@@ -56,6 +56,17 @@ fn names(gone: &[Round]) -> String {
 }
 
 impl Investigation<'_> {
+    /// Whether a request with fewer messages gets a good answer even if the question is so much longer. A shorter
+    /// conversation is easier for every model, and that would say nothing about the messages.
+    pub(super) fn is_good_at_full_length(&mut self, changed: &Chat) -> Result<bool, Failure> {
+        let letters = |chat: &Chat| chat.messages.iter().map(|one| one.to_string().len()).sum::<usize>();
+        let gone = letters(&self.chat).saturating_sub(letters(changed));
+        let filler: String = FILLER.chars().cycle().take(gone).collect();
+        let change = "The same, with a text that says nothing in the question, just as long";
+        let filled = parts::with_text_before(changed, &filler);
+        Ok(self.are_usually_right(change, &[filled])? == Some(true))
+    }
+
     pub(super) fn search_history(&mut self) -> Result<bool, Failure> {
         let mut rounds = rounds(&self.chat);
         if let Mistake::Lacks(words) = &self.lab.mistake {
@@ -85,16 +96,10 @@ impl Investigation<'_> {
         if !self.judge(change, counts)? {
             return Ok(false);
         }
-        // A shorter conversation is easier for every model. That is not what this is about.
-        let gone = self.chat.messages.len() - changed.messages.len();
-        let letters = |chat: &Chat| chat.messages.iter().map(|one| one.to_string().len()).sum::<usize>();
-        let filler: String =
-            FILLER.chars().cycle().take(letters(&self.chat).saturating_sub(letters(&changed))).collect();
-        let change = "Without them, and with a text that says nothing in the question, just as long";
-        let filled = parts::with_text_before(&changed, &filler);
-        if self.are_usually_right(change, &[filled])? != Some(true) {
+        if !self.is_good_at_full_length(&changed)? {
             return Ok(false);
         }
+        let gone = self.chat.messages.len() - changed.messages.len();
         let earlier = names(&found);
         let answers = self.chat.messages.iter().enumerate().filter(|(index, message)| {
             role(message) == "assistant" && found.iter().any(|(first, end)| (*first..*end).contains(index))

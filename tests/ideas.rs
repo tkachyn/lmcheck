@@ -5,7 +5,10 @@
 mod made_up;
 
 use culp_core::{Attempt, Control, Idea, Options, Question, Session, Turn, Verdict, try_idea_with};
-use made_up::{FakeServer, answer, call, default_question, expected, healthy, say, text, tool, turn, wrong};
+use made_up::{
+    FakeServer, MARKS, answer, call, chat_ml, default_question, expected, healthy, say, text, tool, turn,
+    wrong,
+};
 use serde_json::{Value, json};
 
 fn try_turns(server: &FakeServer, turns: Vec<Turn>, question: &Question, edits: &Value) -> Attempt {
@@ -211,4 +214,24 @@ fn bad_questions_and_edits_are_refused_before_the_model_is_asked() {
     let error = try_it(&default_question(), present).unwrap_err().to_string();
     assert!(error.contains("--expected"), "{error}");
     assert_eq!(server.answers.get(), 0);
+}
+
+#[test]
+fn earlier_answers_can_be_the_cause_as_a_whole() {
+    /// Uses the tool unless it has answered without one before.
+    fn model(prompt: &str, _: u64) -> Value {
+        if prompt.contains("assistant\n") && prompt.matches("assistant\n").count() > 1 {
+            return text("It is probably dry.");
+        }
+        call("weather", "{\"path\": \"Utrecht\"}")
+    }
+    let server = FakeServer { marks: MARKS, ..FakeServer::llama_server(chat_ml, model) };
+    let request = json!({"messages": [
+        say("user", "Will it rain today?"),
+        say("assistant", "It will be sunny."),
+        say("user", "What will the weather be tomorrow?")
+    ], "tools": [tool("weather")]});
+    let edits = json!([{"remove": "m1"}, {"remove": "m2"}]);
+    let attempt = try_edits(&server, &request, &expected("weather"), &edits);
+    assert_eq!(result(&attempt), (Verdict::Likely, None), "{attempt:#?}");
 }

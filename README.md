@@ -17,7 +17,7 @@ lmcheck why                         # shows the answers, asks which one was wron
 <img src="docs/overwritten-config.svg" alt="The output of lmcheck why. The model called write. As the app sent the request, it did so 5 of 5 times. With a context of 16384 instead of 4096 tokens, 0 of 5 times. The reason: the question, the system prompt and half of the tools never reached the model, because the server kept only the last 2,050 of about 6,700 tokens, without a warning. The fix: OLLAMA_CONTEXT_LENGTH=16384, tried on the server.">
 
 The model never saw the question. Ollama had cut it off, and nothing in the app says so. Both had their normal settings,
-the model was Qwen2.5 3B. The search took 3 minutes on 4 processor cores; it repeats the request, but never
+the model was Qwen2.5 3B. The search took 2 to 3 minutes on 4 processor cores; it repeats the request, but never
 runs the tools that the model asks for.
 
 ## It searches, instead of going through a list
@@ -28,7 +28,7 @@ model, so lmcheck leaves out parts of the request, half of them first and then f
 <img src="docs/zip-code.svg" alt="The output of lmcheck why. As the app sent the request, the answer is wrong 5 of 5 times. Without the temperature it is still wrong. Without the rules for all 6 arguments of the tools it is good. Then lmcheck tries the rules for some of them, and ends at one: the app says that zip_code of find_shop is an integer. Without that rule the answer is wrong 0 of 5 times.">
 
 The tool says that a ZIP code is a number, so the model cannot write the 0 in front. Nothing in lmcheck knows about ZIP
-codes. This took about a minute with the same model. [Try both examples yourself](examples/README.md)
+codes. This took about 2 minutes with the same model. [Try both examples yourself](examples/README.md)
 
 ## Install
 

@@ -27,7 +27,7 @@ ollama pull qwen2.5:3b
 lmcheck why 3 examples/overwritten-config.jsonl --wrong write
 ```
 
-It takes about 3 minutes on 4 processor cores without a graphics card, and less with one.
+It takes 2 to 3 minutes on 4 processor cores without a graphics card, and less with one.
 
 Ollama gives models a longer context if the graphics card has 24 GB or more, and then the mistake does not come up. Start
 it with `OLLAMA_CONTEXT_LENGTH=4096` to see it.

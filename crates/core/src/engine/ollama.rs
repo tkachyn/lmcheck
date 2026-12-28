@@ -337,6 +337,12 @@ impl Engine for Ollama<'_> {
         self.own_settings.clone()
     }
 
+    fn larger_model(&self) -> Result<Option<String>, Failure> {
+        let reply = self.api.send(&Request::get("/api/tags"))?;
+        let list = if reply.is_success() { reply.json() } else { None };
+        Ok(list.and_then(|list| next_larger(&list, self.model)))
+    }
+
     fn parameters(&self) -> Option<u64> {
         self.parameters
     }
@@ -514,6 +520,22 @@ fn known_models(api: &Api) -> String {
         (_, 0) => format!("it has {}", shown.join(", ")),
         (_, hidden) => format!("it has {} and {hidden} more", shown.join(", ")),
     }
+}
+
+/// Files that are much larger than the one in use may not fit into the memory.
+const MOST_TIMES_LARGER: u64 = 4;
+
+/// The smallest model in Ollama's list that is clearly larger than this one.
+fn next_larger(list: &Value, model: &str) -> Option<String> {
+    let models = list.get("models")?.as_array()?.iter();
+    let models =
+        models.filter_map(|model| Some((model.get("name")?.as_str()?, model.get("size")?.as_u64()?)));
+    let models: Vec<_> = models.filter(|(name, _)| !is_cloud_model(name)).collect();
+    let is_this = |name: &str| name == model || name.strip_suffix(":latest") == Some(model);
+    let (_, size) = models.iter().find(|(name, _)| is_this(name))?;
+    let is_larger = |other: u64| other > size + size / 2 && other <= size * MOST_TIMES_LARGER;
+    let others = models.iter().filter(|(_, other)| is_larger(*other));
+    others.min_by_key(|(_, other)| *other).map(|(name, _)| (*name).to_owned())
 }
 
 fn show_request(model: &str) -> Request {

@@ -165,34 +165,56 @@ impl<'a> Investigation<'a> {
         if knows == Some(true) {
             self.rule_out("The model works on this server: it answers simple questions.");
         }
-        let hint = match &self.lab.mistake {
-            Mistake::Lacks(words) if !parts::has_words(&self.chat, words) => {
-                " The words that you expected are nowhere in the request, so the model had to work them out by itself."
-            }
-            _ => "",
-        };
-        if self.is_smaller_model() {
-            return Ok(());
+        if !self.is_smaller_model() && !self.try_larger_model()? {
+            self.say_what_is_left();
         }
-        self.result.cause = Some(Cause {
-            kind: CauseKind::Model,
-            summary: format!(
-                "Nothing that was tried makes a difference, so the most likely reason is the model itself: this step is \
-                 too hard for it.{hint}"
+        Ok(())
+    }
+
+    /// Whether another model on the same server gives a good answer. Only that shows that it is about the model.
+    fn try_larger_model(&mut self) -> Result<bool, Failure> {
+        let Some(other) = self.engine.larger_model()? else { return Ok(false) };
+        let mut chat = self.chat.clone();
+        chat.extra.insert("model".to_owned(), other.clone().into());
+        let name = model_name(&other);
+        let change = format!("With {name}, a larger model that the server also has");
+        if !self.lab.may_help(&chat, &change)? {
+            self.rule_out(&format!("{name}, a larger model on this server, makes the same mistake."));
+            return Ok(false);
+        }
+        let counts = self.lab.count(&chat, &change)?;
+        if !self.judge(change, counts) {
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::Model,
+            format!(
+                "This step is too hard for the model. {name}, which is also on your server, gives a good answer to the \
+                 same request."
             ),
-        });
-        // Not a judgement about a model of this size in general, only the most likely way out.
-        let size = self
-            .engine
-            .parameters()
-            .filter(|count| *count < SMALL)
-            .map(|count| format!(" This one is small, with {} billion parameters.", billions(count)));
+            advice(FixKind::Model, &format!("Choose {name} in the app."), true),
+        );
+        Ok(true)
+    }
+
+    /// Names no cause, because everything that was tried left the mistake in place. That does not prove that it is the
+    /// model: something that affects every request looks the same.
+    fn say_what_is_left(&mut self) {
+        if let Mistake::Lacks(words) = &self.lab.mistake
+            && !parts::has_words(&self.chat, words)
+        {
+            self.rule_out(
+                "The words that you expected are nowhere in the request, so the model has to work them out by itself.",
+            );
+        }
+        let size = self.engine.parameters().filter(|count| *count < SMALL);
+        let size =
+            size.map(|count| format!(" This one is small, with {} billion parameters.", billions(count)));
         let text = format!(
-            "Ask for one small step at a time and say exactly what to do, or use a larger model.{}",
+            "Ask for one small step at a time and say exactly what to do, or try a larger model.{}",
             size.unwrap_or_default()
         );
         self.result.fix = Some(advice(FixKind::Model, &text, false));
-        Ok(())
     }
 
     /// Whether the server answers with a much smaller model than the app asks for by name. Servers with one model take
@@ -384,7 +406,8 @@ impl<'a> Investigation<'a> {
         }
         self.lab.runs = self.lab.before.1;
         self.judge(change.to_owned(), self.lab.before);
-        if is_fewer(self.lab.before, (0, self.lab.runs)) {
+        // A change gets twice as many attempts if it needs them.
+        if is_fewer(self.lab.before, (0, self.lab.runs * 2)) {
             return Ok(true);
         }
         self.blame_chance(self.lab.before.0);

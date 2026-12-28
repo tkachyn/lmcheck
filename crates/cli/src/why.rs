@@ -3,7 +3,7 @@
 use std::io::{IsTerminal, stderr};
 use std::path::{Path, PathBuf};
 
-use lmcheck_core::{CauseKind, Explanation, InvalidOption, Question, Session, Trial, clean, visibly_wrong};
+use lmcheck_core::{Explanation, InvalidOption, Question, Session, Trial, clean, visibly_wrong};
 
 use crate::arguments::{Format, WhyArguments};
 use crate::output;
@@ -153,14 +153,17 @@ fn text(
         }
         page.gap();
     } else if explanation.error.is_none() && explanation.mistake.is_some() {
-        let text = "No single change made a clear difference. More attempts can show smaller ones: --runs 20";
+        let text = "lmcheck cannot tell. None of the changes that it tried made a clear difference. It can be the \
+                    model, the wording of the question, or something that affects every request to this server. More \
+                    attempts can show smaller differences: --runs 20";
         page.labelled((STRONG, "Why"), INDENT, &[(PLAIN, text)]);
         page.gap();
     }
     write_trials(&mut page, &explanation.trials);
     if let Some(fix) = &explanation.fix {
         let tried = if fix.tried { "Tried above on your server." } else { "" };
-        page.labelled((STRONG, "Fix"), INDENT, &[(PLAIN, &clean(&fix.summary, 600)), (GOOD, tried)]);
+        let label = if explanation.cause.is_some() { "Fix" } else { "Try" };
+        page.labelled((STRONG, label), INDENT, &[(PLAIN, &clean(&fix.summary, 600)), (GOOD, tried)]);
         if let Some(command) = &fix.command {
             page.gap();
             page.line(&[(PLAIN, &" ".repeat(INDENT)), (STRONG, &clean(command, 300))]);
@@ -178,7 +181,7 @@ fn text(
         }
     }
     // Next to a cause that was found, what else was tried only distracts.
-    let is_open = explanation.cause.as_ref().is_none_or(|cause| cause.kind == CauseKind::Model);
+    let is_open = explanation.cause.is_none();
     for (index, what) in explanation.ruled_out.iter().filter(|_| is_open).enumerate() {
         let label = if index == 0 { "Checked" } else { "" };
         page.labelled((STRONG, label), INDENT, &[(PLAIN, &clean(what, 300))]);

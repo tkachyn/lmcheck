@@ -71,6 +71,11 @@ pub(crate) trait Engine {
     /// How many parameters the model has, if the server says so.
     fn parameters(&self) -> Option<u64>;
 
+    /// The next larger model that the server also has, if it says so.
+    fn larger_model(&self) -> Result<Option<String>, Failure> {
+        Ok(None)
+    }
+
     /// Settings that the server uses by itself for every request, and that change how the model picks its words.
     fn own_settings(&self) -> Vec<OwnSetting>;
 

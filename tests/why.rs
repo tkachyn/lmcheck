@@ -60,7 +60,7 @@ fn a_server_that_only_counts_its_tokens_is_enough_to_see_a_loss() {
 
     let server = FakeServer::other(healthy, |_, _| text("I cannot do that."));
     let explanation = ask(&server, careful_request(), &default_question());
-    assert_eq!(explanation.cause.unwrap().kind, CauseKind::Model);
+    assert_eq!(explanation.cause, None);
     assert!(
         explanation.ruled_out[0].starts_with("Everything that your app sent"),
         "{:?}",
@@ -122,7 +122,7 @@ fn blames_the_model_only_if_nothing_else_matters() {
     let request = json!({"messages": [{"role": "system", "content": "Be careful."}, {"role": "user", "content": "Go"}],
         "tools": [tool("read")]});
     let explanation = ask(&server, request, &default_question());
-    assert_eq!(cause(&explanation).0, CauseKind::Model);
+    assert_eq!(explanation.cause, None);
     assert_eq!(explanation.fix.unwrap().kind, FixKind::Model);
 }
 
@@ -158,7 +158,7 @@ fn words_say_what_was_wrong() {
     let expected = Question { expected: Some("just check".to_owned()), ..default_question() };
     let explanation = ask(&server, request, &expected);
     assert_eq!(explanation.mistake.unwrap().detail.unwrap(), "did not write \"just check\"");
-    assert_eq!(explanation.cause.unwrap().kind, CauseKind::Model);
+    assert_eq!(explanation.cause, None);
 }
 
 #[test]
@@ -336,7 +336,7 @@ fn a_change_that_leads_to_another_mistake_is_no_fix() {
         "tools": [read]});
     let explanation = ask(&server, request, &default_question());
     assert_eq!(explanation.mistake.as_ref().unwrap().summary, "called read without the required path");
-    assert_eq!(cause(&explanation).0, CauseKind::Model);
+    assert_eq!(explanation.cause, None);
 }
 
 #[test]
@@ -583,7 +583,7 @@ fn a_repeated_call_stays_one_when_the_earlier_one_is_changed() {
         {"role": "tool", "tool_call_id": "1", "content": "ok"}], "tools": [tool("read"), tool("write")]});
     let explanation = ask(&server, request, &default_question());
     assert_eq!(explanation.mistake.as_ref().unwrap().id, "repeated-call");
-    assert_eq!(cause(&explanation).0, CauseKind::Model, "{explanation:#?}");
+    assert_eq!(explanation.cause, None);
 }
 
 #[test]
@@ -596,7 +596,7 @@ fn what_a_model_only_thinks_is_not_its_answer() {
     let question = Question { expected: Some("42".to_owned()), ..default_question() };
     let options = Options::new("http://127.0.0.1:1").unwrap();
     let explanation = explain_with(&server, &options, &recorded, &question, &|_| {});
-    assert_eq!(cause(&explanation).0, CauseKind::Model, "{explanation:#?}");
+    assert_eq!(explanation.cause, None);
 }
 
 #[test]
@@ -666,7 +666,7 @@ fn leaving_out_a_line_keeps_the_image() {
     let request = json!({"messages": [{"role": "user", "content": content}]});
     let question = Question { wrong: Some("cat".to_owned()), ..default_question() };
     let explanation = ask(&server, request, &question);
-    assert_eq!(cause(&explanation).0, CauseKind::Model, "{explanation:#?}");
+    assert_eq!(explanation.cause, None);
 }
 
 #[test]
@@ -807,7 +807,7 @@ fn a_small_model_under_the_name_of_a_large_one_is_named() {
     assert_eq!(kind, CauseKind::OtherModel, "{explanation:#?}");
     assert!(summary.contains("qwen2.5-3b-instruct") && summary.contains("0.5 billion"), "{summary}");
     for name in ["qwen2.5-0.5b-instruct", "local"] {
-        assert_eq!(cause(&ask(&server, request(name), &question)).0, CauseKind::Model);
+        assert_eq!(ask(&server, request(name), &question).cause, None);
     }
 }
 
@@ -837,4 +837,28 @@ fn a_server_is_known_even_if_its_name_is_left_out() {
     assert!(summary.contains("fewer than your app sent"), "{summary}");
     assert!(summary.contains("line 1 of the last message of the user"), "{summary}");
     assert!(explanation.quote.unwrap().contains("<listen> 8443"));
+}
+
+#[test]
+fn a_larger_model_on_the_same_server_shows_that_it_is_about_the_model() {
+    let template =
+        |body: &Value| Ok(format!("{}{}", healthy(body)?, body["model"].as_str().unwrap_or("fake")));
+    let request = json!({"model": "fake", "messages": [{"role": "user", "content": "Who is faster?"}]});
+    let question = Question { expected: Some("Calder".to_owned()), ..default_question() };
+    for (model, is_better) in [("larger", true), ("nobody", false)] {
+        let mut server = FakeServer::llama_server(template, |prompt, _| {
+            text(if prompt.ends_with("larger") { "Calder" } else { "Osprey" })
+        });
+        if !is_better {
+            server.model = |prompt, _| text(if prompt.contains("faster") { "Osprey" } else { prompt });
+        }
+        server.is_ollama = true;
+        let explanation = ask(&server, request.clone(), &question);
+        assert_eq!(explanation.cause.is_some(), is_better, "{model}: {explanation:#?}");
+        assert_eq!(explanation.fix.unwrap().tried, is_better);
+        if let Some(cause) = explanation.cause {
+            assert_eq!(cause.kind, CauseKind::Model);
+            assert!(cause.summary.contains("larger, which is also on your server"), "{}", cause.summary);
+        }
+    }
 }

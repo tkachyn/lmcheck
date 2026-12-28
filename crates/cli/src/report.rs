@@ -4,7 +4,7 @@
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 
-use lmcheck_core::{CauseKind, Explanation, InvalidOption, clean, group};
+use lmcheck_core::{Explanation, InvalidOption, clean, group};
 
 use crate::output;
 use crate::page::{PLAIN, Page, QUIET};
@@ -77,7 +77,7 @@ fn markdown(explanation: &Explanation) -> String {
     for trial in &explanation.trials {
         text += &format!("| {} | {} of {} |\n", cell(&trial.change), trial.mistakes, trial.answers);
     }
-    let is_open = explanation.cause.as_ref().is_none_or(|cause| cause.kind == CauseKind::Model);
+    let is_open = explanation.cause.is_none();
     let notes: Vec<_> = explanation
         .ruled_out
         .iter()

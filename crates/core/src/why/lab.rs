@@ -35,6 +35,8 @@ pub(crate) struct Lab<'a> {
     pub seeds: Vec<u32>,
     /// The names that the server gave to its answers.
     pub ids: RefCell<Vec<Option<String>>>,
+    /// The answer to a request that the server refuses now, although it once answered it.
+    pub refused: RefCell<Option<ModelAnswer>>,
     pub progress: &'a dyn Fn(Progress),
 }
 
@@ -58,6 +60,7 @@ impl<'a> Lab<'a> {
             varies: false,
             seeds: Vec::new(),
             ids: RefCell::default(),
+            refused: RefCell::default(),
             progress,
         }
     }
@@ -83,10 +86,15 @@ impl<'a> Lab<'a> {
 
     /// How long the prompt for a request is, if the server says so.
     pub fn prompt_tokens(&self, chat: &Chat) -> Result<Option<u64>, Failure> {
+        Ok(self.shortest_answer(chat)?.prompt_tokens)
+    }
+
+    /// The first token of an answer, for what the server says about the prompt.
+    pub fn shortest_answer(&self, chat: &Chat) -> Result<ModelAnswer, Failure> {
         let mut chat = chat.clone();
         chat.extra.remove("max_completion_tokens");
         self.limit(&mut chat, 1);
-        Ok(self.answer(&chat, 1)?.prompt_tokens)
+        self.answer(&chat, 1)
     }
 
     /// Allows this many tokens for the answer.
@@ -152,6 +160,7 @@ impl<'a> Lab<'a> {
         if answer.refusal.is_none() || self.mistake == Mistake::Refused {
             return Ok(());
         }
+        _ = self.refused.replace(Some(answer.clone()));
         Err(match answer.status {
             404 => Failure::new(
                 ErrorCode::ModelNotAvailable,

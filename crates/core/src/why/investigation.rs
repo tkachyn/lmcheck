@@ -4,7 +4,7 @@ use super::lab::Lab;
 use super::losses::{Losses, Sight, added_tokens, into_last_message};
 use super::mistake::Mistake;
 use super::parts::{self, Unit};
-use super::refusal::explain_refusal;
+use super::refusal::{explain_length, explain_refusal};
 use super::sanity::{knows_simple_things, remembers_long_text};
 use super::search::{is_fewer, minimise};
 use super::size::{billions, size_in_name};
@@ -85,7 +85,23 @@ impl<'a> Investigation<'a> {
             }
             return losses.map_or(Ok(()), |losses| self.report_loss(&losses));
         }
-        if !self.repeat()? {
+        let is_back = match self.repeat() {
+            Err(failure) => {
+                // Newer versions of a server refuse a long conversation that older ones cut off.
+                let refused = self.lab.refused.take();
+                if !refused.is_some_and(|answer| explain_length(self.engine, &answer, self.result)) {
+                    return Err(failure);
+                }
+                self.result.also.push(
+                    "The server refuses this request now. It answered when the session was recorded, probably without \
+                     the parts that did not fit."
+                        .to_owned(),
+                );
+                return Ok(());
+            }
+            Ok(is_back) => is_back,
+        };
+        if !is_back {
             let lost = losses.map(|losses| losses.describe(&self.chat));
             self.result.also.extend(lost);
             return Ok(());

@@ -39,7 +39,12 @@ impl<'a> Sight<'a> {
         let lab = Lab::new(transport, turn, dialect, 1, progress);
         let shows = engine.cannot_render(&chat).is_none();
         if shows && may_cut(engine) {
-            let got = lab.prompt_tokens(&chat)?;
+            let answer = lab.shortest_answer(&chat)?;
+            // The prompt that the server shows would be shortened, and nobody gets it.
+            if answer.refusal.is_some() {
+                return Ok(None);
+            }
+            let got = answer.prompt_tokens;
             let shortened = got.map(|got| Shortened::find(engine, &chat, got)).transpose()?.flatten();
             return Ok(Some(Self::Prompt(engine, shortened)));
         }

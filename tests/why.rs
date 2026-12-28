@@ -872,6 +872,26 @@ fn a_server_that_refuses_the_request_now_says_nothing_about_the_model() {
 }
 
 #[test]
+fn a_server_that_now_refuses_a_long_conversation_says_how_long_it_is() {
+    let refuses = |body: &Value| match body["messages"][0]["content"].as_str() {
+        Some("Hi") if body["add_generation_prompt"].is_null() && body.get("seed").is_some() => {
+            Err("request (7274 tokens) exceeds the available context size (4096 tokens)")
+        }
+        _ => healthy(body),
+    };
+    let server = FakeServer::llama_server(refuses, |_, _| text("No."));
+    let mut recorded = session(&server, json!({"messages": [{"role": "user", "content": "Hi"}]}));
+    recorded.turns[0].answer = Some(answer(&text("No.")));
+    let question = Question { expected: Some("Yes".to_owned()), ..default_question() };
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let explanation = explain_with(&server, &options, &recorded, &question, &|_| {});
+    let (kind, summary) = cause(&explanation);
+    assert_eq!((kind, &explanation.error), (CauseKind::ContextFull, &None));
+    assert!(summary.starts_with("The conversation has 7274 tokens"), "{summary}");
+    assert!(explanation.also[0].contains("refuses this request now"));
+}
+
+#[test]
 fn words_choose_the_answer_and_must_be_in_it() {
     let server = FakeServer::llama_server(healthy, |prompt, _| {
         text(if prompt.contains("One") { "It is pip." } else { "It is uv." })

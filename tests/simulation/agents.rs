@@ -5,7 +5,9 @@ use std::cell::RefCell;
 use culp_core::{CauseKind, Explanation, Options, Question, explain_with};
 use serde_json::{Value, json};
 
-use crate::made_up::{FakeServer, answer, call, default_question, healthy, session, text, tool};
+use crate::made_up::{
+    FakeServer, MARKS, answer, call, chat_ml, default_question, healthy, session, text, tool,
+};
 use crate::{Random, Verdict, check, draw, named, read};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -92,6 +94,8 @@ struct World {
     /// How often the call is wrong with the fault, and how often without it.
     rates: (f64, f64),
     is_steady: bool,
+    /// Whether the model belongs to a known family, whose prompts can be written without the template.
+    is_known: bool,
     /// Where the guilty line is, by message and line, both counted from 1.
     guilty: Option<(usize, usize)>,
     lengths: Vec<usize>,
@@ -134,7 +138,8 @@ fn template(body: &Value) -> Result<String, &'static str> {
         body["messages"].as_array_mut().unwrap().retain(|message| message["role"] != "tool");
     }
     let added = if fault == Fault::AddedByTemplate { MISLEADING } else { "You are a helpful assistant." };
-    Ok(format!("{added}\n{}", healthy(&body)?))
+    let prompt = if current().is_known { chat_ml(&body) } else { healthy(&body) }?;
+    Ok(format!("{added}\n{prompt}"))
 }
 
 /// What the program in front of the server does.
@@ -259,14 +264,22 @@ fn world(number: u64, fault: Fault) -> (World, Value) {
     let is_steady = random.next(2) == 0;
     let rates = ([1.0, 0.95, 0.85][random.next(3)], [0.0, 0.05, 0.1][random.next(3)]);
     let temperature = if is_steady { 0.0 } else { 0.7 };
-    let world = World { fault, rates, is_steady, guilty, lengths, number };
+    let is_known = draw((number, "family")) < 0.5;
+    let world = World { fault, rates, is_steady, is_known, guilty, lengths, number };
     (world, json!({"messages": messages, "tools": tools, "temperature": temperature}))
 }
 
 fn judge(world: &World, explanation: &Explanation) -> Verdict {
     let Some(cause) = &explanation.cause else { return Verdict::Open };
+    let is_on_the_way = ![Fault::Weak, Fault::WeakWithWord, Fault::Result, Fault::Repeated, Fault::WrongRule]
+        .contains(&world.fault)
+        && world.fault != Fault::Description;
     let is_right = match world.fault {
         _ if cause.kind == CauseKind::Chance => return Verdict::Chance,
+        _ if is_on_the_way && cause.summary.starts_with("The fault lies between") => {
+            return Verdict::InPart;
+        }
+        Fault::AddedByTemplate if cause.summary.contains("in its chat template") => return Verdict::InPart,
         Fault::Result | Fault::WrongRule => {
             let named = named(&cause.summary, &world.lengths);
             let is_named = named.contains(&world.guilty.unwrap());
@@ -296,7 +309,8 @@ fn run(number: u64, fault: Fault) -> (Explanation, Verdict) {
     let options = Options::new("http://127.0.0.1:1").unwrap();
     let (world, request) = world(number, fault);
     WORLD.set(Some(world.clone()));
-    let server = FakeServer { layer, reader, ..FakeServer::llama_server(template, model) };
+    let marks = if world.is_known { MARKS } else { &[] };
+    let server = FakeServer { layer, reader, marks, ..FakeServer::llama_server(template, model) };
     let mut session = session(&server, request);
     let recorded = if fault == Fault::Unread { text("") } else { call("run", "{\"command\": \"npm test\"}") };
     session.turns[0].answer = Some(answer(&recorded));

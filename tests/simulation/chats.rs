@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use culp_core::{CauseKind, Explanation, Options, Question, explain_with};
 use serde_json::{Value, json};
 
-use crate::made_up::{FakeServer, answer, default_question, healthy, session, text, tool};
+use crate::made_up::{FakeServer, MARKS, answer, chat_ml, default_question, healthy, session, text, tool};
 use crate::{Random, Verdict, check, draw, named, read};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -29,9 +29,13 @@ enum Fault {
     LostRules,
     /// The same, but the model does as well without it, and one line is to blame.
     HarmlessLoss,
+    /// The chat template writes something of its own that confuses the model.
+    OddTemplate,
+    /// The server has a setting that it does not show.
+    HiddenSetting,
 }
 
-const FAULTS: [Fault; 10] = [
+const FAULTS: [Fault; 12] = [
     Fault::Line,
     Fault::TwoLines,
     Fault::Setting,
@@ -42,7 +46,11 @@ const FAULTS: [Fault; 10] = [
     Fault::Tool,
     Fault::LostRules,
     Fault::HarmlessLoss,
+    Fault::OddTemplate,
+    Fault::HiddenSetting,
 ];
+
+const QUIRK: &str = "<quirk>";
 
 #[derive(Debug, Clone)]
 struct World {
@@ -51,6 +59,8 @@ struct World {
     rates: (f64, f64),
     /// Whether the same request always gets the same answer.
     is_steady: bool,
+    /// Whether the model belongs to a known family, whose prompts can be written without the template.
+    is_known: bool,
     /// Where the guilty lines are, by message and line, both counted from 1, and a word that only they have.
     guilty: Vec<((usize, usize), String)>,
     /// How many lines each message has.
@@ -72,6 +82,8 @@ fn model(prompt: &str, seed: u64) -> Value {
             world.guilty.iter().any(|(_, word)| prompt.contains(word))
         }
         Fault::Setting => prompt.contains("penalty 1.4"),
+        Fault::OddTemplate => prompt.contains("~~"),
+        Fault::HiddenSetting => prompt.contains(QUIRK),
         Fault::Weak | Fault::Undecided => true,
         Fault::Forgetful => {
             let last = prompt.trim_end().rfind("Which city").unwrap_or(0);
@@ -93,12 +105,16 @@ fn model(prompt: &str, seed: u64) -> Value {
 
 fn template(body: &Value) -> Result<String, &'static str> {
     let mut body = body.clone();
-    let fault = WORLD.with_borrow(|world| world.as_ref().unwrap().fault);
+    let (fault, is_known) =
+        WORLD.with_borrow(|world| world.as_ref().map(|one| (one.fault, one.is_known)).unwrap());
     if [Fault::LostRules, Fault::HarmlessLoss].contains(&fault) && body["messages"][0]["role"] == "system" {
         body["messages"].as_array_mut().unwrap().remove(0);
     }
-    let body = &body;
-    Ok(format!("penalty {}\n{}", body["frequency_penalty"], healthy(body)?))
+    let mut prompt = if is_known { chat_ml(&body) } else { healthy(&body) }?;
+    if fault == Fault::OddTemplate {
+        prompt = prompt.replace("<|im_start|>user", "<|im_start|>~~user");
+    }
+    Ok(prompt)
 }
 
 /// A conversation of a random length with this fault in a random place.
@@ -150,6 +166,8 @@ fn world(number: u64, fault: Fault) -> (World, Value) {
         fault,
         rates: ([1.0, 0.95, 0.85][random.next(3)], [0.0, 0.05, 0.1][random.next(3)]),
         is_steady,
+        is_known: [Fault::OddTemplate, Fault::HiddenSetting].contains(&fault)
+            || draw((number, "family")) < 0.5,
         guilty,
         lengths,
         limit: length * 8 / 10,
@@ -195,6 +213,11 @@ fn judge(world: &World, explanation: &Explanation) -> Verdict {
         }
         Fault::Tool => cause.kind == CauseKind::Tools,
         Fault::LostRules => cause.kind == CauseKind::NeverArrived,
+        Fault::OddTemplate => cause.kind == CauseKind::WrongFormat,
+        Fault::HiddenSetting if cause.summary.starts_with("The fault lies between") => {
+            return Verdict::InPart;
+        }
+        Fault::HiddenSetting => cause.kind == CauseKind::Settings,
         Fault::Setting => cause.summary.contains("frequency_penalty"),
         Fault::TooLong => {
             ["too long", "distracted by the rest"].iter().any(|what| cause.summary.contains(what))
@@ -208,7 +231,10 @@ fn run(number: u64, fault: Fault) -> (Explanation, Verdict) {
     let options = Options::new("http://127.0.0.1:1").unwrap();
     let (world, request) = world(number, fault);
     WORLD.set(Some(world.clone()));
-    let server = FakeServer::llama_server(template, model);
+    let marks = if world.is_known { MARKS } else { &[] };
+    let quirk = if fault == Fault::HiddenSetting { QUIRK } else { "" };
+    let settings = |body: &Value| format!("\npenalty {}", body["frequency_penalty"]);
+    let server = FakeServer { marks, quirk, settings, ..FakeServer::llama_server(template, model) };
     let mut session = session(&server, request);
     session.turns[0].answer = Some(answer(&text("It is Oslo.")));
     let question = Question { expected: Some("Zurich".to_owned()), ..default_question() };

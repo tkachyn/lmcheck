@@ -41,6 +41,8 @@ pub struct FakeServer {
     pub stop_words: &'static [&'static str],
     /// What unusual settings for sampling do to the model, as words at the end of what it reads.
     pub quirk: &'static str,
+    /// What the settings of a request do to the model, as words that it reads.
+    pub settings: fn(&Value) -> String,
     pub is_ollama: bool,
     pub is_other: bool,
     /// Whether a program in front of the server leaves out the server's name.
@@ -81,6 +83,7 @@ impl FakeServer {
             own_template: "ORIGINAL",
             stop_words: &[],
             quirk: "",
+            settings: |_| String::new(),
             is_ollama: false,
             is_other: false,
             is_nameless: false,
@@ -185,8 +188,10 @@ impl FakeServer {
                     }
                     let fits = !self.is_ollama || !self.drops_oldest;
                     let prompt = if fits { prompt } else { fitting(&prompt, self.usual_context).to_owned() };
-                    let model =
-                        (self.model)(&(prompt.clone() + self.quirk), body["seed"].as_u64().unwrap_or(1));
+                    let model = (self.model)(
+                        &(prompt.clone() + self.quirk + &(self.settings)(&body)),
+                        body["seed"].as_u64().unwrap_or(1),
+                    );
                     let count = tokens(&written(&model));
                     let mut message = (self.reader)(model);
                     if body["stream"] == true {
@@ -216,7 +221,7 @@ impl FakeServer {
             }
             "/completion" => {
                 let quirk = if body["repeat_penalty"] == 1.0 { "" } else { self.quirk };
-                let prompt = body["prompt"].as_str().unwrap().to_owned() + quirk;
+                let prompt = body["prompt"].as_str().unwrap().to_owned() + quirk + &(self.settings)(&body);
                 let message = (self.model)(&prompt, body["seed"].as_u64().unwrap());
                 (200, json!({"content": "", "tokens": written(&message).bytes().collect::<Vec<_>>()}))
             }
@@ -359,6 +364,23 @@ pub fn healthy(body: &Value) -> Result<String, &'static str> {
     Ok(tools
         .chain(messages.map(|message| format!("{}{}\n", words(&message["content"]), message["tool_calls"])))
         .collect())
+}
+
+/// The marks of a common family of models, and its way to write a conversation.
+pub const MARKS: &[&str] = &["<|im_start|>", "<|im_end|>"];
+
+pub fn chat_ml(body: &Value) -> Result<String, &'static str> {
+    let tools = body["tools"].as_array().into_iter().flatten().map(|tool| format!("{tool}\n"));
+    let messages = body["messages"].as_array().unwrap().iter();
+    let messages = messages.map(|message| {
+        format!(
+            "<|im_start|>{}\n{}{}<|im_end|>\n",
+            message["role"].as_str().unwrap(),
+            message["content"].as_str().unwrap_or_default(),
+            message.get("tool_calls").map(Value::to_string).unwrap_or_default()
+        )
+    });
+    Ok(tools.chain(messages).collect::<String>() + "<|im_start|>assistant\n")
 }
 
 pub fn text(text: &str) -> Value {

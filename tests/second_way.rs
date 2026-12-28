@@ -5,24 +5,10 @@
 mod made_up;
 
 use culp_core::{CauseKind, Explanation};
-use made_up::{FakeServer, ask, call, cause, expected, say, text, tool};
+use made_up::{FakeServer, MARKS, ask, call, cause, chat_ml, expected, say, text, tool};
 use serde_json::{Value, json};
 
-const MARKS: &[&str] = &["<|im_start|>", "<|im_end|>"];
 const SECOND: &str = "On a second way to the model: without the template and the settings of the server";
-
-fn chat_ml(body: &Value) -> Result<String, &'static str> {
-    let tools = body["tools"].as_array().into_iter().flatten().map(|tool| format!("{tool}\n"));
-    let messages = body["messages"].as_array().unwrap().iter();
-    let messages = messages.map(|message| {
-        format!(
-            "<|im_start|>{}\n{}<|im_end|>\n",
-            message["role"].as_str().unwrap(),
-            message["content"].as_str().unwrap()
-        )
-    });
-    Ok(tools.chain(messages).collect::<String>() + "<|im_start|>assistant\n")
-}
 
 fn server(template: fn(&Value) -> Result<String, &'static str>, model: fn(&str, u64) -> Value) -> FakeServer {
     FakeServer { marks: MARKS, ..FakeServer::llama_server(template, model) }

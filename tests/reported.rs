@@ -208,7 +208,7 @@ const WANTED: [(&str, Option<CauseKind>, &str); 80] = [
         Some(CauseKind::Conversation),
         "the arguments of the tool call in message 3 and line 2 of message 4",
     ),
-    ("escaped twice, expected", Some(CauseKind::WrongFormat), "in its chat template"),
+    ("escaped twice, expected", Some(CauseKind::WrongFormat), "a changed version of line 2 of message 4"),
     ("healthy, and the call has these words", None, ""),
     (
         "long prompt, none",

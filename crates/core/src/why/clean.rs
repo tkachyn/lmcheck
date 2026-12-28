@@ -74,25 +74,53 @@ impl Investigation<'_> {
         })
     }
 
-    /// For a fault on the way that nothing explains: whether it is the form of the conversation or the settings.
+    /// For a fault on the way that nothing explains: whether it lies in how the server reads the answer, in the form of
+    /// the conversation or in the settings.
     pub(super) fn blame_way(&mut self) -> Result<bool, Failure> {
         let (Some(is_fine), Some((family, thinks))) = (self.judge_of_clean_way(), self.family()?) else {
             return Ok(false);
         };
+        let prompt = self.engine.render(&self.chat)?.ok();
+        let mut usual = self.lab.before;
+        if let Some(prompt) = &prompt {
+            let change = "The same prompt, without what the server makes of the answer";
+            let same = self.lab.count_with(change, |seed| {
+                let varied = parts::varied_prompt(&self.chat, prompt, seed);
+                self.is_wrong_after(varied.as_deref().unwrap_or(prompt), seed, false, &is_fine)
+            })?;
+            self.note(change, same);
+            usual = (usual.0 + same.0, usual.1 + same.1);
+            if is_fewer(self.lab.before, same) {
+                if !self.is_back()? {
+                    return Ok(false);
+                }
+                self.conclude(
+                    CauseKind::AnswerChanged,
+                    "The model gives a good answer, but the server makes something else of it.".to_owned(),
+                    advice(
+                        FixKind::Option,
+                        "Update the server, or use a chat template that its reader for tool calls knows.",
+                        false,
+                    ),
+                );
+                return Ok(true);
+            }
+        }
         let change = "Only the form of the conversation is another one";
         let form =
             self.lab.count_with(change, |seed| self.is_wrong_there(family, thinks, seed, false, &is_fine))?;
         self.note(change, form);
-        let helps_form = is_fewer(self.lab.before, form);
+        // If the same prompt was already better, a small difference says nothing about the form.
+        let helps_form = is_fewer(usual, form);
         let mut helps_settings = false;
-        if !helps_form && let Ok(prompt) = self.engine.render(&self.chat)? {
+        if !helps_form && let Some(prompt) = &prompt {
             let change = "Only the settings are other ones";
             let settings = self.lab.count_with(change, |seed| {
-                let varied = parts::varied_prompt(&self.chat, &prompt, seed);
-                self.is_wrong_after(varied.as_deref().unwrap_or(&prompt), seed, true, &is_fine)
+                let varied = parts::varied_prompt(&self.chat, prompt, seed);
+                self.is_wrong_after(varied.as_deref().unwrap_or(prompt), seed, true, &is_fine)
             })?;
             self.note(change, settings);
-            helps_settings = is_fewer(self.lab.before, settings);
+            helps_settings = is_fewer(usual, settings);
         }
         if !self.is_back()? {
             return Ok(false);
@@ -105,7 +133,18 @@ impl Investigation<'_> {
                 }
             }
         }
-        let (kind, summary, fix) = if helps_form {
+        let changed = prompt.as_deref().map_or_else(Vec::new, |prompt| missing_lines(&self.chat, prompt));
+        let (kind, summary, fix) = if helps_form && !changed.is_empty() {
+            (
+                CauseKind::WrongFormat,
+                &*format!(
+                    "The model gets a changed version of {}. The change is made by the chat template of the server, or by a \
+                     program in front of it. The same conversation without a change gets a good answer.",
+                    parts::brief_names(&self.chat, &changed)
+                ),
+                self.engine.fix(&Remedy::CorrectTemplate),
+            )
+        } else if helps_form {
             (
                 CauseKind::WrongFormat,
                 "The fault lies in how the server writes the conversation for the model, in its chat template. The same \
@@ -209,6 +248,27 @@ impl Investigation<'_> {
             });
         Ok(Some((found, is_quiet && knows_thoughts(self.engine, found)?)))
     }
+}
+
+/// The lines of the messages that are not in the prompt as they were written.
+fn missing_lines(chat: &Chat, prompt: &str) -> Vec<Unit> {
+    let mut found = Vec::new();
+    for (index, message) in chat.messages.iter().enumerate() {
+        let text = text_of(message).unwrap_or_default();
+        let is_missing = |line: &str| !prompt.contains(line.trim());
+        let missing: Vec<_> = text.lines().map(is_missing).collect();
+        if missing.iter().all(|is_missing| *is_missing) && !missing.is_empty() {
+            found.push(Unit::Message(index));
+            continue;
+        }
+        for (line, _) in missing.iter().enumerate().filter(|(_, is_missing)| **is_missing) {
+            match found.last_mut() {
+                Some(Unit::Lines(same, _, end)) if *same == index && *end == line => *end += 1,
+                _ => found.push(Unit::Lines(index, line, line + 1)),
+            }
+        }
+    }
+    found
 }
 
 fn knows_thoughts(engine: &dyn Engine, family: Family) -> Result<bool, Failure> {

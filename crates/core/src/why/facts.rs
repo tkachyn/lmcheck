@@ -5,11 +5,11 @@ use serde_json::Value;
 use super::CauseKind;
 use super::investigation::{Investigation, advice};
 use super::mistake::{Mistake, Problem, is_tool};
-use super::parts;
+use super::parts::{self, Unit};
 use super::suspects::contradiction;
 use crate::report::FixKind;
 use crate::session::{role, text_of};
-use crate::text::clean;
+use crate::text::{clean, mentions};
 
 /// What JavaScript makes of an object.
 const OBJECT: &str = "[object Object]";
@@ -42,6 +42,31 @@ impl Investigation<'_> {
             fix.kind = FixKind::Request;
             fix.needs_restart = false;
         }
+    }
+
+    /// Whether an answer without a tool only repeats numbers from earlier in the conversation. Then the model did not need a
+    /// tool, and a long search would look for the cause of a good answer.
+    pub(super) fn is_known_already(&mut self) -> bool {
+        let (Mistake::NoTool, Some(recorded)) = (&self.lab.mistake, &self.lab.recorded) else { return false };
+        let last = parts::question(&self.chat);
+        let asked = last.and_then(|index| text_of(self.chat.messages.get(index)?)).unwrap_or_default();
+        let numbers = numbers_in(&recorded.text).into_iter().filter(|number| !mentions(&asked, number));
+        let place_of = |number: &str| {
+            let earlier = self.chat.messages.iter().enumerate().filter(|(index, _)| Some(*index) != last);
+            earlier.rev().find_map(|(index, message)| {
+                let line = text_of(message)?.lines().position(|line| mentions(line, number))?;
+                Some(Unit::Lines(index, line, line + 1))
+            })
+        };
+        let places: Option<Vec<Unit>> = numbers.map(|number| place_of(&number)).collect();
+        let Some(place) = places.and_then(|places| places.into_iter().next()) else { return false };
+        self.result.also.push(format!(
+            "The model answered without a tool, and what it says is already in the conversation, such as in {}. If it \
+             should have used one all the same, name the tool with --expected.",
+            parts::names(&self.chat, &[place])
+        ));
+        self.is_known = true;
+        true
     }
 
     /// Names two lines that say the same with different values, if the model took the wrong one.
@@ -201,6 +226,14 @@ impl Investigation<'_> {
     }
 }
 
+/// The numbers in a text that hardly anybody writes by chance, such as prices, times and dates.
+fn numbers_in(text: &str) -> Vec<String> {
+    let is_part = |letter: char| letter.is_ascii_digit() || ".,:-/".contains(letter);
+    let numbers = text.split(|letter: char| !is_part(letter));
+    let numbers = numbers.map(|number| number.trim_matches(|letter: char| !letter.is_ascii_digit()));
+    numbers.filter(|number| number.len() > 1).map(str::to_owned).collect()
+}
+
 /// Whether a number has more digits than most programs keep.
 fn is_long_number(words: &str) -> bool {
     words.len() > 15 && words.chars().all(|letter| letter.is_ascii_digit())
@@ -228,7 +261,13 @@ fn gap(text: &str) -> Option<Gap> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Gap, gap};
+    use super::{Gap, gap, numbers_in};
+
+    #[test]
+    fn finds_the_numbers_that_nobody_writes_by_chance() {
+        assert_eq!(numbers_in("1. It is 10.00 GBP, until 17:42 (platform 3)."), ["10.00", "17:42"]);
+        assert!(numbers_in("Step 2 - done.").is_empty());
+    }
 
     #[test]
     fn sees_a_result_without_data() {

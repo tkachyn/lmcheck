@@ -60,6 +60,8 @@ pub(crate) struct Investigation<'a> {
     recorded: Option<ModelAnswer>,
     /// Whether it was measured that the model gets everything.
     has_arrived: bool,
+    /// Whether an answer without a tool only repeats what was said before.
+    pub(super) is_known: bool,
     /// Whether the model also makes the mistake if it gets the prompt without a chat API.
     pub(super) has_mistake_in_prompt: Cell<bool>,
     question: &'a Question,
@@ -123,6 +125,7 @@ impl<'a> Investigation<'a> {
             earlier,
             recorded,
             has_arrived: false,
+            is_known: false,
             has_mistake_in_prompt: Cell::new(false),
             question,
             helps: None,
@@ -148,7 +151,7 @@ impl<'a> Investigation<'a> {
         }
         let is_by_request =
             self.result.cause.as_ref().is_none_or(|cause| cause.kind == CauseKind::Conversation);
-        if self.lab.mistake == Mistake::NoTool && is_by_request {
+        if self.lab.mistake == Mistake::NoTool && is_by_request && !self.is_known {
             if self.result.cause.is_none()
                 && let Some(fix) = self.result.fix.as_mut().filter(|fix| !fix.tried)
             {
@@ -254,6 +257,7 @@ impl<'a> Investigation<'a> {
             || self.restore_own_rules()?
             || self.search_settings()?
             || self.search_own_settings()?
+            || self.is_known_already()
             // A model that keeps so little of its numbers is under suspicion, and everything else would take long with it.
             || (self.is_very_small() && self.is_damaged()?)
             // Few answers, and often most of the prompt stays the same, which matters if a prompt takes a minute.

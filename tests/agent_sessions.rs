@@ -658,3 +658,14 @@ fn a_part_of_the_prompt_with_nothing_in_it_is_found() {
     let explanation = explain("I had 2 meals of 30 pounds. How much is that?");
     assert_eq!(explanation.cause, None, "{explanation:#?}");
 }
+
+#[test]
+fn an_answer_that_needed_no_tool_is_explained_at_once() {
+    let server = FakeServer::llama_server(healthy, |_, _| text("A day pass is 10.50 pounds."));
+    let rules = "You help in a climbing gym.\n- Day pass: 10.50 pounds\n- Shoes: 4 pounds";
+    let request = agent(rules, "How much is a day pass?", Vec::new());
+    let explanation = ask(&server, &request, &text("A day pass is 10.50 pounds."), &default_question());
+    assert_eq!((&explanation.cause, &explanation.fix), (&None, &None));
+    assert!(explanation.also[0].contains("such as in line 2 of the system prompt"), "{explanation:#?}");
+    assert_eq!(explanation.also.len(), 1);
+}

@@ -186,18 +186,19 @@ fn placeholder(text: &str) -> Option<String> {
     let is_constant = |name: &str| {
         name.len() > 2 && name.chars().all(|letter| letter.is_ascii_uppercase() || letter == '_')
     };
-    let forms: [(&str, &str, &dyn Fn(&str) -> bool); 3] =
-        [("{{", "}}", &is_plain), ("${", "}", &is_constant), ("{", "}", &is_constant)];
+    // Between two braces every plain name counts. After one brace only a constant does: the rest can be code.
+    let forms = [("{{", "}}", false), ("${", "}", true), ("{", "}", true)];
     let mut is_code = false;
     for line in text.lines() {
         is_code ^= line.trim_start().starts_with("```");
         if is_code || line.contains('`') {
             continue;
         }
-        for (start, end, is_name) in forms {
+        for (start, end, needs_constant) in forms {
             let found = line.split(start).skip(1).find_map(|rest| {
                 let (name, _) = rest.split_once(end)?;
-                is_name(name.trim()).then(|| format!("{start}{name}{end}"))
+                let is_name = if needs_constant { is_constant(name.trim()) } else { is_plain(name.trim()) };
+                is_name.then(|| format!("{start}{name}{end}"))
             });
             if found.is_some() {
                 return found;

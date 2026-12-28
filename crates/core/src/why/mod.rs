@@ -311,6 +311,8 @@ fn investigate(
             _ => "the answer already has the words that you expected",
         }));
     }
+    // From here on, it is worth waiting for.
+    progress(Progress::Step("looking at the server"));
     options.model = options.model.or_else(|| any.model().map(str::to_owned));
     let mut engine = detect_any(transport, &options)?;
     if engine.context().is_ok_and(|context| context.overflow == Overflow::DropsOldest)

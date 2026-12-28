@@ -3,7 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use lmcheck_core::{Progress, Session, clean};
+use lmcheck_core::{Progress, Session, Turn, clean};
 
 use crate::arguments::WhyArguments;
 use crate::page::{FAULT, GOOD, PLAIN, Page, QUIET, STRONG};
@@ -35,10 +35,10 @@ pub struct SearchLog {
 impl SearchLog {
     /// `number` is the answer that is looked at.
     pub fn new(session: &Session, number: usize, arguments: &WhyArguments, terminal: Terminal) -> Self {
-        let took_ms = session.turns.get(number - 1).map_or(0, |turn| turn.duration_ms);
+        let turn = session.turns.get(number - 1);
         let intro = chosen(session, number, terminal.width)
             + "\n"
-            + &announce(took_ms, arguments.minutes(), terminal.width);
+            + &announce(turn, arguments.minutes(), terminal.width);
         Self {
             width: terminal.width,
             column: Cell::new(0),
@@ -118,8 +118,12 @@ impl SearchLog {
     }
 }
 
-/// Says how long it can take, if an answer takes as long as `took_ms`.
-fn announce(took_ms: u64, minutes: u64, width: usize) -> String {
+/// Says how long it can take to get answers like this one.
+fn announce(turn: Option<&Turn>, minutes: u64, width: usize) -> String {
+    let took_ms = turn.map_or(0, |turn| turn.duration_ms);
+    // A server keeps the beginning of the last prompt, so it does not have to read all of it again.
+    let pace = turn.and_then(|turn| turn.answer.as_ref()?.pace);
+    let again_ms = pace.map_or(took_ms, |pace| pace.written_ms + pace.read_ms / 2);
     let mut page = Page::new(width);
     let took = if took_ms > 0 { format!(", which took {} before", seconds(took_ms)) } else { String::new() };
     let plural = if minutes == 1 { "" } else { "s" };
@@ -128,11 +132,11 @@ fn announce(took_ms: u64, minutes: u64, width: usize) -> String {
          minute{plural} at the latest."
     );
     page.text(&[(PLAIN, &text)]);
-    let answers = (minutes * 60_000).checked_div(took_ms).unwrap_or(u64::MAX);
+    let answers = (minutes * 60_000).checked_div(again_ms).unwrap_or(u64::MAX);
     if answers < ENOUGH_ANSWERS {
         let text = format!(
-            "That is time for about {answers} answers like the first one. The search can need more: --minutes {}",
-            (took_ms * MANY_ANSWERS).div_ceil(60_000)
+            "That is time for about {answers} more answers. A search can need more than that: --minutes {}",
+            (again_ms * MANY_ANSWERS).div_ceil(60_000)
         );
         page.gap();
         page.text(&[(PLAIN, &text)]);

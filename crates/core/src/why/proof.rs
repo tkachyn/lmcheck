@@ -8,7 +8,7 @@ use std::cell::RefCell;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::controls::Reason;
 use super::edits::{Change, Idea};
@@ -18,7 +18,7 @@ use super::mistake::{Mistake, contains, is_tool};
 use super::parts::{self, Unit};
 use super::search::is_fewer;
 use super::{Explanation, Trial};
-use crate::engine::Chat;
+use crate::engine::{Chat, is_usual};
 use crate::http::Failure;
 use crate::report::{ErrorCode, RunError};
 use crate::session::{ModelAnswer, role};
@@ -233,6 +233,9 @@ impl Investigation<'_> {
         }
         let words = Words::of(changes);
         if words.added.is_empty() {
+            if let Some(finding) = self.find_help(chat, changes)? {
+                return Ok(finding);
+            }
             // Other words in place of an earlier answer would still be an answer, and models go on as they began.
             let is_answer = |change: &Change| {
                 let Change::Gone(Unit::Message(index)) = change else { return false };
@@ -245,7 +248,7 @@ impl Investigation<'_> {
         }
         let only_adds = words.removed.is_empty()
             && !changes.iter().any(|change| {
-                matches!(change, Change::Gone(_) | Change::Value | Change::Setting(_) | Change::Moved)
+                matches!(change, Change::Gone(_) | Change::Value | Change::Setting(_) | Change::Moved { .. })
             });
         // Whether it matters what the new words say.
         let is_any_text_enough = match idea.with_filler() {
@@ -295,6 +298,50 @@ impl Investigation<'_> {
             }
         }
         Ok(Finding::new(Verdict::Likely, CAUSE))
+    }
+
+    /// Whether the change only pushes the model in the right direction, and nothing was wrong before.
+    fn find_help(&mut self, chat: &Chat, changes: &[Change]) -> Result<Option<Finding>, Failure> {
+        let helps = |text: &str| Ok(Some(Finding::failed(Control::OnlyAdds, text)));
+        if changes.iter().all(|change| matches!(change, Change::Moved { is_result: false })) {
+            return helps(
+                "The same words help at another place. Models follow some places more than others, so this does not show that \
+                 the old place was wrong.",
+            );
+        }
+        let names = changes.iter().map(|change| match change {
+            Change::Setting(name) if name != "num_ctx" => Some(format!("/{name}")),
+            _ => None,
+        });
+        let Some(names) = names.collect::<Option<Vec<_>>>() else { return Ok(None) };
+        let (old, new) = (Value::Object(self.chat.extra.clone()), Value::Object(chat.extra.clone()));
+        let is_push = |name: &&String| {
+            let last = name.rsplit('/').next().unwrap_or_default();
+            new.pointer(name).is_some_and(|value| !is_usual(last, value))
+        };
+        let pushes: Vec<_> = names.iter().filter(is_push).collect();
+        if pushes.is_empty() {
+            return Ok(None);
+        }
+        if pushes.iter().any(|name| old.pointer(name).is_none()) {
+            return helps(
+                "Your app had not sent this setting, so nothing about it was wrong. It helps, and the cause is still open.",
+            );
+        }
+        // If the old value is to blame, the answer is also good without any.
+        let edits: Vec<_> = names.iter().map(|name| json!({"set": name})).collect();
+        let without = Idea::parse(&json!({"edits": edits}).to_string());
+        let without = without.and_then(|idea| idea.apply(&self.chat));
+        let Ok((without, _)) = without else { return Ok(None) };
+        if self.are_usually_right("Without the setting, in place of the new value", &[without])?
+            == Some(false)
+        {
+            return helps(
+                "Without the setting, the mistake stays. So it is the new value that helps, and not the old one that was \
+                 wrong.",
+            );
+        }
+        Ok(None)
     }
 
     fn make(&self, idea: &Idea) -> Result<(Chat, Vec<Change>), Failure> {

@@ -135,6 +135,13 @@ pub(crate) struct Chat {
     pub context: Option<u64>,
 }
 
+/// Whether a setting has the value with which it does nothing, or that all servers use.
+pub(crate) fn is_usual(name: &str, value: &Value) -> bool {
+    Writing::usual()
+        .get(name)
+        .is_some_and(|usual| usual == value || usual.as_f64() == value.as_f64() && usual.is_number())
+}
+
 impl Writing {
     /// Usual values for all settings except for the temperature, in the words that both engines share.
     fn usual() -> Map<String, Value> {

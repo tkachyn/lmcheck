@@ -44,7 +44,16 @@ pub(crate) fn lost_tools(earlier: &[Turn], turn: &Turn) -> Option<(usize, Vec<Va
     earlier.iter().enumerate().rev().take(LOOKED_AT).find_map(|(index, before)| {
         let old = before.chat();
         let lost: Vec<_> = old.tools.iter().filter(|tool| !is_there(tool)).cloned().collect();
-        let is_same = before.model() == turn.model() && goes_on(&old.messages, &new.messages);
+        // Agents give their helpers other tools, and a request for a summary needs none.
+        let said = |messages: Vec<Value>| -> Vec<Value> {
+            messages.into_iter().filter(|message| !is_rules(message)).collect()
+        };
+        let (old_words, new_words) = (said(old.messages), said(new.messages.clone()));
+        let has_new_task = new_words.iter().skip(old_words.len()).any(|message| role(message) == "user");
+        let is_same = before.model() == turn.model()
+            && !old_words.is_empty()
+            && starts_with(&new_words, &old_words)
+            && !has_new_task;
         (is_same && !lost.is_empty()).then_some((index + 1, lost))
     })
 }

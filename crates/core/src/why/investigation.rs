@@ -493,12 +493,13 @@ impl<'a> Investigation<'a> {
     /// Names no cause, because everything that was tried left the mistake in place. That does not prove that it is the
     /// model: something that affects every request looks the same.
     fn say_what_is_left(&mut self) {
-        /// Whether these words are a name that nobody can work out or know from elsewhere, such as "P-4417".
-        fn is_code_name(words: &str) -> bool {
-            let has = |is: fn(char) -> bool| words.chars().any(is);
-            !has(char::is_whitespace)
-                && has(char::is_alphabetic)
-                && (has(|letter| letter.is_ascii_digit()) && words.len() > 3 || has(|letter| letter == '_'))
+        /// Whether these words are a number that somebody once gave to a thing, such as "P-4417". Nobody can work it out.
+        fn is_code(words: &str) -> bool {
+            let is_number = |part: &str| part.len() > 2 && part.chars().all(|letter| letter.is_ascii_digit());
+            let parts = || words.split('-');
+            !words.contains(char::is_whitespace)
+                && parts().any(is_number)
+                && parts().any(|part| part.contains(char::is_alphabetic))
         }
 
         if let Mistake::Lacks(words) = &self.lab.mistake
@@ -507,7 +508,7 @@ impl<'a> Investigation<'a> {
             // With tools, the model could have looked for it.
             let can_ask = !self.chat.tools.is_empty()
                 && self.lab.recorded.as_ref().is_some_and(|answer| answer.calls.is_empty());
-            let is_unknown = is_code_name(words) && !can_ask;
+            let is_unknown = is_code(words) && !can_ask && !has_images(&self.chat.messages);
             self.rule_out(
                 "The words that you expected are nowhere in the request, so the model has to work them out by itself.",
             );

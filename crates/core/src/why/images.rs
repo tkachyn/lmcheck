@@ -8,18 +8,17 @@ use crate::Progress;
 use crate::engine::Chat;
 use crate::http::Failure;
 use crate::report::{Fix, FixKind};
-use crate::session::{has_images, role};
+use crate::session::role;
 
-/// Even small models take dozens of tokens for an image. Less is probably only a word that stands in its place.
-const LEAST: u64 = 16;
+/// Tokens that a new message can take without its image.
+const MESSAGE: u64 = 16;
 /// How many messages with images are looked at, from the end.
 const MOST: usize = 4;
 
 impl Investigation<'_> {
     /// Whether the prompt has the same length without an image. This takes no whole answer.
     pub(super) fn is_image_lost(&mut self) -> Result<bool, Failure> {
-        let images = |message: &Value| has_images(std::slice::from_ref(message));
-        let places = self.chat.messages.iter().enumerate().rev().filter(|(_, message)| images(message));
+        let places = self.chat.messages.iter().enumerate().rev().filter(|(_, message)| has_image(message));
         let places: Vec<usize> = places.map(|(index, _)| index).take(MOST).collect();
         if places.is_empty() {
             return Ok(false);
@@ -27,28 +26,23 @@ impl Investigation<'_> {
         self.say(Progress::Step("looking whether the images reach the model"));
         let Some(whole) = self.lab.prompt_tokens(&self.chat)? else { return Ok(false) };
         let mut lost = Vec::new();
-        let mut short = None;
         for index in places {
             let Some(rest) = self.lab.prompt_tokens(&without_images(&self.chat, index))? else {
                 return Ok(false);
             };
             // Some servers count only what they had not read before, and then this says nothing.
-            match whole.checked_sub(rest).filter(|_| rest > 0) {
-                Some(0) => lost.push(index),
-                Some(tokens) if tokens < LEAST => short = Some((index, tokens)),
-                _ => {}
+            if rest > 0 && rest == whole {
+                lost.push(index);
             }
         }
-        if let Some((index, tokens)) = short {
-            self.result.also.push(format!(
-                "The model got only {tokens} tokens for the image in {}, which is too little to see anything. The server may \
-                 have put a word in its place.",
-                parts::name_of_message(&self.chat, index)
-            ));
-        } else if lost.is_empty() {
-            self.rule_out("The images reached the model: the prompt is much shorter without them.");
+        let Some(&last) = lost.first() else {
+            self.rule_out("The images reached the model: the prompt is shorter without them.");
+            return Ok(false);
+        };
+        if self.arrives_alone(last)? {
+            // The conversation is too long, and that is looked at next.
+            return Ok(false);
         }
-        let Some(&last) = lost.first() else { return Ok(false) };
         let name = parts::name_of_message(&self.chat, last);
         let summary =
             format!("The image in {name} never reached the model: the prompt is as long without it.");
@@ -62,11 +56,24 @@ impl Investigation<'_> {
         Ok(true)
     }
 
+    /// Whether the same image of the user arrives without the rest of the conversation, which was too long then.
+    fn arrives_alone(&self, index: usize) -> Result<bool, Failure> {
+        let Some(message) = self.chat.messages.get(index).filter(|message| role(message) == "user") else {
+            return Ok(false);
+        };
+        let mut message = message.clone();
+        parts::set_text(&mut message, "The image:");
+        let alone = Chat { messages: vec![message], tools: Vec::new(), ..self.chat.clone() };
+        let (with, without) =
+            (self.lab.prompt_tokens(&alone)?, self.lab.prompt_tokens(&without_images(&alone, 0))?);
+        Ok(with.zip(without).is_some_and(|(with, without)| with > without))
+    }
+
     /// Some servers leave out only the images in the results of tools.
     fn other_place(&self, index: usize, whole: u64) -> Result<Fix, Failure> {
         if self.chat.messages.get(index).is_some_and(|message| role(message) != "user") {
             let moved = self.lab.prompt_tokens(&with_images_of_user(&self.chat, index))?;
-            if moved.is_some_and(|tokens| tokens >= whole + LEAST) {
+            if moved.is_some_and(|tokens| tokens > whole + MESSAGE) {
                 let text =
                     "Send the image in a message of the user, after this one. There the server passes it on.";
                 return Ok(advice(FixKind::Request, text, true));
@@ -80,7 +87,6 @@ impl Investigation<'_> {
 
 /// Takes the images out of a message and returns them, the pieces of its content first.
 fn take_images(message: &mut Value) -> (Vec<Value>, Option<Value>) {
-    let is_image = |piece: &Value| piece.get("text").is_none();
     let mut pieces = Vec::new();
     if let Some(Value::Array(content)) = message.get_mut("content") {
         pieces = content.iter().filter(|piece| is_image(piece)).cloned().collect();
@@ -90,6 +96,17 @@ fn take_images(message: &mut Value) -> (Vec<Value>, Option<Value>) {
         }
     }
     (pieces, message.as_object_mut().and_then(|message| message.shift_remove("images")))
+}
+
+fn has_image(message: &Value) -> bool {
+    let pieces = message.get("content").and_then(Value::as_array).into_iter().flatten();
+    message.get("images").and_then(Value::as_array).is_some_and(|images| !images.is_empty())
+        || pieces.into_iter().any(is_image)
+}
+
+/// Apps also send thoughts, sounds and files as pieces of a message.
+fn is_image(piece: &Value) -> bool {
+    piece.get("type").and_then(Value::as_str).is_some_and(|kind| kind.contains("image"))
 }
 
 fn without_images(chat: &Chat, index: usize) -> Chat {

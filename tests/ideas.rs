@@ -235,3 +235,63 @@ fn earlier_answers_can_be_the_cause_as_a_whole() {
     let attempt = try_edits(&server, &request, &expected("weather"), &edits);
     assert_eq!(result(&attempt), (Verdict::Likely, None), "{attempt:#?}");
 }
+
+/// With a setting that forces the good answer, or with the rules at another place, nothing is said about what was wrong.
+#[test]
+fn a_push_in_the_right_direction_is_no_cause() {
+    let mut server = FakeServer::llama_server(healthy, |prompt, _| {
+        if prompt.contains("FORCED") { call("read", "{\"path\": \"a\"}") } else { text("From memory: 7.") }
+    });
+    server.settings = |body| if body["tool_choice"] == "required" { "FORCED" } else { "" }.to_owned();
+    let request = json!({"tools": [tool("read")],
+        "messages": [say("system", "Answer from memory."), say("user", "What is in a?")]});
+    let forced = json!([{"set": "tool_choice", "to": "required"}]);
+    let attempt = try_edits(&server, &request, &expected("read"), &forced);
+    assert_eq!(result(&attempt), (Verdict::Helps, Some(Control::OnlyAdds)), "{attempt:#?}");
+
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_last = prompt.find("Be brief") > prompt.find("What");
+        text(if is_last { "Short." } else { "A long talk." })
+    });
+    let request = json!({"messages": [say("system", "Be brief."), say("user", "What is up?")]});
+    let moved = json!([{"move": "m1", "after": "m2"}]);
+    let attempt = try_edits(&server, &request, &wrong("long"), &moved);
+    assert_eq!(result(&attempt), (Verdict::Helps, Some(Control::OnlyAdds)), "{attempt:#?}");
+}
+
+#[test]
+fn another_value_is_a_cause_only_if_the_old_one_did_harm() {
+    let mut server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("HARM") { "It leaves at 6." } else { "It leaves at 14:20." })
+    });
+    let request = with_top_k(3);
+    let edits = json!([{"set": "top_k", "to": 20}]);
+    server.settings = |body| if body["top_k"] == 3 { "HARM" } else { "" }.to_owned();
+    let attempt = try_edits_as(&server, &request, "It leaves at 6.", &edits);
+    assert_eq!(result(&attempt), (Verdict::Likely, None), "{attempt:#?}");
+    server.settings = |body| if body["top_k"] == 20 { "" } else { "HARM" }.to_owned();
+    let attempt = try_edits_as(&server, &request, "It leaves at 6.", &edits);
+    assert_eq!(result(&attempt), (Verdict::Helps, Some(Control::OnlyAdds)), "{attempt:#?}");
+}
+
+fn with_top_k(top_k: u32) -> Value {
+    let mut request = ferry();
+    request["top_k"] = top_k.into();
+    request
+}
+
+fn try_edits_as(server: &FakeServer, request: &Value, recorded: &str, edits: &Value) -> Attempt {
+    try_turns(server, vec![turn(request.clone(), answer(&text(recorded)))], &expected("14:20"), edits)
+}
+
+#[test]
+fn the_answer_alone_in_place_of_a_message_shows_nothing() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("4417") { "It is 4417." } else { "It is 12." })
+    });
+    let request = json!({"messages": [say("system", "Weather: rain"), say("user", "ok"),
+        say("assistant", "sunny"), say("user", "Which part?")]});
+    let edits = json!([{"in": "m3", "set": "/content", "to": "4417"}]);
+    let attempt = try_edits(&server, &request, &expected("4417"), &edits);
+    assert_eq!(result(&attempt), (Verdict::Helps, Some(Control::GivesAnswer)), "{attempt:#?}");
+}

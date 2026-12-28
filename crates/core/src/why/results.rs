@@ -1,7 +1,7 @@
 //! Results of tools that do not tell the model whether its call worked, so that it makes the call again.
 
 use super::investigation::{Investigation, advice};
-use super::mistake::{Mistake, known_call};
+use super::mistake::{Mistake, is_same_call, known_call};
 use super::{CauseKind, parts};
 use crate::engine::Chat;
 use crate::http::Failure;
@@ -27,6 +27,12 @@ const FAILURES: [&str; 14] = [
     "unable",
 ];
 
+/// Words that say that a call worked.
+const SUCCESSES: [&str; 11] = [
+    "success", "saved", "done", "written", "wrote", "created", "updated", "deleted", "sent", "complete",
+    "finished",
+];
+
 impl Investigation<'_> {
     /// Says clearly how the call ended that the model makes once more. A text that only says that there was a result must
     /// not help as well, or the model is led by something else in the result.
@@ -35,6 +41,10 @@ impl Investigation<'_> {
         let text = self.chat.messages.get(index).and_then(text_of).unwrap_or_default();
         let place = parts::name_of_message(&self.chat, index);
         let has_failed = says_failure(&text);
+        if !has_failed && has_word(&text, &SUCCESSES) {
+            // It says so already.
+            return Ok(false);
+        }
         let (clear, change) = if has_failed {
             let more = "The same call will fail again. Change its arguments, or tell the user what is wrong.";
             (
@@ -86,7 +96,10 @@ impl Investigation<'_> {
             Mistake::Repeated(call) => call.name.clone(),
             Mistake::Contains(words) => {
                 let calls = &self.lab.recorded.as_ref()?.calls;
-                calls.iter().find(|call| call.name == *words)?.name.clone()
+                let call = calls.iter().find(|call| call.name == *words)?;
+                let earlier =
+                    self.chat.messages.iter().filter_map(|one| one.get("tool_calls")?.as_array()).flatten();
+                earlier.filter_map(known_call).find(|earlier| is_same_call(earlier, call))?.name
             }
             _ => return None,
         };
@@ -116,8 +129,13 @@ fn last_result_of(chat: &Chat, tool: &str) -> Option<usize> {
 }
 
 fn says_failure(text: &str) -> bool {
-    let start: String = text.chars().take(300).collect::<String>().to_lowercase();
-    FAILURES.iter().any(|word| start.contains(word))
+    has_word(text, &FAILURES)
+}
+
+/// Whether the beginning of a text has one of these words.
+fn has_word(text: &str, words: &[&str]) -> bool {
+    let start = text.chars().take(300).collect::<String>().to_lowercase();
+    words.iter().any(|word| start.contains(word))
 }
 
 #[cfg(test)]

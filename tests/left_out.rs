@@ -269,3 +269,148 @@ fn a_name_that_nothing_in_the_request_says_cannot_be_known() {
     let explanation = ask(&server, request, &expected("P-4417"));
     assert!(cause(&explanation).1.starts_with("Nothing in the request says"), "{explanation:#?}");
 }
+
+fn with(mut value: Value, more: &Value) -> Value {
+    value.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    value
+}
+
+/// Every image is long for the model.
+fn sees_all(body: &Value) -> Result<String, &'static str> {
+    let mut prompt = String::new();
+    for message in body["messages"].as_array().unwrap() {
+        prompt += &healthy(&json!({"messages": [message]}))?;
+        prompt += &"pixe".repeat(200 * message["content"].to_string().matches("image_url\":{").count());
+    }
+    Ok(prompt)
+}
+
+#[test]
+fn an_image_that_is_cut_off_with_the_oldest_messages_is_not_lost_by_a_blind_model() {
+    let mut server = FakeServer::llama_server(sees_all, |prompt, _| {
+        text(if prompt.contains("pixe") { "A cat." } else { "I see no image." })
+    });
+    server.is_ollama = true;
+    server.drops_oldest = true;
+    let look = call("read", "{\"path\": \"notes\"}");
+    let request = json!({"model": "fake", "tools": [tool("read")], "messages": [picture("user"),
+        {"role": "assistant", "content": "", "tool_calls": look["tool_calls"]},
+        say("tool", &"The harbour opens at six and closes at nine. ".repeat(340))]});
+    let recorded = culp_core::ModelAnswer { prompt_tokens: Some(3900), ..answer(&text("I see no image.")) };
+    let explanation = explain(&server, vec![turn(request, recorded)], &expected("cat"));
+    let summary = explanation.cause.as_ref().map_or("", |cause| &cause.summary);
+    assert!(!summary.contains("image"), "{explanation:#?}");
+}
+
+#[test]
+fn other_pieces_of_a_message_are_no_images() {
+    let server = FakeServer::llama_server(healthy, |_, _| text("It is a list."));
+    let asked = call("read", "{\"path\": \"a\"}");
+    let thought = json!([{"type": "thinking", "thinking": "I should read a."}]);
+    let request = json!({"tools": [tool("read")], "messages": [say("user", "What is in a?"),
+        {"role": "assistant", "content": thought, "tool_calls": asked["tool_calls"]}, say("tool", "A list.")]});
+    let explanation = ask(&server, request, &default_question());
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
+}
+
+#[test]
+fn what_can_be_worked_out_or_seen_is_not_called_unknown() {
+    let server = FakeServer::llama_server(sees_all, |_, _| text("It is about 3000."));
+    let cases = [
+        (say("user", "Write 255 as a hexadecimal number with 0x."), "0xFF"),
+        (say("user", "Give the column name for User Id in snake case."), "user_id"),
+        (say("user", "What is the formula of sulfuric acid?"), "H2SO4"),
+        (picture("user"), "P-4417"),
+    ];
+    for (message, words) in cases {
+        let explanation = ask(&server, json!({"messages": [message]}), &expected(words));
+        assert_eq!(explanation.cause, None, "{explanation:#?}");
+    }
+}
+
+#[test]
+fn half_an_answer_does_not_show_that_a_setting_is_ignored() {
+    const HALF: &str = "{\"items\": [\"one\", \"two\", \"thr";
+    let json_only =
+        json!({"messages": [say("user", "List all")], "response_format": {"type": "json_object"}});
+    let server = FakeServer::llama_server(healthy, |_, _| with(text(HALF), &json!({"is_cut_off": true})));
+    let request = with(json_only.clone(), &json!({"tools": [tool("read")], "max_tokens": 12}));
+    let recorded = culp_core::ModelAnswer { is_cut_off: true, ..answer(&text(HALF)) };
+    let explanation = explain(&server, vec![turn(request, recorded)], &default_question());
+    assert!(explanation.cause.is_none_or(|cause| cause.kind != CauseKind::Ignored));
+    // Somebody pressed stop.
+    let recorded = culp_core::ModelAnswer { is_unfinished: true, ..answer(&text(HALF)) };
+    assert_eq!(culp_core::visible_mistake(&turn(json_only, recorded)), None);
+}
+
+#[test]
+fn short_thoughts_do_not_take_the_room_of_the_answer() {
+    for thoughts in [json!({"reasoning_content": "Ok."}), json!({})] {
+        let story = "<think>\n\n</think>\n\n".to_owned() + &"A long story goes on. ".repeat(60);
+        let server = FakeServer::llama_server(healthy, |_, _| {
+            let story = "A long story goes on. ".repeat(60);
+            json!({"content": story, "reasoning_content": "Ok.", "is_cut_off": true})
+        });
+        let request = ticket(&json!({"reasoning_effort": "none", "max_tokens": 300}));
+        let recorded = culp_core::ModelAnswer {
+            reasoning: thoughts["reasoning_content"].as_str().unwrap_or_default().to_owned(),
+            is_cut_off: true,
+            ..answer(&text(&story))
+        };
+        let explanation = explain(&server, vec![turn(request, recorded)], &default_question());
+        assert!(explanation.cause.is_none_or(|cause| cause.kind != CauseKind::Ignored));
+    }
+}
+
+#[test]
+fn a_result_that_says_that_the_call_worked_is_not_to_blame() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_told = prompt.contains("must not be repeated");
+        if is_told { text("Done.") } else { call("save", "{\"path\": \"a\"}") }
+    });
+    let explanation = ask(&server, saved("Success: the file was saved."), &default_question());
+    let summary = explanation.cause.as_ref().map_or("", |cause| &cause.summary);
+    assert!(!summary.contains("does not tell"), "{explanation:#?}");
+    // The same tool with other arguments is another call.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_told = prompt.contains("must not be repeated");
+        if is_told { text("Done.") } else { call("save", "{\"path\": \"b\"}") }
+    });
+    let explanation = ask(&server, saved("{}"), &wrong("save"));
+    let summary = explanation.cause.as_ref().map_or("", |cause| &cause.summary);
+    assert!(!summary.contains("does not tell"), "{explanation:#?}");
+}
+
+#[test]
+fn tools_of_another_task_are_not_asked_for() {
+    let server = FakeServer::llama_server(healthy, needs_tools);
+    let start =
+        vec![say("system", "You are a careful helper who reads files for people."), say("user", "Read a")];
+    let done = call("read", "{\"path\": \"a\"}");
+    let first = turn(json!({"messages": start, "tools": [tool("read")]}), answer(&done));
+    let written = answer(&needs_tools("", 1));
+    let mut summary = start.clone();
+    summary.extend([
+        json!({"role": "assistant", "content": "", "tool_calls": done["tool_calls"]}),
+        say("tool", "one two"),
+        say("user", "Summarise the conversation in one paragraph. Do not call any tools."),
+    ]);
+    let helper = vec![start[0].clone(), say("user", "Find the login code")];
+    for messages in [summary, helper] {
+        let turns = vec![first.clone(), turn(json!({"messages": messages}), written.clone())];
+        let explanation = explain(&server, turns, &default_question());
+        let summary = explanation.cause.as_ref().map_or("", |cause| &cause.summary);
+        assert!(!summary.contains("Request 1"), "{summary}");
+    }
+}
+
+#[test]
+fn an_answer_about_calls_is_no_call() {
+    let server = FakeServer::llama_server(healthy, |_, _| {
+        let call = "    <tool_call>\n    {\"name\": \"f\", \"arguments\": {}}\n    </tool_call>";
+        text(&format!("Qwen writes a call between tags:\n\n{call}"))
+    });
+    let request = json!({"messages": [say("user", "How does Qwen write a function call?")]});
+    let explanation = ask(&server, request, &default_question());
+    assert_eq!((&explanation.mistake, &explanation.cause), (&None, &None), "{explanation:#?}");
+}

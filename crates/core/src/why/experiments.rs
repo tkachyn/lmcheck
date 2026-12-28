@@ -164,8 +164,8 @@ impl Investigation<'_> {
                 .to_owned(),
             advice(
                 FixKind::Request,
-                "Look why the app does not send its tools: it may take the model for one that cannot use them. If the app \
-                 reads calls from the text, let its instructions say how to write one.",
+                "Look why the app does not send its tools: it may take the model for one that cannot use them. If it wants \
+                 no call here, as for a summary, let it leave out the earlier calls as well.",
                 false,
             ),
         );

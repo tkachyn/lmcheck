@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use super::parts::{FILLER, REASONING, Unit};
 use crate::engine::Chat;
 use crate::options::InvalidOption;
-use crate::session::text_of;
+use crate::session::{role, text_of};
 
 /// A possible cause: what would have to be different in the request for a good answer.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -73,7 +73,10 @@ pub(crate) enum Change {
     /// A whole message or tool more.
     New(String),
     Gone(Unit),
-    Moved,
+    /// A part at another place. Only the results of tools have a place that is right.
+    Moved {
+        is_result: bool,
+    },
     /// Something in the definition of a tool or in a message that is not only text.
     Value,
     Setting(String),
@@ -239,8 +242,9 @@ impl Draft {
             (None, None, None, Some(name), None) => {
                 let which = part(name)?;
                 let (first, value) = self.take(which)?;
+                let is_result = role(&value) == "tool";
                 self.insert(first, value, after.as_deref(), before.as_deref())?;
-                self.changes.push(Change::Moved);
+                self.changes.push(Change::Moved { is_result });
                 Ok(())
             }
             (None, None, None, None, Some(path)) => self.set(place.as_deref(), path, to.as_ref()),
@@ -456,7 +460,9 @@ impl Draft {
             Part::Tool(at) => Unit::Tool(at),
         };
         self.changes.push(match (text(old.as_ref()), text(to)) {
-            (Some(removed), Some(added)) if removed.contains(' ') || added.contains(' ') => {
+            (Some(removed), Some(added))
+                if matches!(which, Part::Message(_)) || removed.contains(' ') || added.contains(' ') =>
+            {
                 Change::Text { place: unit, removed, added }
             }
             _ => Change::Value,

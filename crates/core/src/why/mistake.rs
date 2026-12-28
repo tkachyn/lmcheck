@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 use super::orders::Order;
-use crate::checks::contains_call;
+use crate::checks::{calls_in, contains_call, names_in_calls};
 use crate::engine::Chat;
 use crate::options::tool_name;
 use crate::session::{Call, ModelAnswer, role, text_of};
@@ -265,7 +265,10 @@ fn writes_unasked_call(text: &str, chat: &Chat) -> bool {
     /// Other programs and pages have this in their text, too.
     const COMMON: [&str; 3] = ["<function", "<invoke", "<|channel|>"];
     let text = text.split('`').step_by(2).collect::<String>();
-    let mark = CALL_MARKS.into_iter().filter(|mark| !COMMON.contains(mark)).find(|mark| text.contains(mark));
+    // An example in an explanation is set off from the text around it.
+    let begins = |mark: &str| text.lines().any(|line| line.starts_with(mark));
+    let mark = CALL_MARKS.into_iter().filter(|mark| !COMMON.contains(mark)).find(|mark| begins(mark));
+    let mark = mark.filter(|_| !calls_in(&text).is_empty() || !names_in_calls(&text).is_empty());
     mark.is_some_and(|mark| {
         let mut others =
             chat.messages.iter().filter(|message| role(message) != "assistant").filter_map(text_of);
@@ -321,7 +324,7 @@ pub(crate) fn is_tool(chat: &Chat, name: &str) -> bool {
     chat.tools.iter().any(|tool| tool_name(tool) == Some(name))
 }
 
-fn is_same_call(one: &Call, other: &Call) -> bool {
+pub(super) fn is_same_call(one: &Call, other: &Call) -> bool {
     let arguments = |call: &Call| serde_json::from_str::<Value>(&call.arguments).ok();
     one.name == other.name && arguments(one) == arguments(other)
 }

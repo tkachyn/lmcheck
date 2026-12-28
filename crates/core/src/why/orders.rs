@@ -46,6 +46,8 @@ impl Order {
         let mut orders = Self::all(chat).into_iter();
         orders.find(|order| {
             !matches!(order, Self::NoThoughts)
+                // Half of an answer may have been on the way to the right form.
+                && !(matches!(order, Self::Json(_)) && answer.is_cut_off || answer.is_unfinished)
                 && !(is_last && matches!(order, Self::Call(_)))
                 && order.is_broken_by(answer)
         })
@@ -64,7 +66,12 @@ impl Order {
                         schema.as_ref().is_some_and(|schema| problem(schema, &value, "").is_some())
                     })
             }
-            Self::NoThoughts => !answer.reasoning.trim().is_empty() || answer.text.contains("<think>"),
+            Self::NoThoughts => {
+                let written =
+                    answer.text.split_once("<think>").map(|(_, rest)| rest.split("</think>").next());
+                let written = written.flatten().unwrap_or_default();
+                !answer.reasoning.trim().is_empty() || !written.trim().is_empty()
+            }
         }
     }
 
@@ -208,7 +215,8 @@ impl Investigation<'_> {
         let mut is_seen = false;
         for seed in 1..=ATTEMPTS {
             let answer = self.lab.answer(&self.chat, seed)?;
-            is_seen = answer.refusal.is_none() && order.is_broken_by(&answer);
+            let is_half = matches!(order, Order::Json(_)) && answer.is_cut_off;
+            is_seen = answer.refusal.is_none() && !is_half && order.is_broken_by(&answer);
             if is_seen || order == Order::NoThoughts {
                 break;
             }
@@ -219,8 +227,9 @@ impl Investigation<'_> {
         let setting = order.setting(&self.chat);
         if order == Order::NoThoughts {
             let fix = self.other_order(&order, setting)?;
-            if fix.is_none() && self.lab.mistake == Mistake::Empty {
-                // The server may have put a good answer in the place of the thoughts.
+            let has_answer = self.lab.recorded.as_ref().is_some_and(|answer| !said(answer).trim().is_empty());
+            if fix.is_none() && (self.lab.mistake == Mistake::Empty || has_answer) {
+                // The server may have put a good answer in the place of the thoughts, or they took little room.
                 return Ok(false);
             }
             let is_solved = fix.is_some();

@@ -125,7 +125,7 @@ fn only_the_owner_can_read_a_session() {
 #[test]
 fn explains_in_words() {
     let file = recorded("in-words");
-    let outcome = lmcheck(&["why", file.to_str().unwrap(), "--format", "text"]);
+    let outcome = lmcheck_in("in-words", &["why", file.to_str().unwrap(), "--format", "text"]);
     let path = outcome.stdout.split('"').nth(1).unwrap().to_owned();
     assert!(std::fs::read_to_string(&path).unwrap().ends_with("{{ messages }}"));
     assert_snapshot!(outcome.stdout.replace(&path, "PATH"), @r#"

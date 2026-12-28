@@ -77,7 +77,7 @@ lmcheck why 3 --wrong write         # answer 3 should not have used the tool wri
 | Where | Examples |
 | --- | --- |
 | On the way to the model | A chat template that leaves out your tools or the system prompt. A conversation that no longer fits. A gateway in between that changes requests |
-| In what your app sends | One line of a long system prompt, one tool of many, a wrong type in the definition of a tool, a setting |
+| In what your app sends | One line of a long system prompt, one tool of many, a wrong type in the definition of a tool, two descriptions that were mixed up, a setting |
 | In the server | A tool call that arrives as ordinary text. An old answer from a cache. An option that ruins some models, such as `--cache-type-k q4_0` |
 | In the model | It makes the mistake whatever else is changed, or only now and then |
 
@@ -93,8 +93,9 @@ chat template that loses the system prompt, it writes a corrected one.
 4. It repeats the best change once more with new random numbers, and shows only this count. 5 of 5 wrong answers against
    1 of 5 is enough for a verdict, 5 of 5 against 2 of 5 is not.
 
-In the last blind test, with faults hidden by someone who had not seen the code, it found 4 of 8 at the first try, and
-blamed nothing in the 4 healthy sessions. [The method, all results, and what it cannot tell](docs/how-it-works.md)
+In the last blind test, with faults hidden by someone who had not seen the code, it found 4 of 8 at the first try. In 3 it
+blamed the model, in 1 another wrong part. It blamed nothing in the 4 healthy sessions. [The method, all results, and what
+it cannot tell](docs/how-it-works.md)
 
 "Good" means that the mistake is gone, not that the answer is the best one. It cannot judge whether a program that the
 model wrote is correct. To compare models, use a benchmark.

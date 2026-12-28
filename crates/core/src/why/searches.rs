@@ -92,7 +92,12 @@ impl Investigation<'_> {
         /// How many of them are tried alone if leaving out all of them does not help.
         const ALONE: usize = 2;
         let Some(recorded) = &self.lab.recorded else { return Ok(false) };
-        let all = self.without_needed(suspects(&self.chat, &self.lab.mistake, recorded));
+        let all = self.without_needed(suspects(
+            &self.chat,
+            &self.lab.mistake,
+            recorded,
+            self.question.wrong.as_deref(),
+        ));
         // A wrong word is often repeated in calls and results, so leaving out only one place may not be enough.
         if all.len() > 1 && self.seems_gone(&all)? {
             self.shorten_around(&all)?;

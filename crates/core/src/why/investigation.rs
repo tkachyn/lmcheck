@@ -68,7 +68,7 @@ pub(crate) struct Investigation<'a> {
     pub(super) may_be_undescribed: bool,
     /// Whether the model also makes the mistake if it gets the prompt without a chat API.
     pub(super) has_mistake_in_prompt: Cell<bool>,
-    question: &'a Question,
+    pub(super) question: &'a Question,
     /// Whether the model wrote a call in a form that cannot be compared with what the app got.
     pub(super) is_unread: Rc<Cell<bool>>,
     /// A tool that the model called although the app does not offer it, so that the server left out the call.
@@ -687,9 +687,9 @@ impl<'a> Investigation<'a> {
         };
         self.lab.mistake = match (&self.question.wrong, &self.question.expected) {
             _ if recorded.refusal.is_some() => Mistake::Refused,
-            (Some(words), _) => Mistake::Contains(words.clone()),
+            (Some(words), None) => Mistake::Contains(words.clone()),
             // Words that are there, but in a call that arrived as text, are not what is wrong.
-            (None, Some(words)) => match Mistake::in_answer(&recorded, &self.chat) {
+            (_, Some(words)) => match Mistake::in_answer(&recorded, &self.chat) {
                 mistake if mistake.is_certain() && contains(&recorded, words) => mistake,
                 _ => Mistake::Lacks(words.clone()),
             },

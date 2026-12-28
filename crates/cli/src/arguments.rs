@@ -208,7 +208,7 @@ pub struct TryArguments {
     pub edit: PathBuf,
 
     /// Words that should be in a good answer, such as the name of a tool
-    #[arg(long, value_name = "WORDS", conflicts_with = "wrong", value_parser = NonEmptyStringValueParser::new())]
+    #[arg(long, value_name = "WORDS", value_parser = NonEmptyStringValueParser::new())]
     expected: Option<String>,
 
     /// Words that should not be in it
@@ -328,7 +328,7 @@ pub struct WhyArguments {
     wrong: Option<String>,
 
     /// Words that should be in the answer, such as the name of a tool
-    #[arg(long, value_name = "WORDS", conflicts_with = "wrong", value_parser = NonEmptyStringValueParser::new())]
+    #[arg(long, value_name = "WORDS", value_parser = NonEmptyStringValueParser::new())]
     expected: Option<String>,
 
     /// Show every answer of the session with its number, and exit

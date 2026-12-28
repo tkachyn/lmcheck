@@ -22,10 +22,15 @@ pub(crate) fn places_of_words(
     chat: &Chat,
     mistake: &Mistake,
     recorded: &ModelAnswer,
+    wrong: Option<&str>,
 ) -> Vec<(String, Vec<Unit>)> {
     let words = match mistake {
         Mistake::Contains(words) | Mistake::Lacks(words) if is_tool(chat, words) => return Vec::new(),
         Mistake::Contains(words) => vec![words.clone()],
+        // The person has said which words are wrong.
+        Mistake::Lacks(_) if wrong.is_some_and(|words| parts::has_words(chat, words)) => {
+            wrong.map(str::to_owned).into_iter().collect()
+        }
         Mistake::Lacks(words) => {
             let asked = parts::question(chat).and_then(|index| text_of(chat.messages.get(index)?));
             let asked = asked.unwrap_or_default();
@@ -52,9 +57,14 @@ pub(crate) fn places_of_words(
 }
 
 /// Parts with words of the wrong answer that stand in only a few places, the likeliest first.
-pub(crate) fn suspects(chat: &Chat, mistake: &Mistake, recorded: &ModelAnswer) -> Vec<Unit> {
+pub(crate) fn suspects(
+    chat: &Chat,
+    mistake: &Mistake,
+    recorded: &ModelAnswer,
+    wrong: Option<&str>,
+) -> Vec<Unit> {
     let mut found: Vec<(Unit, f64)> = Vec::new();
-    for (_, places) in places_of_words(chat, mistake, recorded) {
+    for (_, places) in places_of_words(chat, mistake, recorded, wrong) {
         let is_known = |place: &&Unit| found.iter().any(|(unit, _)| unit == *place);
         // A word is only gone if it is left out everywhere, so either all of its places are in or none.
         let count = found.len() + places.iter().filter(|place| !is_known(place)).count();
@@ -274,7 +284,7 @@ mod tests {
             {"role": "user", "content": "Close it."}, {"role": "assistant", "content": "account"},
             {"role": "user", "content": "My password is wrong."}
         ]));
-        let found = suspects(&chat, &Mistake::Contains("billing".to_owned()), &said("billing"));
+        let found = suspects(&chat, &Mistake::Contains("billing".to_owned()), &said("billing"), None);
         assert_eq!(found, [Unit::Exchange(1), Unit::Message(0)]);
     }
 
@@ -286,7 +296,7 @@ mod tests {
             {"role": "tool", "content": "# Notes\nThe port is 8080.\nThe host is alpha."},
             {"role": "tool", "content": "port 9090"}
         ]));
-        let found = suspects(&chat, &Mistake::Lacks("9090".to_owned()), &said("The port is 8080."));
+        let found = suspects(&chat, &Mistake::Lacks("9090".to_owned()), &said("The port is 8080."), None);
         assert_eq!(found, [Unit::Lines(2, 1, 2)]);
     }
 

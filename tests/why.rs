@@ -11,8 +11,8 @@ use culp_core::{
     Session, Transport, explain_with,
 };
 use made_up::{
-    FakeServer, answer, ask, call, cause, counts, default_question, expected, healthy, session, text, tool,
-    words,
+    FakeServer, answer, ask, call, cause, counts, default_question, expected, explain, healthy, say, session,
+    text, tool, turn, words, wrong,
 };
 use serde_json::{Value, json};
 
@@ -1205,4 +1205,36 @@ fn an_answer_that_only_arrives_wrong_as_a_stream_is_not_the_fault_of_the_model()
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
     assert!(summary.starts_with("The answer is good if the server sends it in one piece."), "{summary}");
+}
+
+#[test]
+fn both_the_wrong_and_the_expected_words_can_be_named() {
+    fn model(prompt: &str, _: u64) -> Value {
+        let time = ["15:45", "14:20"].into_iter().find(|time| prompt.contains(&format!("leaves at {time}")));
+        text(&time.map_or("Ask at the harbour.".to_owned(), |time| format!("At {time}, on platform 3.")))
+    }
+    let server = FakeServer::llama_server(healthy, model);
+    let rules =
+        "The harbour opens at 6.\nThe ferry leaves at 14:20.\nIt stops at platform 3.\nDogs travel for free.";
+    let request = |steps: usize| {
+        let mut messages = vec![say("system", rules), say("user", "When does the ferry leave?")];
+        for _ in 0..steps {
+            messages.extend([say("assistant", "Let me look."), say("tool", "The page is loading.")]);
+        }
+        json!({"messages": messages})
+    };
+    let said = |words: &str| answer(&text(words));
+    let turns = vec![
+        turn(json!({"messages": [say("user", "Was it 14:20 yesterday?")]}), said("Yes, at 14:20.")),
+        turn(request(0), said("Let me look.")),
+        turn(request(1), said("At 14:20, on platform 3.")),
+        turn(request(2), said("At 14:20, on platform 3.")),
+    ];
+    let question = Question { expected: Some("15:45".to_owned()), ..wrong("14:20") };
+    let explanation = explain(&server, turns, &question);
+    // The first one after the last question, and not the last one.
+    assert_eq!(explanation.turn, Some(3));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Conversation, "{explanation:#?}");
+    assert!(summary.contains("line 2 of the system prompt"), "{summary}");
 }

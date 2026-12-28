@@ -32,7 +32,8 @@ impl Investigation<'_> {
         {
             return Ok(false);
         }
-        let mut words = places_of_words(&self.chat, &self.lab.mistake, &recorded);
+        let mut words =
+            places_of_words(&self.chat, &self.lab.mistake, &recorded, self.question.wrong.as_deref());
         words.retain(|(_, places)| !places.iter().any(|unit| self.is_needed(unit)));
         // A number stands in the place of a number, and a name in the place of a name.
         let has_digit = |text: &str| text.chars().any(|letter| letter.is_ascii_digit());

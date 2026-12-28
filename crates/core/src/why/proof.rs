@@ -339,7 +339,7 @@ impl Investigation<'_> {
 
     /// Whether the text that was taken away has the wrong words in it, in place of those that were told.
     fn is_source_removed(&self, words: &Words, told: &str) -> bool {
-        if let Mistake::Contains(wrong) = &self.lab.mistake {
+        if let Some(wrong) = &self.question.wrong {
             return words.removes(wrong);
         }
         let Some(recorded) = &self.lab.recorded else { return false };

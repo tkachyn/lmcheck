@@ -203,14 +203,15 @@ impl<'a> Investigation<'a> {
             || self.restore_history()?
             || self.search_settings()?
             || self.search_own_settings()?
+            // Few answers, and often most of the prompt stays the same, which matters if a prompt takes a minute.
+            || self.try_suspects()?
+            || self.swap_words()?
             // Without its type, a number may arrive as it is, but the type is right.
             || (self.is_rounded() && self.compare_with_written()?)
             || self.search_rules()?
             || (!is_changed && self.compare_with_written()?)
             || (self.lab.mistake != Mistake::Marks && self.try_other_format()?)
             || self.search_added_text()?
-            // Few answers, and most of the prompt stays the same, which matters if a prompt takes a minute.
-            || self.try_suspects()?
             || self.offer_missing_tool()?
             || self.is_damaged()?
             || self.name_results()?

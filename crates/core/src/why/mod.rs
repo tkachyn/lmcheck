@@ -21,6 +21,7 @@ mod searches;
 mod shortened;
 pub(crate) mod size;
 mod suspects;
+mod swaps;
 
 use std::collections::BTreeMap;
 use std::time::Instant;

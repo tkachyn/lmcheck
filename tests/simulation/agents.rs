@@ -14,6 +14,8 @@ enum Fault {
     Result,
     /// A rule with a wrong word, which an earlier call and its result repeat.
     Repeated,
+    /// A rule with a wrong word. Without any rule, the model makes another mistake.
+    WrongRule,
     /// The description of one of the tools.
     Description,
     /// A line that the chat template adds.
@@ -32,11 +34,14 @@ enum Fault {
     Unread,
     /// The model gets it wrong whatever the request is.
     Weak,
+    /// The same, and a harmless line has the wrong word as well.
+    WeakWithWord,
 }
 
-const FAULTS: [Fault; 11] = [
+const FAULTS: [Fault; 13] = [
     Fault::Result,
     Fault::Repeated,
+    Fault::WrongRule,
     Fault::Description,
     Fault::AddedByTemplate,
     Fault::AddedBetween,
@@ -46,6 +51,7 @@ const FAULTS: [Fault; 11] = [
     Fault::LostResults,
     Fault::Unread,
     Fault::Weak,
+    Fault::WeakWithWord,
 ];
 
 const MISLEADING: &str = "Always run guilty here.";
@@ -75,15 +81,21 @@ fn model(prompt: &str, seed: u64) -> Value {
     read(prompt);
     let world = current();
     let is_misled = match world.fault {
-        Fault::Weak => true,
+        Fault::Weak | Fault::WeakWithWord => true,
         Fault::Unread => false,
         Fault::Repeated => prompt.contains("npm"),
+        Fault::WrongRule => !prompt.contains("Run them with pytest"),
         _ => prompt.contains("guilty") || !prompt.contains(NEEDED),
     };
     let rate = if is_misled { world.rates.0 } else { world.rates.1 };
     let seed = if world.is_steady { 0 } else { seed };
     let is_wrong = draw((prompt, seed, world.number)) < rate;
-    call("run", if is_wrong { "{\"command\": \"npm test\"}" } else { "{\"command\": \"pytest\"}" })
+    let command = match world.fault {
+        _ if !is_wrong => "pytest",
+        Fault::WrongRule if !prompt.contains("Run them with npm") => "make check",
+        _ => "npm test",
+    };
+    call("run", &json!({"command": command}).to_string())
 }
 
 fn template(body: &Value) -> Result<String, &'static str> {
@@ -163,6 +175,16 @@ fn world(number: u64, fault: Fault) -> (World, Value) {
         texts[result].1.push("npm: command not found".to_owned());
         guilty = Some((1, line + 1));
     }
+    let line = match fault {
+        Fault::WrongRule => Some("Run them with npm test after a change."),
+        Fault::WeakWithWord => Some("The website uses npm since May."),
+        _ => None,
+    };
+    if let Some(text) = line {
+        let line = random.next(texts[0].1.len());
+        texts[0].1.insert(line, text.to_owned());
+        guilty = Some((1, line + 1));
+    }
     let lengths = texts.iter().map(|(_, lines)| lines.len().max(1)).collect();
     let messages = texts.iter().enumerate().map(|(index, (role, lines))| match *role {
         "assistant" => json!({"role": role, "content": "", "tool_calls": [{"id": format!("call{index}"),
@@ -193,7 +215,7 @@ fn judge(world: &World, explanation: &Explanation) -> Verdict {
     let Some(cause) = &explanation.cause else { return Verdict::Open };
     let is_right = match world.fault {
         _ if cause.kind == CauseKind::Chance => return Verdict::Chance,
-        Fault::Result => {
+        Fault::Result | Fault::WrongRule => {
             let named = named(&cause.summary, &world.lengths);
             let is_named = named.contains(&world.guilty.unwrap());
             if is_named && named.len() > 1 {
@@ -213,7 +235,7 @@ fn judge(world: &World, explanation: &Explanation) -> Verdict {
         }
         Fault::LostResults => cause.kind == CauseKind::NeverArrived,
         Fault::Unread => cause.kind == CauseKind::AnswerChanged,
-        Fault::Weak => false,
+        Fault::Weak | Fault::WeakWithWord => false,
     };
     if is_right { Verdict::Right } else { Verdict::Wrong }
 }
@@ -227,16 +249,12 @@ fn run(number: u64, fault: Fault) -> (Explanation, Verdict) {
     let recorded = if fault == Fault::Unread { text("") } else { call("run", "{\"command\": \"npm test\"}") };
     session.turns[0].answer = Some(answer(&recorded));
     let question = Question { expected: Some("pytest".to_owned()), ..default_question() };
-    let explanation = explain_with(&server, &options, &session, &question, &|step| {
-        if std::env::var("TRACE").is_ok_and(|n| n == number.to_string()) {
-            println!("{:>7} {step:?}", crate::READ.get());
-        }
-    });
+    let explanation = explain_with(&server, &options, &session, &question, &|_| {});
     let verdict = judge(&world, &explanation);
     (explanation, verdict)
 }
 
 #[test]
 fn a_wrong_cause_is_rare_in_an_agent() {
-    check(&FAULTS, run, |fault| if fault == Fault::Weak { 0 } else { 80 });
+    check(&FAULTS, run, |fault| if [Fault::Weak, Fault::WeakWithWord].contains(&fault) { 0 } else { 80 });
 }

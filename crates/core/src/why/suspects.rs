@@ -3,6 +3,8 @@
 //! Trying these first is quicker than a search. It also tells two things apart that look the same in an experiment: a
 //! text that is wrong, and a right one that the model should not have taken its answer from.
 
+use serde_json::Value;
+
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Unit};
 use crate::engine::Chat;
@@ -14,42 +16,54 @@ const MOST: usize = 10;
 /// A word in more places than this is what the conversation is about.
 const MOST_PLACES: usize = 4;
 
-/// Parts with words of the wrong answer that stand in only a few places, the likeliest first.
-pub(crate) fn suspects(chat: &Chat, mistake: &Mistake, recorded: &ModelAnswer) -> Vec<Unit> {
+/// The words of a wrong answer that stand in only a few places before the question, the rarest first.
+pub(crate) fn places_of_words(
+    chat: &Chat,
+    mistake: &Mistake,
+    recorded: &ModelAnswer,
+) -> Vec<(String, Vec<Unit>)> {
     let words = match mistake {
         Mistake::Contains(words) | Mistake::Lacks(words) if is_tool(chat, words) => return Vec::new(),
         Mistake::Contains(words) => vec![words.clone()],
         Mistake::Lacks(words) => {
+            let asked = parts::question(chat).and_then(|index| text_of(chat.messages.get(index)?));
+            let asked = asked.unwrap_or_default();
             let mut found = values(recorded);
-            found.retain(|value| !mentions(words, value) && !mentions(value, words));
+            found.retain(|value| {
+                !mentions(words, value) && !mentions(value, words) && !mentions(&asked, value)
+            });
             found
         }
         _ => return Vec::new(),
     };
     let most_places = if matches!(mistake, Mistake::Contains(_)) { usize::MAX } else { MOST_PLACES };
-    let asked =
-        parts::question(chat).and_then(|index| text_of(chat.messages.get(index)?)).unwrap_or_default();
     let pieces = parts::pieces(chat);
-    let values = words.iter().filter(|value| most_places == usize::MAX || !mentions(&asked, value));
-    let mut places: Vec<Vec<bool>> =
-        values.map(|value| pieces.iter().map(|piece| parts::says(chat, piece, value)).collect()).collect();
-    let count = |places: &[bool]| places.iter().filter(|has| **has).count();
-    places.retain(|places| (1..=most_places).contains(&count(places)));
-    // A word is only gone if it is left out everywhere, so either all of its places are in or none.
-    places.sort_by_key(|places| count(places));
-    let mut weights = vec![0.0; pieces.len()];
-    for places in places {
-        let is_new = |(weight, has): &(&f64, &bool)| **has && **weight == 0.0;
-        let used = weights.iter().filter(|weight| **weight > 0.0).count();
-        if used > 0 && used + weights.iter().zip(&places).filter(is_new).count() > MOST {
+    let places = |word: &str| pieces.iter().filter(|piece| parts::says(chat, piece, word)).cloned().collect();
+    let mut found: Vec<(String, Vec<Unit>)> =
+        words.into_iter().map(|word| (places(&word), word)).map(|(places, word)| (word, places)).collect();
+    found.retain(|(_, places)| (1..=most_places).contains(&places.len()));
+    found.sort_by_key(|(_, places)| places.len());
+    found
+}
+
+/// Parts with words of the wrong answer that stand in only a few places, the likeliest first.
+pub(crate) fn suspects(chat: &Chat, mistake: &Mistake, recorded: &ModelAnswer) -> Vec<Unit> {
+    let mut found: Vec<(Unit, f64)> = Vec::new();
+    for (_, places) in places_of_words(chat, mistake, recorded) {
+        let is_known = |place: &&Unit| found.iter().any(|(unit, _)| unit == *place);
+        // A word is only gone if it is left out everywhere, so either all of its places are in or none.
+        let count = found.len() + places.iter().filter(|place| !is_known(place)).count();
+        if !found.is_empty() && count > MOST {
             continue;
         }
-        let each = 1.0 / f64::from(u32::try_from(count(&places)).unwrap_or(u32::MAX));
-        for (weight, _) in weights.iter_mut().zip(&places).filter(|(_, has)| **has) {
-            *weight += each;
+        let weight = 1.0 / f64::from(u32::try_from(places.len()).unwrap_or(u32::MAX));
+        for place in places {
+            match found.iter_mut().find(|(unit, _)| *unit == place) {
+                Some((_, sum)) => *sum += weight,
+                None => found.push((place, weight)),
+            }
         }
     }
-    let mut found: Vec<_> = pieces.into_iter().zip(weights).filter(|(_, weight)| *weight > 0.0).collect();
     // What the model said or was told as an example comes before the rules, which name every possible answer.
     found.sort_by(|(one, a), (other, b)| {
         b.total_cmp(a).then_with(|| is_said_by_model(chat, other).cmp(&is_said_by_model(chat, one)))
@@ -83,20 +97,36 @@ fn exchange(chat: &Chat, unit: &Unit) -> Option<Unit> {
 
 /// Names, numbers and other words of an answer that could have been copied from somewhere.
 fn values(answer: &ModelAnswer) -> Vec<String> {
-    let mut values: Vec<String> = Vec::new();
     // Short words of a sentence say nothing, but those of a call can be commands.
-    let texts = answer.calls.iter().map(|call| (&call.arguments, 3)).chain([(&answer.text, 4)]);
-    let words = texts.flat_map(|(text, least)| {
-        text.split(|letter: char| !is_part_of_word(letter)).map(move |word| (word, least))
-    });
-    for (word, least) in words {
-        let word = word.trim_matches(|letter: char| !letter.is_alphanumeric()).to_lowercase();
-        let has_digit = word.chars().any(|letter| letter.is_ascii_digit());
-        if (word.chars().count() >= least || (has_digit && word.len() > 1)) && !values.contains(&word) {
-            values.push(word);
+    let mut texts = vec![(answer.text.clone(), 4)];
+    for call in &answer.calls {
+        match serde_json::from_str(&call.arguments) {
+            Ok(arguments) => said(&arguments, &mut |text| texts.push((text, 3))),
+            Err(_) => texts.push((call.arguments.clone(), 3)),
+        }
+    }
+    let mut values: Vec<String> = Vec::new();
+    for (text, least) in &texts {
+        for word in text.split(|letter: char| !is_part_of_word(letter)) {
+            let word = word.trim_matches(|letter: char| !letter.is_alphanumeric()).to_lowercase();
+            let has_digit = word.chars().any(|letter| letter.is_ascii_digit());
+            if (word.chars().count() >= *least || (has_digit && word.len() > 1)) && !values.contains(&word) {
+                values.push(word);
+            }
         }
     }
     values
+}
+
+/// Calls `take` with every text and number in a value, but not with the names of fields.
+fn said(value: &Value, take: &mut dyn FnMut(String)) {
+    match value {
+        Value::String(text) => take(text.clone()),
+        Value::Number(number) => take(number.to_string()),
+        Value::Array(items) => items.iter().for_each(|item| said(item, take)),
+        Value::Object(fields) => fields.values().for_each(|field| said(field, take)),
+        _ => {}
+    }
 }
 
 fn is_part_of_word(letter: char) -> bool {

@@ -228,7 +228,7 @@ impl Mistake {
     }
 }
 
-fn contains(answer: &ModelAnswer, words: &str) -> bool {
+pub(crate) fn contains(answer: &ModelAnswer, words: &str) -> bool {
     let calls = answer.calls.iter().flat_map(|call| [&call.name, &call.arguments]);
     calls.chain([&answer.text]).any(|text| mentions(text, words))
 }

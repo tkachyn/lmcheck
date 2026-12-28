@@ -39,18 +39,19 @@ mistake by another does not count.
 
 ## How often it finds the cause
 
-Someone who had not seen the code hid faults in recorded sessions of small models: in the template, the server, the
-settings, the tools, the conversation or a gateway in between. Each set has 8 sessions with a fault and 4 healthy ones.
-These are the results of the first try, before anything was changed because of them:
+Someone who had not seen the code hid faults in recorded sessions of small models: in the template, the model file, the
+server, the settings, the tools, the conversation or a gateway in between. They were chosen so that the known checks do
+not catch them. Each set has 8 sessions with a fault and 4 healthy ones. These are the results of the first try, before
+anything was changed because of them:
 
-| Set | Cause found | False alarms in healthy sessions |
-| --- | --- | --- |
-| 1 | 2 of 8 | 0 of 4 |
-| 2 | 1 of 8 | 0 of 4 |
-| 3 | 4 of 8, one of them only the place and not what is wrong there | 0 of 4 |
+| Set | Cause found | Blamed the model | Another wrong cause | No cause | False alarms in healthy sessions |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 2 of 8 | 4 | 0 | 2 | 0 of 4 |
+| 2 | 1 of 8 | 4 | 3 | 0 | 0 of 4 |
+| 3 | 4 of 8, one of them only the place | 3 | 1 | 0 | 0 of 4 |
 
-lmcheck was extended after each set, so only a new set can be a test. The faults were meant to be hard to find, and are
-no sample of what goes wrong in practice.
+So if the result is the model itself, read it as "nothing that was tried made a difference". lmcheck was extended after
+each set, so only a new set can be a test. The sets are small, and no sample of what goes wrong in practice.
 
 ## Time
 

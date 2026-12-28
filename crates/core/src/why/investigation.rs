@@ -3,8 +3,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use super::experiments::CALL_MARKS;
 use super::lab::{Lab, MOST_TOKENS};
 use super::losses::{Arrival, Losses, Sight, added_tokens, into_last_message};
 use super::mistake::{Mistake, contains, is_tool};
@@ -20,9 +21,9 @@ use crate::engine::{Chat, Engine, Remedy};
 use crate::http::{Failure, Transport};
 use crate::options::tool_name;
 use crate::report::{ErrorCode, Fix, FixKind};
-use crate::session::{Call, ModelAnswer, Turn, has_images, role};
+use crate::session::{Call, ModelAnswer, Turn, has_images, role, text_of};
 
-use crate::text::{clean, group, model_name};
+use crate::text::{clean, group, mentions, model_name};
 
 /// Attempts for one search. Enough to find one message among a hundred.
 pub(super) const MAX_SEARCH: usize = 40;
@@ -71,6 +72,8 @@ pub(crate) struct Investigation<'a> {
     pub(super) is_unread: Rc<Cell<bool>>,
     /// A tool that the model called although the app does not offer it, so that the server left out the call.
     pub(super) dropped: Rc<RefCell<Option<String>>>,
+    /// Whether the model can repeat a long list, if that was tried.
+    remembers: Option<Option<bool>>,
     /// Whether it was tried if the model needs more room for its answers than the recorded one had.
     has_room: bool,
     /// Whether the mistake went away without a part, but not with a text that says nothing in its place.
@@ -85,6 +88,9 @@ pub(crate) struct Investigation<'a> {
 pub(super) fn advice(kind: FixKind, summary: &str, tried: bool) -> Fix {
     Fix { kind, summary: summary.to_owned(), command: None, needs_restart: false, tried }
 }
+
+const FILTER: &str = "Look for a filter between your app and the model server, such as one that hides private data. Let it \
+                      leave these words alone, or connect the app to the model server itself.";
 
 /// Whether a model is stored with fewer than three bits for each of its numbers.
 fn is_very_small(quantization: &str) -> bool {
@@ -119,6 +125,7 @@ impl<'a> Investigation<'a> {
             spare: Vec::new(),
             may_be_too_long: false,
             has_room: false,
+            remembers: None,
             is_unread: Rc::default(),
             dropped: Rc::default(),
             sight,
@@ -152,23 +159,35 @@ impl<'a> Investigation<'a> {
                 billions(actual)
             ));
         }
-        let is_by_request =
-            self.result.cause.as_ref().is_none_or(|cause| cause.kind == CauseKind::Conversation);
-        if self.lab.mistake == Mistake::NoTool && is_by_request && !self.is_known {
-            if self.result.cause.is_none()
-                && let Some(fix) = self.result.fix.as_mut().filter(|fix| !fix.tried)
-            {
-                // Nobody has said that it needed one, so this may be the right answer of a good model.
-                "If this step needed a tool, name it with --expected, and the search can find more. A larger model may \
-                 also do better then."
-                    .clone_into(&mut fix.summary);
-            }
+        if self.lab.mistake == Mistake::NoTool && self.result.cause.is_none() {
+            self.leave_to_person();
+        }
+        Ok(())
+    }
+
+    /// Not every question needs a tool. If nothing on the way to the model or back went wrong, only the person can say
+    /// whether this one did.
+    fn leave_to_person(&mut self) {
+        self.result.mistake = None;
+        self.result.fix = None;
+        self.result.trials.clear();
+        let arrived = everything_arrived(&self.chat);
+        self.result.ruled_out.retain(|line| line == arrived);
+        if !self.is_known {
             self.result.also.push(
-                "Not every question needs a tool. If an answer in words is right here, nothing is wrong."
+                "The model answered without a tool. If it should have used one, name the tool with --expected, and culp \
+                 looks for the cause."
                     .to_owned(),
             );
         }
-        Ok(())
+    }
+
+    /// What can be wrong with an answer without a tool whether or not the question needed one.
+    fn is_call_lost(&mut self) -> Result<bool, Failure> {
+        if self.compare_with_written()? || self.try_other_format()? {
+            return Ok(true);
+        }
+        self.is_broken()
     }
 
     fn find_cause(&mut self) -> Result<(), Failure> {
@@ -242,12 +261,18 @@ impl<'a> Investigation<'a> {
         // First what is certain or quick. What the server does comes before what the app says, because a request that is
         // shorter can hide a fault of the server. A search that leaves out a whole part comes after those that only
         // correct it, and the longest search comes last.
+        if self.lab.mistake == Mistake::NoTool {
+            _ = self.is_call_lost()? || self.is_known_already();
+            return Ok(());
+        }
         if (is_replaced && self.explain_replaced()?)
             || self.has_lost_data()
+            || self.has_cut_result()
             || self.restore_letters()?
             || self.fill_placeholder()?
             || self.has_empty_part()?
             || self.has_no_question()
+            || self.allow_expected()?
             || self.is_spoiled_in_pieces()?
             || self.has_mixed_up_name()?
             // If a program in between changes the request, everything else that helps may only do so by accident.
@@ -260,12 +285,12 @@ impl<'a> Investigation<'a> {
             || self.restore_own_rules()?
             || self.search_settings()?
             || self.search_own_settings()?
-            || self.is_known_already()
             // A model that keeps so little of its numbers is under suspicion, and everything else would take long with it.
             || (self.is_very_small() && self.is_damaged()?)
             // Few answers, and often most of the prompt stays the same, which matters if a prompt takes a minute.
             || (parts::has_mixed_results(&self.chat) && self.name_results()?)
             || self.describe_tool(true)?
+            || self.search_used_field()?
             || self.offer_values()?
             || self.try_suspects()?
             || self.swap_words()?
@@ -306,10 +331,7 @@ impl<'a> Investigation<'a> {
             }
         }
         if knows == Some(false) {
-            self.blame_server(
-                "The model cannot answer even the simplest questions on this server.",
-                "The file of the model is damaged, or the server runs it with settings that do not suit it.",
-            );
+            self.blame_whole_model();
             return Ok(());
         }
         if knows == Some(true) {
@@ -321,6 +343,22 @@ impl<'a> Investigation<'a> {
         self.note_thoughts();
         _ = self.try_larger_model();
         Ok(())
+    }
+
+    /// Whether the model fails at what every model can do, however small it is.
+    pub(super) fn is_broken(&mut self) -> Result<bool, Failure> {
+        let is_broken = knows_simple_things(&self.lab)? == Some(false);
+        if is_broken {
+            self.blame_whole_model();
+        }
+        Ok(is_broken)
+    }
+
+    fn blame_whole_model(&mut self) {
+        self.blame_server(
+            "The model cannot answer even the simplest questions on this server.",
+            "The file of the model is damaged, or the server runs it with settings that do not suit it.",
+        );
     }
 
     /// Whether another model on the same server gives a good answer. Only that shows that it is about the model.
@@ -438,8 +476,12 @@ impl<'a> Investigation<'a> {
     }
 
     /// Whether the model loses track of what it reads. Then every shorter request looks like a correction.
-    fn is_damaged(&mut self) -> Result<bool, Failure> {
-        let remembers = remembers_long_text(&self.lab, self.engine)?;
+    pub(super) fn is_damaged(&mut self) -> Result<bool, Failure> {
+        let remembers = match self.remembers {
+            Some(remembers) => remembers,
+            None => remembers_long_text(&self.lab, self.engine)?,
+        };
+        self.remembers = Some(remembers);
         match remembers {
             Some(false) => self.blame_server(
                 "The model loses track of longer texts on this server: it failed twice to repeat a long list of \
@@ -916,10 +958,23 @@ impl<'a> Investigation<'a> {
             );
             return Ok(false);
         }
-        let fix = "Look for a filter between your app and the model server, such as one that hides private data. Let it \
-                   leave these words alone, or connect the app to the model server itself.";
-        self.conclude(CauseKind::NeverArrived, summary.to_owned(), advice(FixKind::Option, fix, false));
+        self.conclude(CauseKind::NeverArrived, summary.to_owned(), advice(FixKind::Option, FILTER, false));
         Ok(true)
+    }
+
+    /// Whether these parts arrive as they are once a plain word takes the place of the one that was expected.
+    fn is_expected_replaced(&self, changed: &[Unit]) -> Result<bool, Failure> {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return Ok(false) };
+        let [Unit::Message(index) | Unit::Lines(index, ..)] = changed else { return Ok(false) };
+        let Some(text) = self.chat.messages.get(*index).and_then(text_of) else { return Ok(false) };
+        if !mentions(&text, words) {
+            return Ok(false);
+        }
+        let messages = vec![json!({"role": "user", "content": text})];
+        let chat = Chat { messages, tools: Vec::new(), ..self.chat.clone() };
+        let plain = parts::with_other_words(&chat, words, "this");
+        Ok(added_tokens(self.engine, &self.lab, &chat)?.is_some()
+            && added_tokens(self.engine, &self.lab, &plain)?.is_none())
     }
 
     /// Gives the model what it never got. Returns whether that was the cause.
@@ -1082,11 +1137,28 @@ impl<'a> Investigation<'a> {
             );
             let text = "Look at the settings of the program between your app and the model server, or connect the app to \
                         the server itself.";
+            let arrived = everything_arrived(&self.chat);
+            self.result.ruled_out.retain(|line| line != arrived);
+            if self.is_expected_replaced(&changed)? {
+                let summary = format!(
+                    "Something between your app and the model server replaces what you expected in {}, so the model never \
+                     sees it. Without that change, it gives a good answer.",
+                    place.as_deref().unwrap_or("the request")
+                );
+                self.conclude(CauseKind::Added, summary, advice(FixKind::Option, FILTER, true));
+                return Ok(true);
+            }
             self.conclude(CauseKind::Added, summary, advice(FixKind::Option, text, true));
             return Ok(true);
         }
         let is_about_tools = matches!(self.lab.mistake, Mistake::NoTool | Mistake::CallAsText(_));
-        let (summary, fix) = if is_about_tools {
+        let (summary, fix) = if is_about_tools && self.has_template_for_other_calls() {
+            (
+                "The model wrote a tool call, but the server did not recognise it: its chat template has another form for \
+                 calls than this model writes.",
+                self.engine.fix(&Remedy::CorrectTemplate),
+            )
+        } else if is_about_tools {
             (
                 "The model wrote a tool call, but the server did not recognise it, so your app did not receive one.",
                 self.engine.fix(&Remedy::RecogniseToolCalls),
@@ -1126,6 +1198,18 @@ impl<'a> Investigation<'a> {
         };
         self.conclude(CauseKind::AnswerChanged, summary.to_owned(), fix);
         Ok(true)
+    }
+
+    /// Whether the answer has a mark for calls that the template of the server never uses.
+    fn has_template_for_other_calls(&self) -> bool {
+        let tools = !self.chat.tools.is_empty();
+        let (Some(template), Some(recorded)) = (self.engine.own_template(tools), &self.lab.recorded) else {
+            return false;
+        };
+        let used = CALL_MARKS.iter().find(|mark| recorded.text.contains(**mark));
+        used.is_some_and(|used| {
+            !template.contains(used) && CALL_MARKS.iter().any(|mark| template.contains(mark))
+        })
     }
 
     /// The request without these parts, and without those that make no difference.

@@ -1019,6 +1019,8 @@ pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
         })
         .collect();
     let own = units.iter().filter_map(|unit| match unit {
+        // The words of a list can be private.
+        Unit::OwnSetting(setting) if setting.value.is_array() => Some(setting.name.clone()),
         Unit::OwnSetting(setting) => Some(format!("{} ({})", setting.name, short_number(&setting.value))),
         _ => None,
     });

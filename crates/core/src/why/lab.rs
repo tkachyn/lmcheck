@@ -61,6 +61,8 @@ pub(crate) struct Lab<'a> {
     pub cut_off: Cell<u32>,
     /// How many requests the server refused, although it answers the one of the app.
     pub refusals: Cell<u32>,
+    /// How many answers the server could not read, so that it sent an error in their place.
+    pub unreadable: Cell<u32>,
     /// The answer to a request that the server refuses now, although it once answered it.
     pub refused: RefCell<Option<ModelAnswer>>,
     pub progress: &'a dyn Fn(Progress),
@@ -95,6 +97,7 @@ impl<'a> Lab<'a> {
             takes_any_form: false,
             cut_off: Cell::default(),
             refusals: Cell::default(),
+            unreadable: Cell::default(),
             refused: RefCell::default(),
             progress,
         }
@@ -116,7 +119,7 @@ impl<'a> Lab<'a> {
         let reply = self.transport.send(&request)?;
         let id = id_of(&reply.body);
         self.ids.borrow_mut().push(id);
-        let answer = match reply.status {
+        let mut answer = match reply.status {
             401 | 403 => Err(Failure::new(ErrorCode::Unauthorized, "the server needs a valid API key")),
             503 => Err(Failure::new(ErrorCode::NotReady, "the server is busy or still loading the model")),
             status => reply_of(status, &reply.body).ok_or_else(|| {
@@ -127,6 +130,12 @@ impl<'a> Lab<'a> {
                 })
             }),
         }?;
+        // The server took the request, but not what the model made of it. That is an answer without any good words.
+        if self.recorded.is_some() && self.mistake != Mistake::Refused && could_not_read(&answer) {
+            self.unreadable.update(|count| count + 1);
+            answer =
+                ModelAnswer { status: 200, prompt_tokens: answer.prompt_tokens, ..ModelAnswer::default() };
+        }
         self.said.borrow_mut().push(format!("{} {:?}", answer.text, answer.calls));
         Ok(answer)
     }
@@ -482,6 +491,15 @@ fn is_low(name: &str, least: f64, value: f64) -> bool {
 
 fn setting(chat: &Chat, name: &str) -> Option<f64> {
     chat.extra.get(name).or_else(|| chat.extra.get("options")?.get(name)).and_then(Value::as_f64)
+}
+
+/// Whether the server reports that it cannot read what the model wrote, like llama-server if the words do not match the form
+/// that it expects of a tool call.
+fn could_not_read(answer: &ModelAnswer) -> bool {
+    const SIGNS: [&str; 3] =
+        ["model produced output that does not match", "failed to parse input", "error parsing tool call"];
+    let reason = answer.refusal.as_ref().filter(|_| answer.status >= 500).map(|reason| reason.to_lowercase());
+    reason.is_some_and(|reason| SIGNS.iter().any(|sign| reason.contains(sign)))
 }
 
 /// Allows no more than `enough` tokens. Apps often allow more than anyone waits for, and a single answer that never

@@ -103,13 +103,8 @@ impl Investigation<'_> {
             });
             parts::set_text(message, &lines.collect::<Vec<_>>().join("\n"));
         }
-        // A number can also be the result of a calculation, and then this would only give it away.
-        let can_be_calculated = words.chars().any(|letter| letter.is_ascii_digit())
-            && question.and_then(|index| text_of(self.chat.messages.get(index)?)).is_some_and(|text| {
-                text.split(|letter: char| !letter.is_ascii_digit()).filter(|part| !part.is_empty()).count()
-                    > 1
-            });
-        if can_be_calculated
+        // The result of a calculation would only be given away like this.
+        if can_be_calculated(&self.chat, &words)
             || !self.try_change(&chat, "With what you expected in the empty part".to_owned())?
         {
             self.result.also.push(summary);
@@ -217,6 +212,50 @@ impl Investigation<'_> {
         Ok(false)
     }
 
+    /// Allows the value that the person expected, if the definition of the tool leaves it out of its list. A server lets the
+    /// model write nothing else then.
+    pub(super) fn allow_expected(&mut self) -> Result<bool, Failure> {
+        let (Mistake::Lacks(words), Some(recorded)) = (self.lab.mistake.clone(), self.lab.recorded.clone())
+        else {
+            return Ok(false);
+        };
+        if is_tool(&self.chat, &words) {
+            return Ok(false);
+        }
+        for call in &recorded.calls {
+            let arguments = serde_json::from_str::<Value>(&call.arguments).unwrap_or_default();
+            for (field, value) in arguments.as_object().into_iter().flatten() {
+                let mut chat = self.chat.clone();
+                let tool = chat.tools.iter_mut().find(|tool| tool_name(tool) == Some(&call.name));
+                let schema = tool.and_then(|tool| tool.pointer_mut(&place_of(field)));
+                let list = schema.and_then(|schema| schema.get_mut("enum")?.as_array_mut());
+                let Some(list) = list.filter(|list| list.contains(value) && is_similar(list, &words)) else {
+                    continue;
+                };
+                list.push(words.clone().into());
+                let (name, field) = (clean(&call.name, 60), clean(field, 60));
+                let change =
+                    format!("With what you expected as an allowed value of {field} in the tool {name}");
+                if self.try_change(&chat, change)? {
+                    self.conclude(
+                        CauseKind::Tools,
+                        format!(
+                            "Your app allows only some values for {field} in the tool {name}, and what you expected is \
+                             not one of them."
+                        ),
+                        advice(
+                            FixKind::Request,
+                            "Add the missing value to the list in the definition of the tool that the app sends.",
+                            true,
+                        ),
+                    );
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// Gives a tool a description that says what it is for, if it has none that says more than its name. The first time,
     /// it leaves the case open if a wrong rule is possible as well. The second time, no such rule was found.
     pub(super) fn describe_tool(&mut self, is_first: bool) -> Result<bool, Failure> {
@@ -307,6 +346,16 @@ impl Investigation<'_> {
     }
 }
 
+/// Whether these words could be one more value of a list: they have about as many words as the others, and digits only if
+/// one of the others does.
+fn is_similar(list: &[Value], words: &str) -> bool {
+    let texts: Vec<&str> = list.iter().filter_map(Value::as_str).collect();
+    let has_digit = |text: &str| text.chars().any(|letter| letter.is_ascii_digit());
+    let count = |text: &str| text.split_whitespace().count();
+    !texts.iter().any(|text| mentions(text, words))
+        && texts.iter().any(|text| count(text) >= count(words) && (has_digit(text) || !has_digit(words)))
+}
+
 fn place_of(field: &str) -> String {
     format!("/function/parameters/properties/{}", field.replace('~', "~0").replace('/', "~1"))
 }
@@ -340,6 +389,17 @@ fn placeholder(text: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Whether the words can be the result of a calculation: a number that is nowhere in the request, and a question with
+/// several others.
+pub(super) fn can_be_calculated(chat: &Chat, words: &str) -> bool {
+    let question = parts::question(chat).and_then(|index| text_of(chat.messages.get(index)?));
+    let numbers = question.unwrap_or_default();
+    let numbers = numbers.split(|letter: char| !letter.is_ascii_digit() && letter != '.' && letter != ',');
+    words.chars().any(|letter| letter.is_ascii_digit())
+        && !parts::has_words(chat, words)
+        && numbers.filter(|number| number.chars().any(|letter| letter.is_ascii_digit())).count() > 1
 }
 
 /// The first line that is a heading or a tag for something that is not there.
@@ -469,7 +529,9 @@ pub(super) fn contradicts(right: &str, other: &str, words: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{contradicts, day_before, empty_part, filling, placeholder, says_nothing};
+    use serde_json::json;
+
+    use super::{contradicts, day_before, empty_part, filling, is_similar, placeholder, says_nothing};
 
     #[test]
     fn finds_what_a_program_did_not_fill_in() {
@@ -512,6 +574,15 @@ mod tests {
         ] {
             assert_eq!(empty_part(text), line, "{text}");
         }
+    }
+
+    #[test]
+    fn a_missing_value_looks_like_the_others() {
+        let rooms = [json!("room_1"), json!("room_2")];
+        assert!(is_similar(&rooms, "room_3"));
+        assert!(!is_similar(&rooms, "room_2"));
+        assert!(!is_similar(&rooms, "20 degrees"));
+        assert!(!is_similar(&[json!("open"), json!("closed")], "35"));
     }
 
     #[test]

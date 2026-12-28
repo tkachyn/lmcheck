@@ -14,7 +14,7 @@ use super::{CauseKind, added, formats};
 use crate::Progress;
 use crate::account::with_other_texts;
 use crate::checks::{calls_in, contains_call, names_in_calls};
-use crate::engine::{Chat, Remedy, Writing};
+use crate::engine::{Chat, OwnSetting, Remedy, Writing};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
@@ -29,7 +29,7 @@ const MAX_ORDERS: usize = 3;
 const QUOTE: usize = 200;
 
 /// What the calls of models begin with.
-const CALL_MARKS: [&str; 7] =
+pub(super) const CALL_MARKS: [&str; 7] =
     ["<tool_call", "<|tool_call", "[TOOL_CALLS]", "<function", "<invoke", "<|python_tag|>", "<|channel|>"];
 
 /// Whether what the model wrote has these words, also in the arguments of a call.
@@ -281,7 +281,17 @@ impl Investigation<'_> {
             let options = self.chat.extra.get("options");
             self.chat.extra.contains_key(name) || options.is_some_and(|options| options.get(name).is_some())
         };
-        let settings = self.engine.own_settings().into_iter().filter(|setting| !is_sent(&setting.name));
+        let mut settings = self.engine.own_settings();
+        // They only matter if the answer has a text that could go on.
+        if self
+            .lab
+            .recorded
+            .as_ref()
+            .is_some_and(|recorded| recorded.calls.is_empty() && !recorded.is_cut_off)
+        {
+            settings.extend(self.engine.own_stop_words()?);
+        }
+        let settings = settings.into_iter().filter(|setting| !is_sent(&setting.name));
         let units: Vec<_> = settings.map(Unit::OwnSetting).collect();
         let Some(found) = self.search_all(units, "the server's own settings")? else { return Ok(false) };
         if !self.lab.is_native()
@@ -309,13 +319,23 @@ impl Investigation<'_> {
                 true,
             )
         };
-        let names = parts::names(&self.chat, &found);
-        self.confirm_as(
-            &found,
-            CauseKind::Settings,
-            format!("The model is led to the mistake by {names}."),
-            fix,
-        )
+        let stop = found.iter().find_map(|unit| match unit {
+            Unit::OwnSetting(own) if own.name == OwnSetting::STOP => own.value.as_array(),
+            _ => None,
+        });
+        let words = stop.map(|words| words.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "));
+        let summary = if words.is_some() && found.len() == 1 {
+            "The answer ends too early, because the server has a stop word: as soon as the model writes it, the server \
+             ends the answer."
+                .to_owned()
+        } else {
+            format!("The model is led to the mistake by {}.", parts::names(&self.chat, &found))
+        };
+        let is_found = self.confirm_as(&found, CauseKind::Settings, summary, fix)?;
+        if is_found {
+            self.result.quote = words.map(|words| clean(&words, 160)).or_else(|| self.result.quote.take());
+        }
+        Ok(is_found)
     }
 
     /// Servers let the model write only what the definition of a tool allows, and a wrong definition forbids the right

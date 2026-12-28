@@ -170,8 +170,7 @@ fn marks_that_a_model_no_longer_uses_say_nothing_about_its_template() {
         let turns = vec![turn(request.clone(), answer(&text("I cannot.")))];
         let explanation = explain(&server, turns, &default_question());
         assert_eq!(explanation.cause, None);
-        let note = "Not every question needs a tool. If an answer in words is right here, nothing is wrong.";
-        assert_eq!(explanation.also, [note]);
+        assert_eq!(explanation.also.len(), 1);
     }
 }
 

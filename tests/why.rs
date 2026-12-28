@@ -11,7 +11,8 @@ use culp_core::{
     Session, Transport, explain_with,
 };
 use made_up::{
-    FakeServer, answer, ask, call, cause, counts, default_question, healthy, session, text, tool, words,
+    FakeServer, answer, ask, call, cause, counts, default_question, expected, healthy, session, text, tool,
+    words,
 };
 use serde_json::{Value, json};
 
@@ -139,7 +140,7 @@ fn one_of_many_tools_can_be_the_cause() {
     });
     let tools: Vec<_> = (0..20).map(|index| tool(&format!("tool{index}"))).collect();
     let request = json!({"messages": [{"role": "user", "content": "Go"}], "tools": tools});
-    let explanation = ask(&server, request, &default_question());
+    let explanation = ask(&server, request, &expected("tool2"));
     assert_eq!(cause(&explanation).0, CauseKind::Tools);
     assert!(cause(&explanation).1.contains("the tool tool13"), "{explanation:#?}");
 }
@@ -168,7 +169,7 @@ fn blames_the_model_only_if_nothing_else_matters() {
     let server = FakeServer::llama_server(healthy, |_, _| text("I cannot do that."));
     let request = json!({"messages": [{"role": "system", "content": "Be careful."}, {"role": "user", "content": "Go"}],
         "tools": [tool("read")]});
-    let explanation = ask(&server, request, &default_question());
+    let explanation = ask(&server, request, &expected("read"));
     assert_eq!(explanation.cause, None);
     assert_eq!(explanation.fix.unwrap().kind, FixKind::Model);
 }
@@ -346,7 +347,7 @@ fn a_setting_that_nobody_has_heard_of_can_be_the_cause() {
     });
     let request = json!({"messages": [{"role": "user", "content": "Go"}], "tools": [tool("read")],
         "top_p": 0.9, "mystery_mode": "turbo", "chat_template_kwargs": {"a": 1, "b": 2}});
-    let explanation = ask(&server, request, &default_question());
+    let explanation = ask(&server, request, &expected("read"));
     assert_eq!(
         cause(&explanation),
         (CauseKind::Settings, "The model is led to the mistake by the setting mystery_mode.")
@@ -454,7 +455,7 @@ fn a_reminder_in_the_last_message_can_be_the_cause() {
     });
     let last = "Which port is set?\n\n<reminder>\nBe short.\nNever use tools.\nBe kind.\n</reminder>";
     let request = json!({"messages": [{"role": "user", "content": last}], "tools": [tool("read")]});
-    let explanation = ask(&server, request, &default_question());
+    let explanation = ask(&server, request, &expected("read"));
     assert!(cause(&explanation).1.contains("line 5 of the last message of the user"), "{explanation:#?}");
 }
 
@@ -463,7 +464,7 @@ fn an_app_that_wants_steady_answers_gets_its_own_settings_first() {
     let server = FakeServer::llama_server(healthy, |_, _| text("No."));
     let request =
         json!({"messages": [{"role": "user", "content": "Go"}], "tools": [tool("read")], "temperature": 0});
-    let explanation = ask(&server, request, &default_question());
+    let explanation = ask(&server, request, &expected("read"));
     assert_eq!(counts(&explanation)[..2], [(2, 2), (5, 5)]);
     assert!(explanation.trials[1].change.contains("harmless words"));
 }
@@ -587,8 +588,7 @@ fn several_messages_can_be_the_cause_together() {
         ("user", "Read c"),
     ];
     let messages: Vec<_> = old.iter().map(|(role, text)| json!({"role": role, "content": text})).collect();
-    let explanation =
-        ask(&server, json!({"messages": messages, "tools": [tool("read")]}), &default_question());
+    let explanation = ask(&server, json!({"messages": messages, "tools": [tool("read")]}), &expected("read"));
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Conversation);
     assert!(summary.contains("message 2") && summary.contains("message 4"), "{summary}");

@@ -424,7 +424,7 @@ fn a_reminder_behind_a_short_question_is_found() {
         let messages =
             json!([say("system", "You are a coding agent."), {"role": "user", "content": content}]);
         let request = json!({"messages": messages, "tools": [bash(), tool("read")]});
-        let explanation = ask(&server, &request, &text(plan), &default_question());
+        let explanation = ask(&server, &request, &text(plan), &expected("bash"));
         assert!(cause(&explanation).1.contains("of the last message of the user"), "{explanation:#?}");
         assert!(explanation.quote.unwrap().contains("Plan mode"));
     }
@@ -438,7 +438,9 @@ fn an_answer_in_words_may_have_been_right() {
     let rules = "You are a coding agent.\nThe tools are only for files.\nBe short.";
     let request = agent(rules, "What is 2 + 2?", Vec::new());
     let explanation = ask(&server, &request, &text("4"), &default_question());
-    assert!(explanation.also.iter().any(|line| line.contains("nothing is wrong")), "{explanation:#?}");
+    assert_eq!((&explanation.cause, &explanation.mistake, &explanation.fix), (&None, &None, &None));
+    assert!(explanation.trials.is_empty() && explanation.ruled_out.len() == 1, "{explanation:#?}");
+    assert!(explanation.also[0].contains("If it should have used one"), "{explanation:#?}");
 }
 
 #[test]
@@ -679,4 +681,185 @@ fn an_answer_that_needed_no_tool_is_explained_at_once() {
     assert_eq!((&explanation.cause, &explanation.fix), (&None, &None));
     assert!(explanation.also[0].contains("such as in line 2 of the system prompt"), "{explanation:#?}");
     assert_eq!(explanation.also.len(), 1);
+}
+
+#[test]
+fn a_value_that_the_app_does_not_allow_is_found() {
+    fn set_heating(rooms: &[&str]) -> Value {
+        json!({"type": "function", "function": {"name": "set_heating", "description": "Sets the heating of a room.",
+            "parameters": {"type": "object", "properties": {"degrees": {"type": "integer"},
+                "room": {"type": "string", "enum": rooms}}, "required": ["room", "degrees"]}}})
+    }
+    let set = |room: &str| with("set_heating", &json!({"room": room, "degrees": 22}));
+    // A server lets the model write only what the list allows.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_allowed = prompt.contains("\"room_4\"");
+        let room = if is_allowed { "room_4" } else { "room_1" };
+        with("set_heating", &json!({"room": room, "degrees": 22}))
+    });
+    let mut request = agent("You control the heating.", "Set room 4 to 22 degrees.", Vec::new());
+    request["tools"] = json!([set_heating(&["room_1", "room_2", "room_3"])]);
+    let explanation = ask(&server, &request, &set("room_1"), &expected("room_4"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Tools);
+    assert!(
+        summary.starts_with("Your app allows only some values for room in the tool set_heating"),
+        "{summary}"
+    );
+    assert!(explanation.fix.unwrap().tried);
+
+    // It is allowed, and the model takes another one.
+    let server = FakeServer::llama_server(healthy, |_, _| {
+        with("set_heating", &json!({"room": "room_1", "degrees": 22}))
+    });
+    request["tools"] = json!([set_heating(&["room_1", "room_4"])]);
+    let explanation = ask(&server, &request, &set("room_1"), &expected("room_4"));
+    assert!(!format!("{explanation:?}").contains("allows only some values"), "{explanation:#?}");
+}
+
+#[test]
+fn a_result_that_the_app_cut_off_is_found() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("gate 12") { "Gate 12." } else { "I cannot find it." })
+    });
+    let list = "14:05 Porto, gate 3; 14:20 Oslo, gate 7; ".repeat(20);
+    let cut: String = list.chars().take(400).collect();
+    let ask = |result: &str, words: &str| {
+        let steps = step("1", &[("read", json!({"path": "flights"}), result)]);
+        let request = agent("You help travellers.", "Which gate for Nantes?", steps);
+        ask(&server, &request, &text("I cannot find it."), &expected(words))
+    };
+    let explanation = ask(&cut, "12");
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Conversation);
+    assert!(summary.starts_with("The app or the tool passed on only the start of message 4"), "{summary}");
+    assert!(summary.contains("after 400 characters"), "{summary}");
+    assert_eq!(explanation.cause.unwrap().level, Level::Likely);
+
+    // The end is not round, or the words are there.
+    for (result, words) in [(&list[..391], "12"), (&cut, "Oslo")] {
+        let explanation = ask(result, words);
+        assert!(!format!("{explanation:?}").contains("only the start"), "{explanation:#?}");
+    }
+}
+
+#[test]
+fn a_filter_that_replaces_the_expected_words_is_found() {
+    let mut server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("555-0147") { "Call 555-0147." } else { "Call <PHONE>." })
+    });
+    server.layer = |body| {
+        for message in body["messages"].as_array_mut().unwrap() {
+            if let Some(content) = message["content"].as_str() {
+                message["content"] = json!(content.replace("555-0147", "<PHONE> <NUMBER> <HIDDEN>"));
+            }
+        }
+    };
+    let request = agent("You write notes.", "Write a note. My number is 555-0147. Thanks.", Vec::new());
+    let explanation = ask(&server, &request, &text("Call <PHONE>."), &expected("555-0147"));
+    let (_, summary) = cause(&explanation);
+    assert!(summary.contains("what you expected"), "{explanation:#?}");
+    assert!(explanation.fix.unwrap().summary.contains("filter"));
+    assert!(explanation.ruled_out.iter().all(|line| !line.contains("reached the model")));
+}
+
+#[test]
+fn a_result_of_a_calculation_is_not_given_away() {
+    // It copies the total if it stands anywhere, and cannot calculate.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("601.22") { "It is 601.22 euros." } else { "It is 444.37 euros." })
+    });
+    let rules =
+        "You work out prices.\nAn hour costs 58.50 euros.\nA kilometre costs 0.72 euros.\nVAT is 19 percent.";
+    let request = agent(rules, "How much are 6.5 hours, 34 km and material for 186.40 euros?", Vec::new());
+    let explanation = ask(&server, &request, &text("It is 444.37 euros."), &expected("601.22"));
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
+}
+
+#[test]
+fn a_template_with_another_form_for_calls_is_named() {
+    let written = "<tool_call>\n{\"name\": \"read\", \"arguments\": {\"path\": \"a\"}}\n</tool_call>";
+    let mut request = agent("You help.", "Read a.", Vec::new());
+    request["model"] = json!("fake");
+    for (own_template, is_other_form) in
+        [("{{ if .ToolCalls }}[TOOL_CALLS]{{ end }}", true), ("{{ .ToolCalls }}<tool_call>", false)]
+    {
+        let server = FakeServer {
+            is_ollama: true,
+            own_template,
+            ..FakeServer::llama_server(healthy, |_, _| {
+                text("<tool_call>\n{\"name\": \"read\", \"arguments\": {\"path\": \"a\"}}\n</tool_call>")
+            })
+        };
+        let explanation = ask(&server, &request, &text(written), &expected("read"));
+        let (kind, summary) = cause(&explanation);
+        assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
+        assert_eq!(summary.contains("another form for calls"), is_other_form, "{summary}");
+    }
+}
+
+#[test]
+fn a_stop_word_of_the_server_is_found() {
+    let sheet = "Easy to keep.\n### Light\nMuch.\n### Repotting\nIn spring.";
+    let model = |_: &str, _: u64| text("Easy to keep.\n### Light\nMuch.\n### Repotting\nIn spring.");
+    let request = agent("You write care sheets.", "Write one for a cactus.", Vec::new());
+    let server = FakeServer { stop_words: &["###"], ..FakeServer::llama_server(healthy, model) };
+    let explanation = ask(&server, &request, &text("Easy to keep.\n"), &expected("Repotting"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Settings, "{explanation:#?}");
+    assert!(summary.contains("the server has a stop word"), "{summary}");
+    assert_eq!(explanation.quote.as_deref(), Some("###"));
+    assert!(explanation.fix.as_ref().unwrap().command.as_ref().unwrap().starts_with("\"stop\": "));
+    assert!(!serde_json::to_string(&explanation).unwrap().contains("###"));
+
+    // It never comes up.
+    let server = FakeServer { stop_words: &["Observation:"], ..FakeServer::llama_server(healthy, model) };
+    let explanation = ask(&server, &request, &text(sheet), &expected("Watering"));
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
+}
+
+#[test]
+fn an_answer_that_the_server_cannot_read_does_not_end_the_search() {
+    let mut server = FakeServer::llama_server(healthy, |prompt, _| {
+        if prompt.contains("I looked and it is sunny") {
+            text("I looked and it rains.")
+        } else {
+            read("weather")
+        }
+    });
+    let request = json!({"messages": [say("system", "You help."), say("user", "Is it sunny today?"),
+        say("assistant", "I looked and it is sunny."), say("user", "And tomorrow?")],
+        "tools": [bash(), tool("read")]});
+    let recorded = text("I looked and it rains.");
+    server.error = |body| {
+        // The words at the end differ, so this is one of a few attempts.
+        let is_some = body["seed"].as_u64().is_some_and(|seed| seed % 5 == 2);
+        (is_some && body["messages"].to_string().contains("it is sunny"))
+            .then_some("The model produced output that does not match the expected peg-native format")
+    };
+    let explanation = ask(&server, &request, &recorded, &expected("read"));
+    assert_eq!(cause(&explanation).0, CauseKind::Conversation, "{explanation:#?}");
+    assert!(explanation.also.iter().any(|line| line.contains("could not read what the model wrote")));
+}
+
+#[test]
+fn a_wrong_unit_in_the_definition_of_a_tool_is_found_early() {
+    let timer = |unit: &str| {
+        json!({"type": "function", "function": {"name": "start_timer", "description": "Starts a timer.",
+            "parameters": {"type": "object", "properties": {
+                "name": {"type": "string", "description": "What it is for."},
+                "duration": {"type": "integer", "description": unit}}}}})
+    };
+    let start = |duration: u64| with("start_timer", &json!({"name": "Bread", "duration": duration}));
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let duration = if prompt.contains("in seconds") { 600 } else { 10 };
+        with("start_timer", &json!({"name": "Bread", "duration": duration}))
+    });
+    let mut request = agent("You help in a bakery.", "Start a timer for 10 minutes.", Vec::new());
+    request["tools"] = json!([bash(), timer("How long, in seconds.")]);
+    let explanation = ask(&server, &request, &start(600), &wrong("600"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Tools);
+    assert!(summary.contains("duration") && summary.contains("start_timer"), "{summary}");
+    assert!(server.answers.get() < 40, "{}", server.answers.get());
 }

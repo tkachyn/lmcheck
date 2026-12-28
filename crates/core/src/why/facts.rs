@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use super::CauseKind;
 use super::investigation::{Investigation, advice};
+use super::missing::can_be_calculated;
 use super::mistake::{Mistake, Problem, is_tool};
 use super::parts::{self, Unit};
 use super::suspects::contradiction;
@@ -86,6 +87,13 @@ impl Investigation<'_> {
 
     /// What can be seen in the answer and could matter, whatever the cause is.
     pub(super) fn note_details(&mut self) {
+        if self.lab.unreadable.get() > 0 {
+            self.result.also.push(
+                "In some attempts the server reported an error because it could not read what the model wrote. The same can \
+                 happen in your app: let it ask again then."
+                    .to_owned(),
+            );
+        }
         let Some(answer) = &self.lab.recorded else { return };
         if let Mistake::BadArguments { tool, problem: Problem::WrongType(field) } = &self.lab.mistake {
             let got = answer.calls.iter().find(|call| call.name == *tool);
@@ -149,6 +157,44 @@ impl Investigation<'_> {
             _ => return false,
         };
         self.conclude(CauseKind::Conversation, summary, advice(FixKind::Request, text, false));
+        true
+    }
+
+    /// Whether the app passed on only the start of a result, without a mark, and what the person expected is nowhere.
+    pub(super) fn has_cut_result(&mut self) -> bool {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return false };
+        if is_tool(&self.chat, words)
+            || parts::has_words(&self.chat, words)
+            || can_be_calculated(&self.chat, words)
+        {
+            return false;
+        }
+        let results = self.chat.messages.iter().enumerate().filter(|(_, message)| role(message) == "tool");
+        let found =
+            results.rev().find_map(|(index, message)| Some((index, length_if_cut(&text_of(message)?)?)));
+        let Some((index, length)) = found else { return false };
+        let name = parts::name_of_message(&self.chat, index);
+        if index + 1 != self.chat.messages.len() {
+            // The answer may have nothing to do with it.
+            self.result.also.push(format!(
+                "In {name}, the end seems to be missing: it stops in the middle, after {length} characters. What you expected \
+                 is nowhere in the request."
+            ));
+            return false;
+        }
+        self.conclude(
+            CauseKind::Conversation,
+            format!(
+                "The app or the tool passed on only the start of {name}: it stops in the middle, after {length} \
+                 characters. What you expected is nowhere in the request."
+            ),
+            advice(
+                FixKind::Request,
+                "Raise the limit for the results of tools in the app, or let the tool return only what the question needs.",
+                false,
+            ),
+        );
+        self.is_only_likely();
         true
     }
 
@@ -239,6 +285,25 @@ fn is_long_number(words: &str) -> bool {
     words.len() > 15 && words.chars().all(|letter| letter.is_ascii_digit())
 }
 
+/// The length of a text that somebody cut off: JSON that ends too early, or a round number of characters that does not end
+/// where a sentence, a line or a list does.
+fn length_if_cut(text: &str) -> Option<usize> {
+    /// Shorter results can have such a length by chance.
+    const LEAST: usize = 200;
+    let length = text.chars().count();
+    if text.trim_start().starts_with(['{', '['])
+        && serde_json::from_str::<Value>(text).is_err_and(|error| error.is_eof())
+    {
+        return Some(length);
+    }
+    let shown = text.trim_end_matches(['.', '\u{2026}']);
+    let is_round =
+        |length: usize| length >= LEAST && (length.is_multiple_of(100) || length.is_power_of_two());
+    let lengths = [length, text.len(), shown.chars().count(), shown.len()];
+    let ends_inside = shown.ends_with(|letter: char| letter.is_alphanumeric() || ",;:-(/".contains(letter));
+    (ends_inside && lengths.into_iter().any(is_round)).then_some(length)
+}
+
 fn gap(text: &str) -> Option<Gap> {
     let text = text.trim();
     if text.is_empty() {
@@ -261,7 +326,20 @@ fn gap(text: &str) -> Option<Gap> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Gap, gap, numbers_in};
+    use super::{Gap, gap, length_if_cut, numbers_in};
+
+    #[test]
+    fn sees_that_a_result_was_cut_off() {
+        let long = "14:30 Costa, Nero ".repeat(40);
+        let start = |length| long.chars().take(length).collect::<String>();
+        assert_eq!(length_if_cut(&start(500)), Some(500));
+        assert_eq!(length_if_cut(&format!("{}...", start(500))), Some(503));
+        assert_eq!(length_if_cut(&start(487)), None);
+        assert_eq!(length_if_cut(&format!("{}.", start(499))), None);
+        assert_eq!(length_if_cut("{\"rows\": [{\"name\": \"Co"), Some(22));
+        assert_eq!(length_if_cut("{\"rows\": []}"), None);
+        assert_eq!(length_if_cut("[see page 2] All is well"), None);
+    }
 
     #[test]
     fn finds_the_numbers_that_nobody_writes_by_chance() {

@@ -37,6 +37,8 @@ pub struct FakeServer {
     pub marks: &'static [&'static str],
     /// The chat template as it is written in the settings of the server.
     pub own_template: &'static str,
+    /// Words that end every answer, if a request does not send others.
+    pub stop_words: &'static [&'static str],
     pub is_ollama: bool,
     pub is_other: bool,
     /// Whether a program in front of the server leaves out the server's name.
@@ -75,6 +77,7 @@ impl FakeServer {
             shown: str::to_owned,
             marks: &[],
             own_template: "ORIGINAL",
+            stop_words: &[],
             is_ollama: false,
             is_other: false,
             is_nameless: false,
@@ -185,6 +188,10 @@ impl FakeServer {
                     if body["stream"] == true {
                         message = (self.pieces)(message);
                     }
+                    for word in self.stop_words.iter().filter(|_| body["stop"].is_null()) {
+                        let start = message["content"].as_str().and_then(|text| text.split(word).next());
+                        message["content"] = json!(start);
+                    }
                     let end = if message["is_cut_off"] == true { "length" } else { "stop" };
                     message.as_object_mut().unwrap().remove("raw");
                     let choices = json!([{"message": message, "finish_reason": end}]);
@@ -200,6 +207,9 @@ impl FakeServer {
                 }
                 Err(message) => refused(message),
             },
+            "/completion" if body["n_predict"] == 0 => {
+                (200, json!({"content": "", "generation_settings": {"stop": self.stop_words}}))
+            }
             "/completion" => {
                 let message = (self.model)(body["prompt"].as_str().unwrap(), body["seed"].as_u64().unwrap());
                 (200, json!({"content": "", "tokens": written(&message).bytes().collect::<Vec<_>>()}))

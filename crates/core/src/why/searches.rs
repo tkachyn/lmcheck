@@ -1,5 +1,7 @@
 //! Searches that leave out parts of a request, to find the few without which the answer is good.
 
+use serde_json::Value;
+
 use super::controls::Reason;
 use super::investigation::{Investigation, MAX_SEARCH, advice};
 use super::lab::MOST_TOKENS;
@@ -9,9 +11,10 @@ use super::search::{isolate, minimise};
 use super::suspects::{are_rows, suspects};
 use super::{CauseKind, Progress};
 use crate::http::Failure;
+use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
 use crate::session::is_rules;
-use crate::text::mentions;
+use crate::text::{mentions, mentions_in_json};
 
 /// Seeds that no other experiment uses.
 const SEEDS: u32 = 5000;
@@ -194,7 +197,13 @@ impl Investigation<'_> {
             settings.iter().filter(|unit| parts::limit(&self.chat, std::slice::from_ref(unit)).is_some());
         let limits: Vec<_> = limits.cloned().collect();
         if !helps && !limits.is_empty() && self.lab.cut_off.get() > cut_off {
-            return self.raise_limit(&limits);
+            if self.lab.recorded.as_ref().is_some_and(|recorded| recorded.is_cut_off) {
+                return self.raise_limit(&limits);
+            }
+            // The recorded answer came to its end, and now one goes on and on. Damaged models do that.
+            if self.is_damaged()? || self.is_broken()? {
+                return Ok(true);
+            }
         }
         if helps {
             let found = minimise(settings, MAX_SEARCH, |some| self.seems_gone(some))?;
@@ -520,6 +529,33 @@ impl Investigation<'_> {
         }
         self.stays_without("what the app says about its tools");
         Ok(false)
+    }
+
+    /// Looks at what the app says about the field that the wrong value is in, such as another unit than the tool takes.
+    pub(super) fn search_used_field(&mut self) -> Result<bool, Failure> {
+        let (Mistake::Contains(words), Some(recorded)) = (&self.lab.mistake, &self.lab.recorded) else {
+            return Ok(false);
+        };
+        let Some((call, field)) = recorded.calls.iter().find_map(|call| {
+            let arguments = serde_json::from_str::<Value>(&call.arguments).ok()?;
+            let (field, _) = arguments
+                .as_object()?
+                .iter()
+                .find(|(_, value)| mentions_in_json(&value.to_string(), words))?;
+            Some((call, field.clone()))
+        }) else {
+            return Ok(false);
+        };
+        let Some(tool) = self.chat.tools.iter().position(|tool| tool_name(tool) == Some(&call.name)) else {
+            return Ok(false);
+        };
+        let end = format!("/properties/{}", field.replace('~', "~0").replace('/', "~1"));
+        let mut found = parts::single_descriptions(&self.chat, tool);
+        found.retain(|unit| matches!(unit, Unit::Description(_, place) if place.ends_with(&end)));
+        if found.is_empty() || !self.may_help(&found)? {
+            return Ok(false);
+        }
+        self.confirm(&found, CauseKind::Tools, "Correct what the app says about this field of the tool.")
     }
 
     /// Searches once more for words that should not be there, now with every answer that does not have them. Before, one of

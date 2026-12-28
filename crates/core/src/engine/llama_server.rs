@@ -265,12 +265,10 @@ impl Engine for LlamaServer<'_> {
     }
 
     fn own_settings(&self) -> Vec<OwnSetting> {
-        let Some(params) = self.props.pointer("/default_generation_settings/params") else {
-            return Vec::new();
-        };
-        let mut settings = OwnSetting::unusual(&USUAL_SETTINGS, false, |name| params.get(name).cloned());
+        let param = |name: &str| self.props.pointer("/default_generation_settings/params")?.get(name);
+        let mut settings = OwnSetting::unusual(&USUAL_SETTINGS, false, |name| param(name).cloned());
         // Changes to the model that are loaded next to it. Each has a number and a strength.
-        let adapters = params.get("lora").and_then(Value::as_array).filter(|list| !list.is_empty());
+        let adapters = param("lora").and_then(Value::as_array).filter(|list| !list.is_empty());
         if let Some(adapters) = adapters {
             let ids = adapters.iter().filter_map(|adapter| adapter.get("id"));
             let neutral = ids.map(|id| json!({"id": id, "scale": 0.0})).collect();
@@ -282,6 +280,20 @@ impl Engine for LlamaServer<'_> {
             });
         }
         settings
+    }
+
+    fn own_stop_words(&self) -> Result<Option<OwnSetting>, Failure> {
+        // The server names them only together with an answer.
+        let mut body = json!({"prompt": " ", "n_predict": 0, "temperature": 0, "stream": false});
+        if let (Some(model), Some(body)) = (self.model, body.as_object_mut()) {
+            body.insert("model".into(), json!(model));
+        }
+        let answer = self.post(&Request { uses_model: true, ..Request::post("/completion", body) })?.ok();
+        let words =
+            answer.as_ref().and_then(|answer| answer.pointer("/generation_settings/stop")?.as_array());
+        let words: Vec<_> =
+            words.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+        Ok(OwnSetting::stop(&words, false))
     }
 
     fn quantization(&self) -> Option<&str> {

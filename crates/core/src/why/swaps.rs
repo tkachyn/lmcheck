@@ -4,6 +4,7 @@
 //! does not show that it is to blame. If the model follows the rule as soon as it is right, that does.
 
 use super::investigation::{Investigation, advice};
+use super::missing::can_be_calculated;
 use super::mistake::{Mistake, contains, is_tool};
 use super::parts::{self, Unit};
 use super::search::{is_fewer, minimise};
@@ -24,7 +25,11 @@ impl Investigation<'_> {
         const LONGEST: usize = 40;
         let Mistake::Lacks(expected) = self.lab.mistake.clone() else { return Ok(false) };
         let Some(recorded) = self.lab.recorded.clone() else { return Ok(false) };
-        if is_tool(&self.chat, &expected) || expected.chars().count() > LONGEST {
+        if is_tool(&self.chat, &expected)
+            || expected.chars().count() > LONGEST
+            // The model would only have to copy the result.
+            || can_be_calculated(&self.chat, &expected)
+        {
             return Ok(false);
         }
         let mut words = places_of_words(&self.chat, &self.lab.mistake, &recorded);

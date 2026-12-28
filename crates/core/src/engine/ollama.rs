@@ -41,6 +41,7 @@ pub(super) struct Ollama<'a> {
     /// The context that the Modelfile sets. It has priority over the setting of the server.
     configured_context: Option<u64>,
     own_settings: Vec<OwnSetting>,
+    own_stop_words: Option<OwnSetting>,
     own_rules: Option<String>,
     supports_tools: bool,
     quantization: Option<String>,
@@ -107,6 +108,7 @@ impl<'a> Ollama<'a> {
             own_settings: OwnSetting::unusual(&USUAL_SETTINGS, true, |name| {
                 serde_json::from_str(parameter(&details, name)?).ok()
             }),
+            own_stop_words: OwnSetting::stop(&stop_words(&details), true),
             own_rules: details.get("system").and_then(Value::as_str).map(str::to_owned),
             supports_tools: details
                 .get("capabilities")
@@ -351,6 +353,10 @@ impl Engine for Ollama<'_> {
 
     fn own_settings(&self) -> Vec<OwnSetting> {
         self.own_settings.clone()
+    }
+
+    fn own_stop_words(&self) -> Result<Option<OwnSetting>, Failure> {
+        Ok(self.own_stop_words.clone())
     }
 
     fn larger_model(&self) -> Result<Option<String>, Failure> {
@@ -610,6 +616,12 @@ fn trained_context(details: &Value) -> Option<u64> {
     info.get(format!("{architecture}.context_length"))?.as_u64().filter(|tokens| *tokens > 0)
 }
 
+fn stop_words(details: &Value) -> Vec<String> {
+    let lines = details.get("parameters").and_then(Value::as_str).unwrap_or_default().lines();
+    let words = lines.filter_map(|line| line.strip_prefix("stop ").map(str::trim));
+    words.map(|word| serde_json::from_str(word).unwrap_or_else(|_| word.to_owned())).collect()
+}
+
 fn configured_context(details: &Value) -> Option<u64> {
     parameter(details, "num_ctx")?.parse().ok()
 }
@@ -677,7 +689,10 @@ fn images_of(message: &Value) -> Vec<Value> {
 mod tests {
     use serde_json::json;
 
-    use super::{configured_context, is_cloud_model, is_same_model, native_message, next_larger};
+    use super::{
+        OwnSetting, configured_context, is_cloud_model, is_same_model, native_message, next_larger,
+        stop_words,
+    };
 
     #[test]
     fn a_larger_file_is_not_always_a_larger_model() {
@@ -716,6 +731,15 @@ mod tests {
         assert_eq!(configured_context(&details), Some(4096));
         assert_eq!(configured_context(&json!({"parameters": "num_ctxs 1"})), None);
         assert_eq!(configured_context(&json!({})), None);
+    }
+
+    #[test]
+    fn finds_stop_words_that_no_template_needs() {
+        let details = json!({"parameters": "stop      \"<|im_end|>\"\nstop      \"###\"\ntop_k   40"});
+        assert_eq!(stop_words(&details), ["<|im_end|>", "###"]);
+        let setting = OwnSetting::stop(&stop_words(&details), true).unwrap();
+        assert_eq!((setting.value, setting.neutral), (json!(["###"]), json!(["<|im_end|>"])));
+        assert!(OwnSetting::stop(&["<|im_end|>".to_owned(), "[/INST]".to_owned()], true).is_none());
     }
 
     #[test]

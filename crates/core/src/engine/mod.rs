@@ -94,6 +94,11 @@ pub(crate) trait Engine {
     /// Settings that the server uses by itself for every request, and that change how the model picks its words.
     fn own_settings(&self) -> Vec<OwnSetting>;
 
+    /// Words that end every answer of the server, if a request does not name others. This can cost a request to the model.
+    fn own_stop_words(&self) -> Result<Option<OwnSetting>, Failure> {
+        Ok(None)
+    }
+
     /// Where the running model is, or why it is not known.
     fn residency(&self) -> Result<Residency, &'static str>;
 
@@ -132,6 +137,25 @@ pub(crate) struct Chat {
 
 impl OwnSetting {
     /// Those of the known settings that the server has changed. `value_of` gives the value that it uses.
+    /// The name of [`stop`](Self::stop).
+    pub const STOP: &str = "stop";
+
+    /// Words that end an answer, without the marks that belong to the template of a model.
+    fn stop(words: &[String], is_native: bool) -> Option<Self> {
+        /// Servers use their own stop words again if a request sends none.
+        const NEVER_WRITTEN: &str = "<|no-stop-word|>";
+        let (marks, plain): (Vec<_>, Vec<_>) = words.iter().partition(|word| {
+            let word = word.trim();
+            (word.starts_with('<') && word.ends_with('>')) || (word.starts_with('[') && word.ends_with(']'))
+        });
+        (!plain.is_empty()).then(|| Self {
+            name: Self::STOP.to_owned(),
+            value: json!(plain),
+            neutral: if marks.is_empty() { json!([NEVER_WRITTEN]) } else { json!(marks) },
+            is_native,
+        })
+    }
+
     fn unusual(
         known: &[(&str, f64)],
         is_native: bool,

@@ -212,8 +212,9 @@ const WANTED: [(&str, Option<CauseKind>, &str); 80] = [
     ("healthy, and the call has these words", None, ""),
     (
         "long prompt, none",
-        Some(CauseKind::Tools),
-        "The app sends more text about its tools than this model can handle",
+        // The person has to say that this step needed a tool.
+        None,
+        "",
     ),
     (
         "long prompt, expected",

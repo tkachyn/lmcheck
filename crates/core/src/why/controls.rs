@@ -233,7 +233,10 @@ impl Investigation<'_> {
         for unit in parts::pieces(&self.chat).into_iter().filter(|unit| !places.contains(unit)) {
             let said = parts::said_by_each(&self.chat, std::slice::from_ref(&unit)).concat().to_lowercase();
             let words = said.split(|letter: char| !letter.is_alphanumeric());
-            if let Some(word) = words.max_by_key(|word| word.len()).filter(|word| !word.is_empty()) {
+            // A number has to take the place of a number, or the control is too easy.
+            let has_digit = |text: &str| text.chars().any(|letter| letter.is_ascii_digit());
+            let fits = |word: &&str| (has_digit(word) == has_digit(&expected), word.len());
+            if let Some(word) = words.max_by_key(fits).filter(|word| !word.is_empty()) {
                 chats.push(parts::with_words(&self.chat, &[unit], word, &expected));
             }
         }

@@ -18,20 +18,6 @@ pub fn clean(text: &str, max_chars: usize) -> String {
     out.trim().to_owned()
 }
 
-/// Whether these words are in the text, in capital letters or not. A number is not the same as a longer one.
-#[must_use]
-pub(crate) fn has_words(text: &str, words: &str) -> bool {
-    let (text, words) = (text.to_lowercase(), words.to_lowercase());
-    let is_digit = |letter: Option<char>| letter.is_some_and(|letter| letter.is_ascii_digit());
-    let starts = is_digit(words.chars().next());
-    let ends = is_digit(words.chars().next_back());
-    text.match_indices(&words).any(|(at, found)| {
-        let before = text.get(..at).and_then(|text| text.chars().next_back());
-        let after = text.get(at + found.len()..).and_then(|text| text.chars().next());
-        !(starts && is_digit(before)) && !(ends && is_digit(after))
-    })
-}
-
 /// 12,345 is easier to read than 12345.
 #[must_use]
 pub fn group(number: u64) -> String {
@@ -88,9 +74,54 @@ pub(crate) fn without_thoughts<'a>(prompt: &str, written: &'a str) -> &'a str {
     written
 }
 
+/// Whether a text has these words. Upper case does not matter, and neither do the signs that group the digits of a
+/// large number: "124,950" is the same as "124950". A number is not in a longer one: "12" is not in "2012".
+pub(crate) fn mentions(text: &str, words: &str) -> bool {
+    let (text, words) = (plain_numbers(text), plain_numbers(words));
+    let is_digit = |letter: Option<char>| letter.is_some_and(|letter| letter.is_ascii_digit());
+    let starts = is_digit(words.chars().next());
+    let ends = is_digit(words.chars().next_back());
+    text.match_indices(&words).any(|(at, found)| {
+        let before = text.get(..at).and_then(|text| text.chars().next_back());
+        let after = text.get(at + found.len()..).and_then(|text| text.chars().next());
+        !(starts && is_digit(before)) && !(ends && is_digit(after))
+    })
+}
+
+fn plain_numbers(text: &str) -> String {
+    let letters: Vec<_> = text.to_lowercase().chars().collect();
+    let is_digit = |index: usize| letters.get(index).is_some_and(char::is_ascii_digit);
+    let is_group = |index: usize| {
+        let has_three = (1..=3).all(|next| is_digit(index + next)) && !is_digit(index + 4);
+        index.checked_sub(1).is_some_and(is_digit) && has_three
+    };
+    let letters = letters.iter().enumerate();
+    letters
+        .filter(|(index, letter)| !([',', '\u{a0}', '\u{202f}'].contains(letter) && is_group(*index)))
+        .map(|(_, letter)| *letter)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{clean, without_thoughts};
+
+    #[test]
+    fn finds_words_whatever_their_case_and_grouping() {
+        for (text, words) in [
+            ("It is PARIS.", "paris"),
+            ("124950 EUR", "124,950"),
+            ("1,124,950 EUR", "1124950"),
+            ("124\u{202f}950 EUR", "124950"),
+        ] {
+            assert!(super::mentions(text, words), "{text}");
+        }
+        for (text, words) in
+            [("1249.50 EUR", "124,950"), ("[12,3456]", "123456"), ("1, 200", "1200"), ("in 2012", "12")]
+        {
+            assert!(!super::mentions(text, words), "{text}");
+        }
+    }
 
     #[test]
     fn thoughts_are_no_answer() {

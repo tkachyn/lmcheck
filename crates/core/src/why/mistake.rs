@@ -6,7 +6,7 @@ use crate::checks::contains_call;
 use crate::engine::Chat;
 use crate::options::tool_name;
 use crate::session::{Call, ModelAnswer, role, text_of};
-use crate::text::{clean, has_words};
+use crate::text::{clean, mentions};
 use crate::tools::schema;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,7 +221,7 @@ impl Mistake {
 
 fn contains(answer: &ModelAnswer, words: &str) -> bool {
     let calls = answer.calls.iter().flat_map(|call| [&call.name, &call.arguments]);
-    calls.chain([&answer.text]).any(|text| has_words(text, words))
+    calls.chain([&answer.text]).any(|text| mentions(text, words))
 }
 
 pub(crate) fn is_tool(chat: &Chat, name: &str) -> bool {

@@ -6,7 +6,7 @@ use super::mistake::{Mistake, known_call};
 use crate::engine::{Chat, OwnSetting};
 use crate::options::tool_name;
 use crate::session::{is_rules, role, text_of};
-use crate::text::{clean, has_words as text_has_words};
+use crate::text::{clean, mentions};
 use crate::tools::{schema, schema_field};
 
 /// Stands in for a text that is left out. The message itself stays, because templates check the order of messages.
@@ -83,7 +83,7 @@ pub(crate) fn texts_without(chat: &Chat, words: &str, needed: &[(usize, usize)])
         Unit::Lines(index, start, end) => {
             let text = chat.messages.get(*index).and_then(text_of).unwrap_or_default();
             needed.iter().any(|(message, line)| message == index && (*start..*end).contains(line))
-                || text.lines().skip(*start).take(end - start).any(|line| text_has_words(line, words))
+                || text.lines().skip(*start).take(end - start).any(|line| mentions(line, words))
         }
         _ => false,
     };
@@ -171,7 +171,7 @@ pub(crate) fn has_words(chat: &Chat, words: &str) -> bool {
 
 fn has_text(value: &Value, words: &str) -> bool {
     match value {
-        Value::String(text) => text_has_words(text, words),
+        Value::String(text) => mentions(text, words),
         Value::Array(items) => items.iter().any(|item| has_text(item, words)),
         Value::Object(fields) => fields.values().any(|field| has_text(field, words)),
         _ => false,
@@ -874,7 +874,7 @@ fn text_of_unit(chat: &Chat, unit: &Unit) -> Option<String> {
 
 /// Whether these words stand in a part of the conversation.
 pub(crate) fn says(chat: &Chat, unit: &Unit, words: &str) -> bool {
-    text_of_unit(chat, unit).is_some_and(|text| text_has_words(&text, words))
+    text_of_unit(chat, unit).is_some_and(|text| mentions(&text, words))
 }
 
 /// Whether these words, or the same letters and digits written in another way, stand in one of the parts.

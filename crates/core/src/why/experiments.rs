@@ -19,7 +19,7 @@ use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
 use crate::session::history::{Original, first_new_text, only_earlier, original, similar_word};
 use crate::session::{has_images, is_rules, role, text_of};
-use crate::text::{clean, without_thoughts};
+use crate::text::{clean, mentions, without_thoughts};
 use crate::tools::unusual_field;
 
 /// How many lines of a template about tools are tried.
@@ -336,7 +336,6 @@ impl Investigation<'_> {
             return None;
         }
         let tools: Vec<_> = self.chat.tools.iter().filter_map(tool_name).map(str::to_owned).collect();
-        let contains = |text: &str, words: &str| text.to_lowercase().contains(&words.to_lowercase());
         Some(match self.lab.mistake.clone() {
             // The mark at the end of an answer is no answer.
             Mistake::Empty => Box::new(|text| {
@@ -349,9 +348,9 @@ impl Investigation<'_> {
             Mistake::Lacks(words) if is_tool(&self.chat, &words) => {
                 Box::new(move |text| contains_call(text, &words))
             }
-            Mistake::Lacks(words) => Box::new(move |text| contains(text, &words)),
+            Mistake::Lacks(words) => Box::new(move |text| mentions(text, &words)),
             Mistake::Contains(words) => {
-                Box::new(move |text| !text.trim().is_empty() && !contains(text, &words))
+                Box::new(move |text| !text.trim().is_empty() && !mentions(text, &words))
             }
             _ => return None,
         })
@@ -412,12 +411,22 @@ impl Investigation<'_> {
         Ok((!added.is_empty()).then_some((prompt, added)))
     }
 
+    /// Whether an answer in words is a likely wish. In the middle of a task, or after an order, the person rather
+    /// wanted another call, and the words that they expect belong into its arguments.
+    fn may_want_words(&self) -> bool {
+        !self.chat.tools.is_empty()
+            && self.chat.messages.last().is_some_and(|message| {
+                role(message) == "user"
+                    && text_of(message).is_some_and(|text| text.contains(['?', '\u{ff1f}', '\u{61f}']))
+            })
+    }
+
     /// Some models use a tool for every question once they have any. Only for words that the person expects: a model
     /// without tools calls none, but it cannot write the right words by accident.
     pub(super) fn leave_out_all_tools(&mut self) -> Result<bool, Failure> {
         let is_about_words =
             matches!(&self.lab.mistake, Mistake::Lacks(words) if !is_tool(&self.chat, words));
-        if !is_about_words || self.chat.tools.is_empty() {
+        if !is_about_words || !self.may_want_words() {
             return Ok(false);
         }
         let chat = Chat { tools: Vec::new(), ..self.chat.clone() };
@@ -435,29 +444,20 @@ impl Investigation<'_> {
         if !self.judge(change.to_owned(), counts)? {
             return Ok(false);
         }
-        let mut summary =
-            "The model gives a good answer if your app offers no tools. With any of them, it is so busy \
-                           with the tools that it gets this wrong."
-                .to_owned();
-        if let Some(order) = orders.first() {
-            summary += &format!(
-                " The chat template on the server also tells it what to do with them, which your app never sees: \"{}\"",
-                clean(order, QUOTE)
-            );
-        }
+        let summary = "If you expected an answer in words: the model gives one if your app offers no tools. With any of \
+                       them, it is so busy with the tools that it gets this wrong.";
         let text = "Let the app offer tools only where a question needs them, or choose a model that can decide by \
                     itself whether it needs one.";
-        self.conclude(CauseKind::Tools, summary, advice(FixKind::Request, text, true));
+        self.conclude(CauseKind::Tools, summary.to_owned(), advice(FixKind::Request, text, true));
         Ok(true)
     }
 
     /// The same if the person says that a tool should not have been called. An answer in words is only a guess at what
-    /// they want instead, so this comes last, and only for a question that starts something new.
+    /// they want instead, so this comes last.
     pub(super) fn allow_an_answer(&mut self) -> Result<bool, Failure> {
         let is_unwanted_call =
             matches!(&self.lab.mistake, Mistake::Contains(words) if is_tool(&self.chat, words));
-        let is_new = self.chat.messages.last().is_some_and(|message| role(message) == "user");
-        if !is_unwanted_call || !is_new {
+        if !is_unwanted_call || !self.may_want_words() {
             return Ok(false);
         }
         let (prompt, orders) = self.orders()?;
@@ -472,14 +472,15 @@ impl Investigation<'_> {
         }
         let Some((prompt, added)) = self.added_lines()? else { return Ok(Default::default()) };
         let mut orders: Vec<_> = added::texts(&prompt, &added).into_iter().map(str::to_owned).collect();
-        orders.retain(|text| is_about_tools(text));
+        // What follows a colon belongs to it.
+        orders.retain(|text| is_about_tools(text) && !text.ends_with(':'));
         // The longest ones say what to do, and the others only name things.
         orders.sort_by_key(|text| Reverse(text.len()));
         Ok((prompt, orders))
     }
 
-    /// Some chat templates tell the model to call a tool, and not that it may also answer. Adds that to one of these
-    /// `orders`. It is no help if the model calls no tools any more, so that is tried as well.
+    /// Some models take what the chat template says about tools as an order to call one. Adds to one of these `orders`
+    /// that the model may also answer. It is no help if the model calls no tools any more, so that is tried as well.
     fn make_tools_optional(&mut self, prompt: &str, orders: &[String]) -> Result<bool, Failure> {
         let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
         let tools: Vec<_> = self.chat.tools.iter().filter_map(tool_name).map(str::to_owned).collect();
@@ -512,25 +513,31 @@ impl Investigation<'_> {
             self.result.corrected_template = template
                 .filter(|template| template.contains(order.as_str()))
                 .map(|template| template.replace(order, &corrected));
-            let is_ready = self.result.corrected_template.is_some();
-            let mut fix = self.engine.fix(if is_ready {
-                &Remedy::UseCorrectedTemplate
+            let mut fix = if self.result.corrected_template.is_some() {
+                self.engine.fix(&Remedy::UseCorrectedTemplate)
             } else {
-                &Remedy::CorrectTemplate
-            });
+                advice(
+                    FixKind::Template,
+                    "Add it behind that line, and start the server with the new template.",
+                    true,
+                )
+            };
             fix.summary = format!(
-                "Let the template say so: \"{}\" With this sentence, the model still called a tool when it was asked \
-                 to. {}",
+                "Let the template say that it may answer: \"{}\" With this sentence, the model still called a tool when \
+                 it was asked to. {}",
                 permission(order),
                 fix.summary
             );
             fix.tried = true;
-            // The line is not from the conversation, so it can be in every kind of result.
-            let summary = format!(
-                "The chat template on the server tells the model to call a tool, and not that it may also answer in \
-                 words. Your app never sees this line: \"{}\"",
-                clean(order, QUOTE)
-            );
+            let mut summary = "If you expected an answer in words: this model takes a line of the chat template as an \
+                               order to call a tool, although it needs none here. Your app never sees that line:"
+                .to_owned();
+            if self.result.corrected_template.is_some() {
+                summary += &format!(" \"{}\"", clean(order, QUOTE));
+            } else {
+                // It can come from another setting of the server, which can be private.
+                self.result.quote = Some(clean(order, QUOTE));
+            }
             self.conclude(CauseKind::Added, summary, fix);
             return Ok(true);
         }
@@ -606,14 +613,23 @@ impl Investigation<'_> {
                     template.contains(text).then(|| template.replace(text, ""))
                 })
             });
-        let is_ready = self.result.corrected_template.is_some();
-        let remedy = if is_ready { Remedy::UseCorrectedTemplate } else { Remedy::CorrectTemplate };
+        let (place, fix) = if self.result.corrected_template.is_some() {
+            (
+                "chat template on the server",
+                Fix { tried: true, ..self.engine.fix(&Remedy::UseCorrectedTemplate) },
+            )
+        } else {
+            let text = "Take this text out of the chat template, or out of the other settings of the model on the \
+                        server, such as SYSTEM in a Modelfile.";
+            ("server", advice(FixKind::Template, text, false))
+        };
         self.conclude(
             CauseKind::Added,
-            "The chat template on the server puts a text of its own into the conversation, and that leads the model to \
-             the mistake. Your app never sees it."
-                .to_owned(),
-            Fix { tried: is_ready, ..self.engine.fix(&remedy) },
+            format!(
+                "The {place} puts a text of its own into the conversation, and that leads the model to the mistake. \
+                 Your app never sees it."
+            ),
+            fix,
         );
         Ok(true)
     }

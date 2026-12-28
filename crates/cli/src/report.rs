@@ -69,7 +69,9 @@ fn markdown(explanation: &Explanation) -> String {
     let mut row = |name: &str, value: &str| text += &format!("| {name} | {} |\n", cell(value));
     if let Some(cause) = &explanation.cause {
         row(if is_seen(cause.kind) { "Cause" } else { "Likely cause" }, &cause.summary);
-        row("How it is known", how_it_is_known(cause.kind));
+        let place = place_seen(cause.kind).unwrap_or("A change there helped. There can be other reasons");
+        let numbers = if explanation.trials.len() > 1 { ". What was tried is below" } else { "" };
+        row("How it is known", &format!("{place}{numbers}"));
     } else {
         row("Cause", "Not found");
     }
@@ -123,21 +125,15 @@ pub fn is_seen(kind: CauseKind) -> bool {
     place_seen(kind).is_some()
 }
 
+/// Whoever reads a report was not there, and has to know what was seen and what is only a conclusion.
 fn place_seen(kind: CauseKind) -> Option<&'static str> {
     match kind {
-        CauseKind::NeverArrived | CauseKind::ContextFull => {
-            Some("Seen in what the server gave to the model. Whether it matters was tried, see below")
-        }
+        CauseKind::NeverArrived | CauseKind::ContextFull => Some("Seen in what the server gave to the model"),
         CauseKind::AnswerChanged => Some("Seen by comparing what the model wrote with what the app received"),
         CauseKind::Refused | CauseKind::Stored | CauseKind::OtherModel => {
             Some("Seen in the answers of the server")
         }
-        CauseKind::Chance => Some("The same request was sent again, see below"),
+        CauseKind::Chance => Some("The same request was sent again"),
         _ => None,
     }
-}
-
-/// Whoever reads a report was not there, and has to know what was seen and what is only a conclusion.
-fn how_it_is_known(kind: CauseKind) -> &'static str {
-    place_seen(kind).unwrap_or("A change there helped, see below. There can be other reasons")
 }

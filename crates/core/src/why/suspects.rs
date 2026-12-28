@@ -7,7 +7,7 @@ use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Unit};
 use crate::engine::Chat;
 use crate::session::{ModelAnswer, role, text_of};
-use crate::text::has_words;
+use crate::text::mentions;
 
 /// Every one of them takes at least one answer.
 const MOST: usize = 5;
@@ -19,7 +19,7 @@ pub(crate) fn suspects(chat: &Chat, mistake: &Mistake, recorded: &ModelAnswer) -
         Mistake::Contains(words) => vec![words.clone()],
         Mistake::Lacks(words) => {
             let mut found = values(recorded);
-            found.retain(|value| !has_words(words, value) && !has_words(value, words));
+            found.retain(|value| !mentions(words, value) && !mentions(value, words));
             found
         }
         _ => return Vec::new(),
@@ -38,7 +38,7 @@ pub(crate) fn suspects(chat: &Chat, mistake: &Mistake, recorded: &ModelAnswer) -
         })
         .collect();
     let mut weights = vec![0.0; pieces.len()];
-    for value in words.iter().filter(|value| most_places == usize::MAX || !has_words(&asked, value)) {
+    for value in words.iter().filter(|value| most_places == usize::MAX || !mentions(&asked, value)) {
         let places: Vec<bool> = pieces.iter().map(|piece| parts::says(chat, piece, value)).collect();
         let count = places.iter().filter(|has| **has).count();
         if count == 0 || count > most_places {
@@ -106,7 +106,7 @@ pub(crate) fn lines_of_data(chat: &Chat, words: &str) -> Vec<(usize, usize)> {
         chat.messages.iter().enumerate().filter_map(|(at, message)| Some((at, text_of(message)?)))
     {
         let lines: Vec<&str> = text.lines().collect();
-        for right in lines.iter().filter(|line| has_words(line, words)) {
+        for right in lines.iter().filter(|line| mentions(line, words)) {
             let about = subject(right, words);
             let is_same = |line: &str| !about.is_empty() && subject(line, words) == about;
             // In a list of things that all have a name, every line with a name begins with the same word.

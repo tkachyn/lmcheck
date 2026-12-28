@@ -305,6 +305,8 @@ fn says_what_is_wrong_with_a_file() {
     };
     assert_snapshot!(why("not.json", "hello", &[]), @"error: FILE is not valid JSON: expected value at line 1 column 1");
     assert_snapshot!(why("other.json", "{}", &[]), @"error: FILE is neither a recorded session nor a chat request with messages");
+    assert_snapshot!(why("nothing.json", "\n", &[]), @"error: FILE is empty");
+    assert_snapshot!(why("silent.json", "{\"messages\": []}", &[]), @"error: FILE is a chat request without a message");
     let empty = "{\"lmcheck_session\": 1, \"server\": \"http://127.0.0.1:1\"}";
     assert_snapshot!(why("empty.jsonl", empty, &[]), @"error: the recorded session is empty: no chat request came through the address that lmcheck record showed");
     let one = format!(
@@ -321,4 +323,26 @@ fn says_what_is_wrong_with_a_file() {
     Error  could not connect to http://127.0.0.1:1; check the address and that the
            server is running.
     ");
+}
+
+#[test]
+fn reads_files_that_powershell_has_written() {
+    let text = question().to_string();
+    let marked = format!("\u{feff}{text}");
+    let units = |unit: fn(u16) -> [u8; 2]| marked.encode_utf16().flat_map(unit).collect::<Vec<u8>>();
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("powershell.json");
+    for bytes in [marked.clone().into_bytes(), units(u16::to_le_bytes), units(u16::to_be_bytes)] {
+        std::fs::write(&file, bytes).unwrap();
+        let outcome = lmcheck(&["why", file.to_str().unwrap()]);
+        assert_eq!(outcome.code, 3);
+        assert!(outcome.stderr.contains("does not say which server"), "{}", outcome.stderr);
+    }
+    let mut half = units(u16::to_le_bytes);
+    half.pop();
+    for bytes in [half, b"\x80\x81".to_vec()] {
+        std::fs::write(&file, bytes).unwrap();
+        let outcome = lmcheck(&["why", file.to_str().unwrap()]);
+        assert_eq!(outcome.code, 3);
+        assert!(outcome.stderr.contains("is not a text file in UTF-8"), "{}", outcome.stderr);
+    }
 }

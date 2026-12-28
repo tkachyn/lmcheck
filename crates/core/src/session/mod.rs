@@ -102,10 +102,16 @@ impl Session {
             let server = header.as_ref().and_then(|header| header.get("server")?.as_str());
             return Ok(Self { server: server.map(str::to_owned), turns });
         }
+        if text.trim().is_empty() {
+            return Err(invalid("is empty"));
+        }
         let request: Value = serde_json::from_str(text)
             .map_err(|error| InvalidSession(format!("is not valid JSON: {error}")))?;
-        if !request.get("messages").is_some_and(Value::is_array) {
+        let Some(messages) = request.get("messages").and_then(Value::as_array) else {
             return Err(invalid("is neither a recorded session nor a chat request with messages"));
+        };
+        if messages.is_empty() {
+            return Err(invalid("is a chat request without a message"));
         }
         let path = "/v1/chat/completions".to_owned();
         Ok(Self { server: None, turns: vec![Turn { path, request, answer: None, duration_ms: 0 }] })

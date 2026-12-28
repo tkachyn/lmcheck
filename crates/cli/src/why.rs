@@ -85,7 +85,7 @@ pub fn explain(
 }
 
 pub fn read(path: &Path, is_named: bool) -> Result<Session, InvalidOption> {
-    let text = std::fs::read_to_string(path).map_err(|error| {
+    let bytes = std::fs::read(path).map_err(|error| {
         if !is_named && error.kind() == std::io::ErrorKind::NotFound {
             InvalidOption::new(
                 "nothing has been recorded yet\n\n  lmcheck record 11434 -- opencode    start your app and write down its answers",
@@ -94,6 +94,8 @@ pub fn read(path: &Path, is_named: bool) -> Result<Session, InvalidOption> {
             InvalidOption::new(format!("cannot read {}: {error}", path.display()))
         }
     })?;
+    let text = decode(&bytes)
+        .ok_or_else(|| InvalidOption::new(format!("{} is not a text file in UTF-8", path.display())))?;
     let session =
         Session::parse(&text).map_err(|error| InvalidOption::new(format!("{} {error}", path.display())))?;
     if session.turns.is_empty() {
@@ -102,6 +104,22 @@ pub fn read(path: &Path, is_named: bool) -> Result<Session, InvalidOption> {
         ));
     }
     Ok(session)
+}
+
+/// The text of a file, without the byte order mark. PowerShell writes UTF-16 when a command's output goes to a file.
+fn decode(bytes: &[u8]) -> Option<String> {
+    let units = |bytes: &[u8], unit: fn([u8; 2]) -> u16| {
+        let (pairs, rest) = bytes.as_chunks();
+        let units: Vec<u16> = pairs.iter().map(|pair| unit(*pair)).collect();
+        rest.is_empty().then(|| String::from_utf16(&units).ok())?
+    };
+    if let Some(bytes) = bytes.strip_prefix(b"\xff\xfe") {
+        units(bytes, u16::from_le_bytes)
+    } else if let Some(bytes) = bytes.strip_prefix(b"\xfe\xff") {
+        units(bytes, u16::from_be_bytes)
+    } else {
+        String::from_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes).to_vec()).ok()
+    }
 }
 
 /// Keeps the corrected template next to the last session. Returns its path.

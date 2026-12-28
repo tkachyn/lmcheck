@@ -8,6 +8,7 @@
   model received, leaves out parts until the mistake goes away, and tries a fix. On a terminal it shows every answer of
   the search. The result is also available as JSON with a schema.
 - `lmcheck report` prints the last result as Markdown for a bug report, without the conversation.
+- `lmcheck why` also reads files that PowerShell has saved as UTF-16 or with a byte order mark.
 - A check for models that a setting has damaged, so that they cannot repeat a list that they have just read.
 - Installers for Linux, macOS and Windows that compare checksums.
 - Ten checks for llama-server: tool support, tool history, generation prompt, context size, prompt stability and prompt reuse.

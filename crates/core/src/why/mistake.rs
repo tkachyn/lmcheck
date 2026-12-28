@@ -151,6 +151,13 @@ impl Mistake {
             Self::Lacks(words) if is_tool(chat, words) => {
                 format!("did not call {}", clean(words, 60))
             }
+            // Servers throw away a call that they cannot read, and apps then stop without a word.
+            Self::Empty => match answer.pace.map(|pace| pace.written_tokens) {
+                Some(count) if count > 1 => {
+                    format!("wrote {count} tokens, but your app received an empty answer")
+                }
+                _ => self.describe(),
+            },
             _ => self.describe(),
         }
     }

@@ -107,8 +107,9 @@ impl<'a> Investigation<'a> {
             || self.search_added_text()?
             || self.name_results()?
             || self.search_conversation()?
-            || self.search_tools()?
+            // Before the tools themselves: a tool that is described wrongly should be corrected, not switched off.
             || self.search_descriptions()?
+            || self.search_tools()?
             || self.search_last_message()?
             || self.say_it_elsewhere()?
         {
@@ -519,6 +520,19 @@ impl<'a> Investigation<'a> {
         let all = parts::names(&self.chat, &settings);
         if self.may_help(&settings)? {
             let found = minimise(settings, MAX_SEARCH, |some| self.seems_gone(some))?;
+            if let Some(limit) = parts::limit(&self.chat, &found) {
+                let summary =
+                    format!("The answer was cut off at {limit} tokens, the limit that the app sets.");
+                let fix = "Raise the limit for the length of an answer in the settings of the app.";
+                if self.confirm_as(
+                    &found,
+                    CauseKind::Settings,
+                    summary,
+                    advice(FixKind::Request, fix, true),
+                )? {
+                    return Ok(true);
+                }
+            }
             let advice = "Remove this from the request, or change its value, in the settings of the app.";
             if self.confirm(&found, CauseKind::Settings, advice)? {
                 return Ok(true);
@@ -537,7 +551,11 @@ impl<'a> Investigation<'a> {
             let mut found = minimise(texts.clone(), MAX_SEARCH, |some| self.seems_gone(some))?;
             if let [Unit::Message(index)] = found.as_slice() {
                 let lines = parts::lines(&self.chat, *index);
-                if !lines.is_empty() && self.seems_gone(&lines)? {
+                // All lines are the whole text, so another result means that the first one was luck.
+                if !lines.is_empty() && !self.seems_gone(&lines)? {
+                    return Ok(false);
+                }
+                if !lines.is_empty() {
                     found = minimise(lines, MAX_SEARCH, |some| self.seems_gone(some))?;
                 }
             }

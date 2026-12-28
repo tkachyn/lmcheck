@@ -256,6 +256,17 @@ pub(crate) fn settings(chat: &Chat) -> Vec<Unit> {
         .collect()
 }
 
+/// The number of tokens that an answer can have, if that is the only one of these parts.
+pub(crate) fn limit(chat: &Chat, units: &[Unit]) -> Option<u64> {
+    let [Unit::Setting(path)] = units else { return None };
+    let is_limit = ["max_tokens", "max_completion_tokens", "options/num_predict"].contains(&path.as_str());
+    let value = match path.split_once('/') {
+        Some((group, name)) => chat.extra.get(group)?.get(name),
+        None => chat.extra.get(path),
+    };
+    value.filter(|_| is_limit)?.as_u64()
+}
+
 /// The lines of a message, in pieces. Nothing for a short text.
 pub(crate) fn lines(chat: &Chat, message: usize) -> Vec<Unit> {
     let count = chat.messages.get(message).and_then(text_of).map_or(0, |text| text.lines().count());

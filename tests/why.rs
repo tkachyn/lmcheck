@@ -490,6 +490,24 @@ fn the_wrong_answer_is_chosen_from_the_session() {
     );
 }
 
+#[test]
+fn an_answer_that_is_too_short_names_the_limit() {
+    let mut server = FakeServer::llama_server(healthy, |_, _| text("The port is 80."));
+    server.layer = |body| {
+        if body["max_tokens"].as_u64().is_some_and(|limit| limit < 100) {
+            body["messages"] = json!([{"role": "user", "content": "short"}]);
+        }
+    };
+    server.model = |prompt, _| text(if prompt.contains("short") { "The" } else { "The port is 80." });
+    let request = json!({"messages": [{"role": "user", "content": "Which port?"}], "max_tokens": 32});
+    let mut recorded = session(&server, request);
+    recorded.turns[0].answer = Some(answer(&text("The")));
+    let question = Question { expected: Some("80".to_owned()), ..default_question() };
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let explanation = explain_with(&server, &options, &recorded, &question, &|_| {});
+    assert!(cause(&explanation).1.contains("cut off at 32 tokens"), "{explanation:#?}");
+}
+
 /// Nothing in the program knows this setting.
 #[test]
 fn a_setting_that_nobody_has_heard_of_can_be_the_cause() {

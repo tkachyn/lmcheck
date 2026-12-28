@@ -227,8 +227,9 @@ pub fn explain_with(
 /// Describes what is visibly wrong with an answer, for a list of turns.
 #[must_use]
 pub fn visible_mistake(turn: &Turn) -> Option<String> {
-    let mistake = Mistake::in_answer(turn.answer.as_ref()?, &turn.chat());
-    mistake.is_certain().then(|| mistake.describe())
+    let (answer, chat) = (turn.answer.as_ref()?, turn.chat());
+    let mistake = Mistake::in_answer(answer, &chat);
+    mistake.is_certain().then(|| mistake.describe_in(answer, &chat))
 }
 
 /// The mistake that the person named.

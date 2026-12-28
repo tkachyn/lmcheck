@@ -25,6 +25,15 @@ fn committed_schema_of_explanations_matches_the_types() {
 }
 
 #[test]
+fn committed_schema_of_tested_ideas_matches_the_types() {
+    assert_eq!(
+        committed_schema("try"),
+        culp_core::attempt_schema(),
+        "run: cargo run -p culp-core --example schema try > schema/try.v1.json"
+    );
+}
+
+#[test]
 fn validator_finds_violations() {
     let good = json!({
         "schema": 1, "tool_version": "0.1.0", "engine": {"name": "x", "version": null}, "model": null,

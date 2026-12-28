@@ -2,9 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use culp_core::{Attempt, Idea, InvalidOption, Session, Turn, Verdict, clean, try_idea_with};
+use culp_core::{Attempt, Idea, InvalidOption, ModelAnswer, Session, Turn, Verdict, clean, try_idea_with};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::arguments::{Format, ShowArguments, TryArguments, read_text};
 use crate::output;
@@ -16,15 +16,30 @@ use crate::why::{decode, read, write_trials};
 
 const INDENT: usize = 8;
 
-/// The result for programs.
+/// Version of the format of [`Parts`].
+const PARTS_VERSION: u32 = 1;
+
+/// What an idea can change in the request of an answer, for programs. All of it is private.
 #[derive(Serialize)]
-struct Tested<'a> {
+struct Parts<'a> {
+    schema: u32,
+    tool_version: &'static str,
+    /// The number of the answer, and how many the session has.
+    answer: usize,
+    answers: usize,
+    messages: Vec<Part<'a>>,
+    tools: Vec<Part<'a>>,
+    settings: Map<String, Value>,
+    /// What the model answered.
+    said: Option<&'a ModelAnswer>,
+}
+
+#[derive(Serialize)]
+struct Part<'a> {
+    /// The name of the part in an edit, such as `m3`.
+    part: String,
     #[serde(flatten)]
-    attempt: &'a Attempt,
-    /// Of many ideas, some help only by luck.
-    ideas_tested: usize,
-    /// What to do now.
-    next: String,
+    content: &'a Value,
 }
 
 fn place(session: Option<&Path>) -> Result<PathBuf, InvalidOption> {
@@ -47,28 +62,17 @@ pub fn run(arguments: &TryArguments, terminal: Terminal) -> Result<(String, bool
     let question = arguments.question();
     let name = format!("{:?} {:?} {:?} {:?}", idea.edits, question.turn, question.wrong, question.expected);
     idea.number = u32::try_from(server.position(&name)).unwrap_or(u32::MAX);
-    let attempt = try_idea_with(&server, &options, &session, &question, &idea, &|_| {})?;
-    let is_complete = attempt.error.is_none();
-    let next = next(&attempt);
+    let mut attempt = try_idea_with(&server, &options, &session, &question, &idea, &|_| {})?;
+    attempt.ideas_tested = server.ideas();
+    let is_complete = attempt.error.is_none() && attempt.verdict != Verdict::Running;
     let text = match format {
-        Format::Json => output::pretty(&Tested { attempt: &attempt, ideas_tested: server.ideas(), next }),
-        Format::Text => text(&attempt, server.ideas(), &next, terminal),
+        Format::Json => output::pretty(&attempt),
+        Format::Text => text(&attempt, terminal),
     };
     Ok((text, is_complete))
 }
 
-fn next(attempt: &Attempt) -> String {
-    match attempt.verdict {
-        Verdict::Running => "Run the same command again. It goes on where it stopped.",
-        Verdict::Likely => "Tell the person what was changed, and that it is likely and not certain.",
-        Verdict::Helps => "This is no cause. Tell the person that it helps, or test another idea.",
-        Verdict::No => "Test another idea.",
-        Verdict::Unsure => "Do not call this a cause.",
-    }
-    .to_owned()
-}
-
-fn text(attempt: &Attempt, ideas: usize, next: &str, terminal: Terminal) -> String {
+fn text(attempt: &Attempt, terminal: Terminal) -> String {
     let mut page = Page::new(terminal.width);
     let (style, word) = match attempt.verdict {
         Verdict::Likely => (GOOD, "Likely"),
@@ -86,10 +90,11 @@ fn text(attempt: &Attempt, ideas: usize, next: &str, terminal: Terminal) -> Stri
     }
     if let Some(error) = &attempt.error {
         page.labelled((FAULT, "Error"), INDENT, &[(PLAIN, &format!("{}.", clean(&error.message, 400)))]);
-    } else {
-        page.labelled((STRONG, "Next"), INDENT, &[(PLAIN, next)]);
+    } else if attempt.verdict == Verdict::Running {
+        page.labelled((STRONG, "Next"), INDENT, &[(PLAIN, &attempt.next)]);
     }
-    if ideas > 1 {
+    if attempt.ideas_tested > 1 {
+        let ideas = attempt.ideas_tested;
         let text = format!("{ideas} ideas tested so far. The more there are, the more of them help by luck.");
         page.labelled((PLAIN, ""), INDENT, &[(PLAIN, &text)]);
     }
@@ -102,6 +107,16 @@ pub fn show(arguments: &ShowArguments, terminal: Terminal) -> Result<String, Inv
     let turn = turn(&session, arguments.answer)?;
     match arguments.part.as_deref() {
         Some(name) => part(turn, name),
+        None if matches!(arguments.format, Format::Json) => Ok(output::pretty(&Parts {
+            schema: PARTS_VERSION,
+            tool_version: env!("CARGO_PKG_VERSION"),
+            answer: arguments.answer,
+            answers: session.turns.len(),
+            messages: named(turn, "messages", 'm'),
+            tools: named(turn, "tools", 't'),
+            settings: settings(turn).map(|(key, value)| (key.clone(), value.clone())).collect(),
+            said: turn.answer.as_ref(),
+        })),
         None => Ok(overview(turn, terminal)),
     }
 }
@@ -114,6 +129,17 @@ fn turn(session: &Session, number: usize) -> Result<&Turn, InvalidOption> {
 
 fn list<'a>(turn: &'a Turn, key: &str) -> &'a [Value] {
     turn.request.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+fn named<'a>(turn: &'a Turn, key: &str, letter: char) -> Vec<Part<'a>> {
+    let parts = list(turn, key).iter().enumerate();
+    parts.map(|(index, content)| Part { part: format!("{letter}{}", index + 1), content }).collect()
+}
+
+/// Everything in the request that is no text, tool or question of transport.
+fn settings(turn: &Turn) -> impl Iterator<Item = (&String, &Value)> {
+    let all = turn.request.as_object().into_iter().flatten();
+    all.filter(|(key, _)| !["messages", "tools", "stream", "stream_options"].contains(&key.as_str()))
 }
 
 /// The text of a message, or everything else as JSON.
@@ -164,10 +190,7 @@ fn overview(turn: &Turn, terminal: Terminal) -> String {
         let about = tool.pointer("/function/description").and_then(Value::as_str).unwrap_or_default();
         row(&format!("t{}", index + 1), "tool", &format!("{name}: {about}"));
     }
-    let settings = turn.request.as_object().into_iter().flatten();
-    let settings = settings
-        .filter(|(key, _)| !["messages", "tools", "stream", "stream_options"].contains(&key.as_str()));
-    for (key, value) in settings {
+    for (key, value) in settings(turn) {
         page.labelled((STRONG, key), 25, &[(PLAIN, &clean(&value.to_string(), 200))]);
     }
     if let Some(answer) = &turn.answer {

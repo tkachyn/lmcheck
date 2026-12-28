@@ -13,6 +13,9 @@ mod tool;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use fake::{Asked, llama, serve};
 use insta::assert_snapshot;
@@ -817,4 +820,140 @@ fn a_recording_replaces_nothing_but_recordings() {
         assert!(outcome.stderr.starts_with(&expected), "{}", outcome.stderr);
     }
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "important");
+}
+
+/// A server that takes its time, and a model that reads the time of the ferry aloud. Counts its answers.
+fn ferry_server(delay: Duration, answers: Arc<AtomicU32>) -> String {
+    serve(move |asked: &Asked, stream| {
+        let prompt = asked.body["messages"].to_string();
+        let time = prompt.split("ferry leaves at ").nth(1).map_or("noon", |rest| &rest[..5]);
+        let answer = json!({"content": format!("It leaves at {time}.")});
+        let body = match asked.path.as_str() {
+            "/props" => json!({"default_generation_settings": {"n_ctx": 8192}, "total_slots": 1,
+                               "model_alias": "small", "build_info": "b1", "chat_template": "{{ messages }}"}),
+            "/v1/models" => json!({"data": [{"id": "small"}]}),
+            "/apply-template" => json!({"prompt": prompt}),
+            "/v1/chat/completions" => {
+                std::thread::sleep(delay);
+                answers.fetch_add(1, Ordering::Relaxed);
+                json!({"choices": [{"message": answer, "finish_reason": "stop"}]})
+            }
+            _ => return llama(stream, 404, "{}"),
+        };
+        llama(stream, 200, &body.to_string());
+    })
+}
+
+const FERRY: &str = "The harbour opens at 6.\nThe ferry leaves at 14:20.\nDogs travel for free.";
+
+fn ferry_session(name: &str, delay: u64) -> (PathBuf, Arc<AtomicU32>) {
+    let answers = Arc::new(AtomicU32::new(0));
+    let mut recorder =
+        Recorder::start(&ferry_server(Duration::from_millis(delay), Arc::clone(&answers)), name);
+    let request = json!({"temperature": 0.7, "messages": [
+        {"role": "system", "content": FERRY}, {"role": "user", "content": "When does the ferry leave?"}]});
+    send(recorder.port(), &request);
+    recorder.wait_for("  1  ");
+    (recorder.stop(), answers)
+}
+
+fn edit(name: &str, edit: &Value) -> String {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.json"));
+    std::fs::write(&path, json!({"edits": [edit]}).to_string()).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+#[test]
+fn shows_what_an_idea_can_change() {
+    let (session, _) = ferry_session("show", 0);
+    let show = |arguments: &[&str]| {
+        let outcome = culp(&[&["show", "1"], arguments, &["--session", session.to_str().unwrap()]].concat());
+        assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+        outcome.stdout
+    };
+    assert_snapshot!(show(&[]), @"
+    m1   system          72  The harbour opens at 6. The ferry leaves at 14:20. Dogs tra…
+    m2   user            26  When does the ferry leave?
+    temperature              0.7
+
+    answer                   It leaves at 14:20.
+    ");
+    assert_eq!(show(&["m1"]), format!("{FERRY}\n"));
+    let parts: Value = serde_json::from_str(&show(&["--format", "json"])).unwrap();
+    assert_eq!((&parts["schema"], &parts["answer"], &parts["answers"]), (&json!(1), &json!(1), &json!(1)));
+    assert_eq!(parts["messages"][0], json!({"part": "m1", "role": "system", "content": FERRY}));
+    assert_eq!(parts["settings"], json!({"temperature": 0.7}));
+    assert_eq!(parts["said"]["text"], "It leaves at 14:20.");
+    let outcome = culp(&["show", "1", "m9", "--session", session.to_str().unwrap()]);
+    assert_eq!(outcome.code, 3);
+    assert_snapshot!(outcome.stderr, @"error: the request has no part m9; culp show without a part lists them");
+}
+
+#[test]
+fn tests_ideas_about_a_cause() {
+    let (session, _) = ferry_session("ideas", 0);
+    let session = session.to_str().unwrap();
+    let test = |edit: &str, format: &str| {
+        let arguments = ["try", "1", edit, "--expected", "15:45", "--session", session, "--format", format];
+        let outcome = culp_in("ideas", &arguments);
+        assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+        outcome.stdout
+    };
+    let dogs = edit("dogs", &json!({"in": "m1", "replace": "for free", "with": "at half price"}));
+    let attempt: Value = serde_json::from_str(&test(&dogs, "json")).unwrap();
+    assert_eq!(schema::violations_of("try", &attempt), Vec::<String>::new());
+    assert_eq!((&attempt["verdict"], &attempt["ideas_tested"]), (&json!("no"), &json!(1)));
+    let time = edit("time", &json!({"in": "m1", "replace": "leaves at 14:20", "with": "leaves at 15:45"}));
+    let attempt: Value = serde_json::from_str(&test(&time, "json")).unwrap();
+    assert_eq!((&attempt["verdict"], &attempt["ideas_tested"]), (&json!("likely"), &json!(2)));
+    assert_snapshot!(test(&time, "text"), @r#"
+    Likely    The model took the wrong words from the part that was changed. With
+              other words there, its answer follows them.
+
+    Wrong  2 of 2  As your app sent it
+           5 of 5  The same, with other harmless words at the end each time
+           0 of 5  With the change
+           1 of 1  As your app sent it, once more
+           2 of 2  With a text that says nothing in place of the new one
+
+    Now     "It leaves at 15:45."
+
+            2 ideas tested so far. The more there are, the more of them help by
+            luck.
+    "#);
+}
+
+#[test]
+fn an_edit_that_fits_nowhere_is_refused() {
+    let (session, answers) = ferry_session("bad-edit", 0);
+    let recorded = answers.load(Ordering::Relaxed);
+    let path = edit("nowhere", &json!({"in": "m1", "replace": "The bus leaves", "with": "x"}));
+    let outcome = culp(&["try", "1", &path, "--expected", "15:45", "--session", session.to_str().unwrap()]);
+    assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
+    assert_snapshot!(outcome.stderr, @"error: the edit wants to replace a text that m1 does not have");
+    assert_eq!(answers.load(Ordering::Relaxed), recorded);
+}
+
+#[test]
+fn a_test_goes_on_where_it_stopped() {
+    let (session, answers) = ferry_session("goes-on", 150);
+    let recorded = answers.load(Ordering::Relaxed);
+    let path = edit("goes-on", &json!({"in": "m1", "replace": "leaves at 14:20", "with": "leaves at 15:45"}));
+    let arguments =
+        ["try", "1", &path, "--expected", "15:45", "--session", session.to_str().unwrap(), "--seconds", "1"];
+    let mut asked = Vec::new();
+    for _ in 0..20 {
+        let outcome = culp_in("goes-on", &arguments);
+        let attempt: Value = serde_json::from_str(&outcome.stdout).unwrap();
+        asked.push(answers.load(Ordering::Relaxed) - recorded);
+        if attempt["verdict"] == "likely" {
+            assert_eq!(outcome.code, 0);
+            break;
+        }
+        assert_eq!((outcome.code, &attempt["verdict"]), (2, &json!("running")), "{attempt:#}");
+    }
+    assert!(asked.len() > 1, "{asked:?}");
+    // The next command asks for nothing again.
+    assert_eq!(culp_in("goes-on", &arguments).code, 0);
+    assert_eq!(answers.load(Ordering::Relaxed) - recorded, *asked.last().unwrap());
 }

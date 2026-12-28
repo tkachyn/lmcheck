@@ -40,6 +40,10 @@ pub struct Attempt {
     pub verdict: Verdict,
     /// The verdict in words for a person.
     pub say: String,
+    /// What to do now.
+    pub next: String,
+    /// How many ideas about this session were tested so far. Of many ideas, some help only by luck.
+    pub ideas_tested: usize,
     /// The control that a change did not pass, although it ended the mistake.
     pub failed_control: Option<Control>,
     /// What was sent to the model, and how often the mistake came up.
@@ -67,6 +71,18 @@ pub enum Verdict {
     Unsure,
     /// The time was over before there was a result.
     Running,
+}
+
+impl Verdict {
+    const fn next(self) -> &'static str {
+        match self {
+            Self::Running => "Run the same command again. It goes on where it stopped.",
+            Self::Likely => "Tell the person what was changed, and that it is likely and not certain.",
+            Self::Helps => "This is no cause. Tell the person that it helps, or test another idea.",
+            Self::No => "Test another idea.",
+            Self::Unsure => "Do not call this a cause.",
+        }
+    }
 }
 
 /// How the effect of a change was put to the test.
@@ -415,6 +431,8 @@ pub(crate) fn attempt(explanation: Explanation, finding: Option<Finding>) -> Att
         verdict: finding.verdict,
         example_answer: finding.example(),
         say: finding.say,
+        next: finding.verdict.next().to_owned(),
+        ideas_tested: 1,
         failed_control: finding.failed_control,
         trials: explanation.trials,
         duration_ms: explanation.duration_ms,

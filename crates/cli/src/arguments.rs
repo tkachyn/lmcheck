@@ -87,8 +87,8 @@ m3 is the third message and t2 the second tool, as in culp show.
   running  the time was over; run the same command again
 
 \u{1b}[1mExit codes:\u{1b}[0m
-  0  tested, or still running
-  2  could not finish
+  0  tested
+  2  not finished; the output says whether to run the same command again
   3  bad arguments or a bad edit";
 
 const AFTER_HELP: &str = "\u{1b}[1mEnvironment:\u{1b}[0m
@@ -276,6 +276,10 @@ pub struct ShowArguments {
     /// A recorded session [default: the last one]
     #[arg(long, value_name = "FILE")]
     pub session: Option<PathBuf>,
+
+    /// text or json. A single part is always shown as it is
+    #[arg(long, value_enum, default_value = "text", hide_possible_values = true)]
+    pub format: Format,
 
     /// Print help
     #[arg(short, long, action = ArgAction::Help)]

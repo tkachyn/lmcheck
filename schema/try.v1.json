@@ -1,0 +1,276 @@
+{
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "description": "Version of this format. Fields can be added within a version, but never removed or changed.",
+      "const": 1
+    },
+    "tool_version": {
+      "type": "string",
+      "description": "Version of the tool that tested the idea."
+    },
+    "answer": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint",
+      "minimum": 0,
+      "description": "The answer that the idea is about, counted from 1."
+    },
+    "verdict": {
+      "$ref": "#/$defs/Verdict"
+    },
+    "say": {
+      "type": "string",
+      "description": "The verdict in words for a person."
+    },
+    "next": {
+      "type": "string",
+      "description": "What to do now."
+    },
+    "ideas_tested": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0,
+      "description": "How many ideas about this session were tested so far. Of many ideas, some help only by luck."
+    },
+    "failed_control": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Control"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The control that a change did not pass, although it ended the mistake."
+    },
+    "trials": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Trial"
+      },
+      "description": "What was sent to the model, and how often the mistake came up."
+    },
+    "example_answer": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The beginning of an answer with the change. It can contain words of the conversation, so it is private."
+    },
+    "duration_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0,
+      "description": "How long it took."
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunError"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Why the work ended early, or null."
+    }
+  },
+  "required": [
+    "schema",
+    "tool_version",
+    "answer",
+    "verdict",
+    "say",
+    "next",
+    "ideas_tested",
+    "failed_control",
+    "trials",
+    "example_answer",
+    "duration_ms",
+    "error"
+  ],
+  "description": "What became of an idea about the cause of a mistake.",
+  "title": "Attempt",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Verdict": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "likely",
+          "description": "What was changed is probably the cause: the mistake goes away with it, comes back without it, and no control\nhad the same effect."
+        },
+        {
+          "type": "string",
+          "const": "helps",
+          "description": "The mistake goes away, but that does not show the cause."
+        },
+        {
+          "type": "string",
+          "const": "no",
+          "description": "The mistake stays."
+        },
+        {
+          "type": "string",
+          "const": "unsure",
+          "description": "The mistake does not come up reliably, or the difference is too small to mean something."
+        },
+        {
+          "type": "string",
+          "const": "running",
+          "description": "The time was over before there was a result."
+        },
+        {
+          "description": "Later versions can add values. Treat one that you do not know as the most general case.",
+          "type": "string"
+        }
+      ]
+    },
+    "Control": {
+      "description": "How the effect of a change was put to the test.",
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "other-change",
+          "description": "Another change of the same size that should make no difference."
+        },
+        {
+          "type": "string",
+          "const": "undo",
+          "description": "The request as it was, once more."
+        },
+        {
+          "type": "string",
+          "const": "gives-answer",
+          "description": "The new words themselves say what the answer should be."
+        },
+        {
+          "type": "string",
+          "const": "only-adds",
+          "description": "Nothing in the request was wrong, or the old words may stay. The new words are only help."
+        },
+        {
+          "type": "string",
+          "const": "other-model",
+          "description": "Another model answered."
+        },
+        {
+          "description": "Later versions can add values. Treat one that you do not know as the most general case.",
+          "type": "string"
+        }
+      ]
+    },
+    "Trial": {
+      "type": "object",
+      "properties": {
+        "change": {
+          "type": "string",
+          "description": "What was different."
+        },
+        "answers": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many answers the model gave."
+        },
+        "mistakes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many of them had the mistake."
+        }
+      },
+      "required": [
+        "change",
+        "answers",
+        "mistakes"
+      ],
+      "description": "How often the mistake came up with one variation of the request."
+    },
+    "RunError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "description": "Why a run could not be completed."
+    },
+    "ErrorCode": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "unreachable",
+          "description": "Nothing accepted the connection."
+        },
+        {
+          "type": "string",
+          "const": "connection-lost",
+          "description": "The connection broke before the reply was complete."
+        },
+        {
+          "type": "string",
+          "const": "timeout",
+          "description": "A request or the whole run took too long."
+        },
+        {
+          "type": "string",
+          "const": "unauthorized",
+          "description": "The server refused the API key, or needs one."
+        },
+        {
+          "type": "string",
+          "const": "bad-reply",
+          "description": "The reply was not in the expected format, or was too large."
+        },
+        {
+          "type": "string",
+          "const": "unknown-engine",
+          "description": "The server is not an engine this tool knows."
+        },
+        {
+          "type": "string",
+          "const": "unsupported-engine",
+          "description": "The server is a known engine that this tool cannot check."
+        },
+        {
+          "type": "string",
+          "const": "not-ready",
+          "description": "The server is still starting or loading a model."
+        },
+        {
+          "type": "string",
+          "const": "model-required",
+          "description": "The server holds several models and none was chosen."
+        },
+        {
+          "type": "string",
+          "const": "model-not-available",
+          "description": "The chosen model does not exist or is not loaded."
+        },
+        {
+          "type": "string",
+          "const": "bad-session",
+          "description": "The recorded session does not contain what is needed to explain the answer."
+        },
+        {
+          "description": "Later versions can add values. Treat one that you do not know as the most general case.",
+          "type": "string"
+        }
+      ]
+    }
+  }
+}

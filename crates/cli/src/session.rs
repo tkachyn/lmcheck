@@ -10,6 +10,7 @@ use lmcheck_core::{
 };
 use serde_json::Value;
 
+use crate::app::in_shell;
 use crate::page::{FAULT, LIKELY, PLAIN, Page, QUIET, STRONG};
 use crate::terminal::Terminal;
 
@@ -62,8 +63,7 @@ pub fn why_command(answer: Option<usize>, file: Option<&Path>) -> String {
         command += &format!(" {answer}");
     }
     if let Some(file) = file {
-        let file = file.display().to_string();
-        command += &if file.contains(' ') { format!(" \"{file}\"") } else { format!(" {file}") };
+        command += &format!(" {}", in_shell(&[file.as_os_str().to_owned()]));
     }
     command
 }

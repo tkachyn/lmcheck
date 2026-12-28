@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -21,6 +21,9 @@ use crate::terminal::Terminal;
 use crate::{print, why};
 
 const USUAL_PORT: u16 = 9940;
+/// How the first line of every recorded session begins.
+const SESSION_START: &str = "{\"lmcheck_session\"";
+
 /// The last answer can still be on its way into the file when the app has ended.
 const SETTLING_TIME: Duration = Duration::from_millis(200);
 const MAX_SETTLING_TIME: Duration = Duration::from_secs(3);
@@ -126,6 +129,12 @@ impl Interrupts {
 impl Log {
     fn create(path: PathBuf, server: &str, is_live: bool) -> Result<Self, InvalidOption> {
         // Now rather than at the first answer, when the app is already in use.
+        if !can_replace(&path) {
+            return Err(InvalidOption::new(format!(
+                "{} is not a recorded session, so it is not replaced; give --save the name of a new file",
+                path.display()
+            )));
+        }
         let draft = draft_of(&path);
         drop(create_private(&draft)?);
         std::fs::remove_file(&draft).map_err(|error| cannot_write(&draft, &error))?;
@@ -157,10 +166,15 @@ impl Log {
             }
             RelayEvent::Finished(turn) => {
                 self.open = self.open.saturating_sub(1);
+                // More lines after an incomplete one would make the file unreadable.
+                if self.trouble.is_some() {
+                    return;
+                }
                 if let Err(error) = self.write(&turn) {
                     let trouble = format!("{error}\n");
                     self.show(&trouble);
                     self.trouble = Some(trouble);
+                    return;
                 }
                 self.count += 1;
                 self.show(&describe(&self.recent, &turn, self.count, Terminal::of_stderr()));
@@ -193,10 +207,22 @@ impl Log {
     }
 }
 
+/// Whether nothing is lost if a recording takes the place of what is there.
+fn can_replace(path: &Path) -> bool {
+    let Ok(about) = std::fs::metadata(path) else { return true };
+    about.is_file()
+        && (about.len() == 0
+            || File::open(path).is_ok_and(|file| {
+                let mut start = Vec::new();
+                file.take(SESSION_START.len() as u64).read_to_end(&mut start).is_ok()
+                    && start == SESSION_START.as_bytes()
+            }))
+}
+
 /// Where a file is until it is complete enough to replace another one.
 fn draft_of(path: &Path) -> PathBuf {
     let mut draft = path.as_os_str().to_owned();
-    draft.push(".new");
+    draft.push(".lmcheck-draft");
     PathBuf::from(draft)
 }
 
@@ -255,6 +281,9 @@ fn finish(
         page.gap();
     }
     if log.count == 0 {
+        if let Some(trouble) = &log.trouble {
+            return Err(InvalidOption::new(trouble.trim_end()));
+        }
         match app {
             Some(app) => {
                 let text = format!(

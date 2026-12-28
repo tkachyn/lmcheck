@@ -193,7 +193,8 @@ fn starts_an_app_and_lists_its_answers() {
     let text = outcome.stderr;
     assert!(text.starts_with("For this run, the address in its arguments leads to lmcheck."), "{text}");
     assert!(text.contains("\n\n  1  \"It probably says hello.\" ("), "{text}");
-    assert!(text.ends_with(&format!("\nNext: lmcheck why \"{file}\"\n")), "{text}");
+    let quote = if cfg!(windows) { '"' } else { '\'' };
+    assert!(text.ends_with(&format!("\nNext: lmcheck why {quote}{file}{quote}\n")), "{text}");
     assert!(Path::new(file).exists());
 }
 
@@ -203,7 +204,15 @@ fn an_app_that_cannot_be_recorded_is_not_started() {
     let url = "http://127.0.0.1:1";
     let outcome = lmcheck(&["record", url, "--", app, "--version"]);
     assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
-    assert_snapshot!(outcome.stderr.replace(app, "lmcheck"), @r"
+    let on_windows = "$env:OPENAI_BASE_URL = \"http://127.0.0.1:1/v1\"\n  lmcheck record";
+    let elsewhere = "OPENAI_BASE_URL=http://127.0.0.1:1/v1 \\\n    lmcheck record";
+    assert!(
+        outcome.stderr.contains(if cfg!(windows) { on_windows } else { elsewhere }),
+        "{}",
+        outcome.stderr
+    );
+    let text = outcome.stderr.replace(app, "lmcheck").replace(&format!("\"{app}\""), "lmcheck");
+    assert_snapshot!(text.replace(on_windows, elsewhere), @r"
     error: nothing was started, because lmcheck does not see where lmcheck gets the
     address of the server from
 
@@ -256,7 +265,8 @@ fn leads_only_the_right_provider_of_opencode_to_lmcheck() {
     let program = fake_opencode("opencode-settings", &settings);
     let program = program.to_str().unwrap();
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("opencode.jsonl");
-    std::fs::write(&file, "earlier").unwrap();
+    let earlier = "{\"lmcheck_session\":1,\"server\":\"http://127.0.0.1:1\"}\n";
+    std::fs::write(&file, earlier).unwrap();
     let outcome = lmcheck(&["record", "4567", "--save", file.to_str().unwrap(), "--", program]);
     assert_eq!(outcome.code, 0, "{}", outcome.stderr);
     let given = outcome.stdout.trim().trim_start_matches("OPENCODE_CONFIG_CONTENT=");
@@ -265,7 +275,7 @@ fn leads_only_the_right_provider_of_opencode_to_lmcheck() {
     assert!(address.starts_with("http://127.0.0.1:") && address.ends_with("/v1"), "{address}");
     assert_eq!(given["provider"].as_object().unwrap().len(), 1);
     assert!(outcome.stderr.contains("No answer was recorded."), "{}", outcome.stderr);
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "earlier", "an empty recording replaced another one");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), earlier, "an empty recording replaced another one");
 
     let outcome = lmcheck(&["record", "4568", "--", program]);
     assert_eq!(outcome.code, 3);
@@ -345,4 +355,22 @@ fn reads_files_that_powershell_has_written() {
         assert_eq!(outcome.code, 3);
         assert!(outcome.stderr.contains("is not a text file in UTF-8"), "{}", outcome.stderr);
     }
+}
+
+#[test]
+fn a_recording_replaces_nothing_but_recordings() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("not-replaced");
+    std::fs::create_dir_all(&folder).unwrap();
+    let notes = folder.join("notes.txt");
+    std::fs::write(&notes, "important").unwrap();
+    let app = env!("CARGO_BIN_EXE_lmcheck");
+    let url = "http://127.0.0.1:1";
+    for path in [&notes, &folder] {
+        let path = path.to_str().unwrap();
+        let outcome = lmcheck(&["record", url, "--save", path, "--", app, "--url", url]);
+        assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
+        let expected = format!("error: {path} is not a recorded session, so it is not replaced");
+        assert!(outcome.stderr.starts_with(&expected), "{}", outcome.stderr);
+    }
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "important");
 }

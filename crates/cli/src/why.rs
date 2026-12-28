@@ -68,7 +68,9 @@ pub fn explain(
     if shows_progress {
         log.finish();
     }
-    let can_report = explanation.mistake.is_some() && report::keep(&explanation).is_ok();
+    // A search that was cut short does not replace the last result.
+    let is_result = explanation.error.is_none() || explanation.cause.is_some();
+    let can_report = is_result && explanation.mistake.is_some() && report::keep(&explanation).is_ok();
     let text = match format {
         Format::Json => output::pretty(&explanation),
         Format::Text => {

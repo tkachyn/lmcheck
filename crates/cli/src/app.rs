@@ -257,6 +257,9 @@ fn spawn(program: &OsStr, command: &mut dyn FnMut(&OsStr) -> Command) -> std::io
     }
 }
 
+/// A shortened command would do something else.
+const MAX_COMMAND: usize = 10_000;
+
 /// Words as they are typed in a shell, to be copied.
 pub fn in_shell(words: &[OsString]) -> String {
     let is_plain = |word: &str| {
@@ -264,18 +267,32 @@ pub fn in_shell(words: &[OsString]) -> String {
             && word.chars().all(|character| character.is_alphanumeric() || "-_./:=@+,\\".contains(character))
     };
     let quote = |word: &OsString| {
-        let word = clean(&word.to_string_lossy(), 200);
-        if is_plain(&word) { word } else { format!("\"{word}\"") }
+        // The quotes keep spaces at the ends.
+        let word = clean(&format!("'{}'", word.to_string_lossy()), MAX_COMMAND);
+        let word =
+            word.strip_prefix('\'').and_then(|word| word.strip_suffix('\'')).unwrap_or(&word).to_owned();
+        if is_plain(&word) {
+            word
+        } else if cfg!(windows) {
+            format!("\"{word}\"")
+        } else {
+            format!("'{}'", word.replace('\'', r"'\''"))
+        }
     };
     words.iter().map(quote).collect::<Vec<_>>().join(" ")
 }
 
 fn unknown_address(name: &str, words: &[OsString], server: &str) -> InvalidOption {
     let command = in_shell(words);
+    let command = if cfg!(windows) {
+        format!("$env:OPENAI_BASE_URL = \"{server}/v1\"\n  lmcheck record {server} -- {command}")
+    } else {
+        format!("OPENAI_BASE_URL={server}/v1 \\\n    lmcheck record {server} -- {command}")
+    };
     InvalidOption::new(format!(
         "nothing was started, because lmcheck does not see where {name} gets the\naddress of the server from\n\n\
          If {name} takes it as an argument or from a variable, set it as usual.\nlmcheck replaces it for this run:\n\n  \
-         OPENAI_BASE_URL={server}/v1 \\\n    lmcheck record {server} -- {command}\n\n\
+         {command}\n\n\
          Otherwise run this, and set the address it shows in {name}:\n\n  lmcheck record {server}"
     ))
 }
@@ -295,7 +312,16 @@ fn no_provider<'a>(server: &str, known: impl Iterator<Item = (&'a String, String
 
 #[cfg(test)]
 mod tests {
-    use super::Detour;
+    use super::{Detour, in_shell};
+
+    #[cfg(unix)]
+    #[test]
+    fn writes_commands_that_a_shell_reads_the_same_way() {
+        let words = ["plain", "two words", "it's $HOME `x`", "{\"a\": \"b\"}", "", &"long ".repeat(100)];
+        let command = format!("printf '%s|' {}", in_shell(&words.map(Into::into)));
+        let output = std::process::Command::new("sh").args(["-c", &command]).output().unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), words.join("|") + "|");
+    }
 
     #[test]
     fn replaces_the_server_in_every_way_to_write_it() {

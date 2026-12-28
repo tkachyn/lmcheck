@@ -37,6 +37,21 @@ mistake by another does not count.
   not. Whether a program that the model wrote is correct cannot be judged.
 - "The model itself" is a possible result, and so is that no cause was found.
 
+## How often it finds the cause
+
+Someone who had not seen the code hid faults in recorded sessions of small models: in the template, the server, the
+settings, the tools, the conversation or a gateway in between. Each set has 8 sessions with a fault and 4 healthy ones.
+These are the results of the first try, before anything was changed because of them:
+
+| Set | Cause found | False alarms in healthy sessions |
+| --- | --- | --- |
+| 1 | 2 of 8 | 0 of 4 |
+| 2 | 1 of 8 | 0 of 4 |
+| 3 | 4 of 8, one of them only the place and not what is wrong there | 0 of 4 |
+
+lmcheck was extended after each set, so only a new set can be a test. The faults were meant to be hard to find, and are
+no sample of what goes wrong in practice.
+
 ## Time
 
 The model has to answer many times. The number of answers is between about 10, if something was lost, and 100. With a

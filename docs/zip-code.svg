@@ -29,7 +29,7 @@
 <text x="36.8" y="254.4" textLength="487.2" xml:space="preserve">Without the rule that zip_code of find_shop is an integer:</text>
 <text x="532.4" y="254.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
 <text x="574.4" y="254.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
-<text x="36.8" y="274.4" textLength="352.8" fill="#9198a1" xml:space="preserve">counting once more with new random numbers</text>
+<text x="36.8" y="274.4" textLength="252.0" fill="#9198a1" xml:space="preserve">counting once more, to be sure</text>
 <text x="36.8" y="294.4" textLength="487.2" xml:space="preserve">Without the rule that zip_code of find_shop is an integer:</text>
 <text x="532.4" y="294.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
 <text x="574.4" y="294.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
@@ -47,6 +47,6 @@
 <text x="20.0" y="514.4" textLength="25.2" font-weight="600" xml:space="preserve">Fix</text>
 <text x="78.8" y="514.4" textLength="604.8" xml:space="preserve">Correct the type in the definition of the tool that the app sends. Codes</text>
 <text x="78.8" y="534.4" textLength="344.4" xml:space="preserve">that can begin with 0 have to be strings.</text>
-<text x="431.6" y="534.4" textLength="226.8" font-weight="600" fill="#7ee787" xml:space="preserve">Tried above on your server.</text>
+<text x="431.6" y="534.4" textLength="218.4" font-weight="600" fill="#7ee787" xml:space="preserve">Worked in the count above.</text>
 </g>
 </svg>

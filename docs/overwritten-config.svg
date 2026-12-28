@@ -16,7 +16,7 @@
 <text x="78.8" y="274.4" textLength="562.8" xml:space="preserve">Raise the context length in the settings of the Ollama app, or quit</text>
 <text x="78.8" y="294.4" textLength="571.2" xml:space="preserve">Ollama and start it with this environment variable. If the app sends</text>
 <text x="78.8" y="314.4" textLength="604.8" xml:space="preserve">num_ctx, raise it there, because it has priority. This uses more memory.</text>
-<text x="78.8" y="334.4" textLength="226.8" font-weight="600" fill="#7ee787" xml:space="preserve">Tried above on your server.</text>
+<text x="78.8" y="334.4" textLength="218.4" font-weight="600" fill="#7ee787" xml:space="preserve">Worked in the count above.</text>
 <text x="78.8" y="374.4" textLength="226.8" font-weight="600" xml:space="preserve">OLLAMA_CONTEXT_LENGTH=16384</text>
 </g>
 </svg>

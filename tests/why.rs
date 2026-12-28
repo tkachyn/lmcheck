@@ -1101,7 +1101,7 @@ fn a_value_that_the_form_of_the_answer_does_not_allow_is_named() {
     let explanation = ask(&server, request, &question);
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Settings, "{explanation:#?}");
-    assert!(summary.contains("allows only some values for kind of the answer"), "{summary}");
+    assert!(summary.contains("allows only some values for kind, and"), "{summary}");
 }
 
 #[test]
@@ -1154,4 +1154,30 @@ fn a_message_that_is_shortened_on_the_way_is_named() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
     assert!(summary.contains("shortens message 3, the result of read"), "{summary}");
+}
+
+#[test]
+fn an_answer_that_only_arrives_wrong_as_a_stream_is_not_the_fault_of_the_model() {
+    let mut server = FakeServer::llama_server(healthy, |prompt, _| {
+        if prompt.contains("in pieces") {
+            text("<tool_call>{\"name\": \"read\", \"arguments\": {\"path\": \"a\"}}")
+        } else {
+            call("read", "{\"path\": \"a\"}")
+        }
+    });
+    server.layer = |body| {
+        if body["stream"] == true {
+            body["messages"].as_array_mut().unwrap().push(json!({"role": "user", "content": "in pieces"}));
+        }
+    };
+    let request =
+        json!({"stream": true, "messages": [{"role": "user", "content": "Read a"}], "tools": [tool("read")]});
+    let mut recorded = session(&server, request);
+    recorded.turns[0].answer =
+        Some(answer(&text("<tool_call>{\"name\": \"read\", \"arguments\": {\"path\": \"a\"}}")));
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let explanation = explain_with(&server, &options, &recorded, &default_question(), &|_| {});
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
+    assert!(summary.starts_with("The answer is good if the server sends it in one piece."), "{summary}");
 }

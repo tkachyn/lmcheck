@@ -46,6 +46,8 @@ pub(crate) struct Lab<'a> {
     /// Whether every attempt gets another number after the last message. For servers that give the same answer to the
     /// same request whatever the settings are.
     pub is_numbered: bool,
+    /// Whether the answers come in pieces, as the app asked for them.
+    pub streams: bool,
     /// How many answers were only a control.
     pub checks: u32,
     /// Seeds that gave the mistake with the request as it was.
@@ -81,6 +83,7 @@ impl<'a> Lab<'a> {
             is_steady_now: false,
             server: Vec::new(),
             is_numbered: false,
+            streams: is_streamed(turn, dialect),
             checks: 0,
             seeds: Vec::new(),
             ids: RefCell::default(),
@@ -93,18 +96,18 @@ impl<'a> Lab<'a> {
     /// Lets the model answer once.
     pub fn answer(&self, chat: &Chat, seed: u32) -> Result<ModelAnswer, Failure> {
         if self.is_numbered {
-            self.answer_as_it_is(&Self::numbered(chat, seed), seed)
+            self.answer_as_it_is(&Self::numbered(chat, seed), seed, self.streams)
         } else if self.varies {
-            self.answer_as_it_is(&with_variation(chat, seed), seed)
+            self.answer_as_it_is(&with_variation(chat, seed), seed, self.streams)
         } else {
-            self.answer_as_it_is(chat, seed)
+            self.answer_as_it_is(chat, seed, self.streams)
         }
     }
 
-    fn answer_as_it_is(&self, chat: &Chat, seed: u32) -> Result<ModelAnswer, Failure> {
-        let request = Request { uses_model: true, ..self.request(chat, seed) };
+    fn answer_as_it_is(&self, chat: &Chat, seed: u32, streams: bool) -> Result<ModelAnswer, Failure> {
+        let request = Request { uses_model: true, ..self.request(chat, seed, streams) };
         let reply = self.transport.send(&request)?;
-        let id = reply.json().and_then(|answer| Some(answer.get("id")?.as_str()?.to_owned()));
+        let id = id_of(&reply.body);
         self.ids.borrow_mut().push(id);
         let answer = match reply.status {
             401 | 403 => Err(Failure::new(ErrorCode::Unauthorized, "the server needs a valid API key")),
@@ -144,7 +147,8 @@ impl<'a> Lab<'a> {
         let mut chat = chat.clone();
         chat.extra.remove("max_completion_tokens");
         self.limit(&mut chat, 1);
-        self.answer_as_it_is(&chat, 1)
+        // In pieces, servers often leave out how long the prompt was.
+        self.answer_as_it_is(&chat, 1, false)
     }
 
     /// Allows this many tokens for the answer.
@@ -191,7 +195,7 @@ impl<'a> Lab<'a> {
         Ok(true)
     }
 
-    fn request(&self, chat: &Chat, seed: u32) -> Request {
+    fn request(&self, chat: &Chat, seed: u32, streams: bool) -> Request {
         // Only Ollama's own API accepts another context and all other settings.
         let is_native = self.dialect == Dialect::Ollama || chat.context.is_some() || !chat.own.is_empty();
         let mut body = chat.extra.clone();
@@ -223,7 +227,7 @@ impl<'a> Lab<'a> {
         if !chat.tools.is_empty() {
             body.insert("tools".into(), Value::Array(chat.tools.clone()));
         }
-        body.insert("stream".into(), json!(false));
+        body.insert("stream".into(), json!(streams));
         Request::post(path, Value::Object(body))
     }
 
@@ -393,6 +397,19 @@ impl<'a> Lab<'a> {
         }
         Ok(good > 0)
     }
+}
+
+/// Ollama's own API does it unless the app says no.
+fn is_streamed(turn: &Turn, dialect: Dialect) -> bool {
+    turn.request.get("stream").and_then(Value::as_bool).unwrap_or(dialect == Dialect::Ollama)
+}
+
+/// The name that the server gave to an answer. In pieces, the first one has it as well.
+fn id_of(body: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(body).ok()?;
+    let parse = |text: &str| serde_json::from_str::<Value>(text).ok();
+    let answer = parse(text).or_else(|| text.lines().find_map(|line| parse(line.strip_prefix("data:")?)))?;
+    Some(answer.get("id")?.as_str()?.to_owned())
 }
 
 fn is_low(name: &str, least: f64, value: f64) -> bool {

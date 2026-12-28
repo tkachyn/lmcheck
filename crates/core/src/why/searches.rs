@@ -149,7 +149,7 @@ impl Investigation<'_> {
     fn limits_the_answer(&mut self, found: &[Unit]) -> Result<bool, Failure> {
         let [unit @ Unit::Rules(..)] = found else { return Ok(false) };
         let Some(rule) = parts::rule(&self.chat, unit) else { return Ok(false) };
-        let field = &rule.argument;
+        let field = rule.argument.trim_end_matches(" of the answer");
         let (limit, text) = match rule.kind {
             RuleKind::Values => (
                 format!("allows only some values for {field}"),

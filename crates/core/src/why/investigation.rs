@@ -181,6 +181,7 @@ impl<'a> Investigation<'a> {
         // correct it, and the longest search comes last.
         if (is_replaced && self.explain_replaced()?)
             || self.has_no_data()
+            || self.is_spoiled_in_pieces()?
             // If a program in between changes the request, everything else that helps may only do so by accident.
             || (is_changed && self.compare_with_written()?)
             || self.has_unknown_marks()?
@@ -619,6 +620,38 @@ impl<'a> Investigation<'a> {
         );
         self.lab.is_numbered = true;
         Ok(!self.repeat()?)
+    }
+
+    /// Whether the answer is good if the server sends it as a whole. Reading a tool call while it is being written is where
+    /// servers make the most mistakes.
+    fn is_spoiled_in_pieces(&mut self) -> Result<bool, Failure> {
+        if !self.lab.streams {
+            return Ok(false);
+        }
+        let change = "With the answer in one piece instead of a stream";
+        self.lab.streams = false;
+        let counts = self
+            .lab
+            .may_help(&self.chat, change)
+            .and_then(|helps| helps.then(|| self.lab.count(&self.chat, change)).transpose());
+        self.lab.streams = true;
+        let Some(counts) = counts? else { return Ok(false) };
+        if !self.judge(change.to_owned(), counts)? {
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::AnswerChanged,
+            "The answer is good if the server sends it in one piece. Your app asks for it in pieces, as a stream, and \
+             then it arrives wrong: the server, or a program between it and your app, does not put them together right."
+                .to_owned(),
+            advice(
+                FixKind::Request,
+                "Switch off streaming in the app, and look for a newer version of the server and of any program in \
+                 between.",
+                true,
+            ),
+        );
+        Ok(true)
     }
 
     /// The expected words are in the request, but the model gets something else. Tries whether other words arrive.

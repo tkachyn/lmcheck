@@ -64,7 +64,7 @@ impl Page {
                     self.out.push('\n');
                     column = 0;
                 }
-                let space = indent.saturating_sub(column).max(usize::from(!is_first && !wraps));
+                let space = indent.saturating_sub(column).max(usize::from(column > 0 && !wraps));
                 let before = if run.1.is_empty() { &mut self.out } else { &mut run.1 };
                 before.extend(std::iter::repeat_n(' ', space));
                 run.1.push_str(word);
@@ -100,6 +100,13 @@ mod tests {
         let mut page = Page::new(20);
         page.labelled((PLAIN, "Fix"), 6, &[(PLAIN, "one two three four"), (PLAIN, "five")]);
         assert_eq!(page.finish(), "Fix   one two three\n      four five\n");
+    }
+
+    #[test]
+    fn a_label_as_wide_as_the_indent_keeps_a_space() {
+        let mut page = Page::new(20);
+        page.labelled((PLAIN, "Known"), 5, &[(PLAIN, "one two three four")]);
+        assert_eq!(page.finish(), "Known one two three\n     four\n");
     }
 
     #[test]

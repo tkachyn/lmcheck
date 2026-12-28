@@ -20,6 +20,9 @@ const SLOW_MS: u64 = 2000;
 /// The wrong answer is usually one of the last.
 const LISTED: usize = 12;
 
+/// Where the text next to the number of an answer starts.
+const INDENT: usize = 5;
+
 /// Where the session is kept if no file is named. Each recording replaces the one before.
 pub fn last_session() -> Result<PathBuf, InvalidOption> {
     let folder = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
@@ -86,12 +89,12 @@ pub struct Reply {
 pub fn ask(session: &Session) -> Option<Reply> {
     let turns = &session.turns;
     let usual = if turns.len() == 1 { Some(1) } else { visibly_wrong(session) };
+    let number =
+        if turns.len() > LISTED { "Its number, \"all\" to see every answer," } else { "Its number," };
     let text = match usual {
         Some(_) if turns.len() == 1 => "Press Enter to find out why, or Ctrl-C to leave: ".to_owned(),
-        Some(number) => {
-            format!("Which answer do you want explained? Its number, or Enter for answer {number}: ")
-        }
-        None => "Which answer was wrong? Its number, or Enter if you are not sure: ".to_owned(),
+        Some(usual) => format!("Which answer do you want explained? {number} or Enter for answer {usual}: "),
+        None => format!("Which answer was wrong? {number} or Enter if you are not sure: "),
     };
     let answer = loop {
         let word = question(&text)?;
@@ -100,6 +103,10 @@ pub fn ask(session: &Session) -> Option<Reply> {
                 Some(number) => break number,
                 None => return Some(Reply::default()),
             }
+        }
+        if word == "all" {
+            say(&("\n".to_owned() + &list_all(session, Terminal::of_stderr()) + "\n"));
+            continue;
         }
         match word.parse::<usize>() {
             Ok(number) if (1..=turns.len()).contains(&number) => break number,
@@ -147,22 +154,42 @@ pub fn say(text: &str) {
     let _ = out.flush();
 }
 
-/// The last answers with their numbers.
-pub fn list(turns: &[Turn], terminal: Terminal) -> String {
+/// The last answers with their numbers, and the one that is visibly wrong.
+pub fn list(session: &Session, terminal: Terminal) -> String {
+    let count = session.turns.len();
+    let first = count.saturating_sub(LISTED) + 1;
+    let wrong = visibly_wrong(session).filter(|number| *number < first);
     let mut page = Page::new(terminal.width);
-    let hidden = turns.len().saturating_sub(LISTED);
-    if hidden > 0 {
-        let text = format!("The last {LISTED} of {} answers:", turns.len());
-        page.text(&[(PLAIN, &text)]);
+    if first > 1 {
+        let and = wrong.map(|number| format!("Answer {number}, and the")).unwrap_or("The".to_owned());
+        page.text(&[(PLAIN, &format!("{and} last {LISTED} of {count} answers:"))]);
         page.gap();
     }
-    for number in hidden + 1..=turns.len() {
+    write_turns(&mut page, &session.turns, wrong.into_iter().chain(first..=count));
+    page.finish()
+}
+
+/// Every answer with its number.
+pub fn list_all(session: &Session, terminal: Terminal) -> String {
+    let mut page = Page::new(terminal.width);
+    write_turns(&mut page, &session.turns, 1..=session.turns.len());
+    page.finish()
+}
+
+fn write_turns(page: &mut Page, turns: &[Turn], numbers: impl Iterator<Item = usize>) {
+    let offers_tools = |turn: &Turn| {
+        turn.request.get("tools").and_then(Value::as_array).is_some_and(|tools| !tools.is_empty())
+    };
+    let uses_tools = turns.iter().any(offers_tools);
+    for number in numbers {
         let (earlier, rest) = turns.split_at(number - 1);
-        if let Some(turn) = rest.first() {
-            write_turn(&mut page, earlier, turn, number, false);
+        let Some(turn) = rest.first() else { continue };
+        write_turn(page, earlier, turn, number, false);
+        if uses_tools && !offers_tools(turn) {
+            let text = "a side request of the app without tools, such as for a title";
+            page.labelled((PLAIN, ""), INDENT, &[(QUIET, text)]);
         }
     }
-    page.finish()
 }
 
 /// One answer as it is shown while it is recorded. `earlier` are the ones just before it.
@@ -182,7 +209,6 @@ pub fn size(request: &Value) -> String {
 }
 
 fn write_turn(page: &mut Page, earlier: &[Turn], turn: &Turn, number: usize, shows_pace: bool) {
-    const INDENT: usize = 5;
     let answer = match &turn.answer {
         None => "no complete answer".to_owned(),
         Some(answer) if answer.refusal.is_some() => "refused by the server".to_owned(),

@@ -27,7 +27,7 @@ mistake by another does not count.
 
 - It finds a change that is enough. There can be others, and the smallest one is not guaranteed.
 - The steps of the search use only one to five answers each, so a step can be wrong. That can lead the search to a harmless
-  part, but rarely to a false result: the part that is found is counted again with new random numbers, and only this
+  part, but rarely to a false result: the part that is found is counted once more from the start, and only this
   count decides. `--runs 20` makes it more certain and takes longer.
 - What comes from the comparison in step 2 is certain in one respect only: that text did not reach the model. Whether that
   is the reason is counted like everything else.

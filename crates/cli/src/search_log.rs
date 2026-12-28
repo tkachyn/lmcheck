@@ -11,6 +11,12 @@ use crate::terminal::Terminal;
 
 const INDENT: usize = 2;
 
+/// With fewer answers, a search often ends before it has found anything.
+const ENOUGH_ANSWERS: u64 = 20;
+
+/// Enough for nearly every search.
+const MANY_ANSWERS: u64 = 60;
+
 pub struct SearchLog {
     width: usize,
     /// Where the last line ends, or 0 if there is nothing to go on with.
@@ -25,14 +31,23 @@ impl SearchLog {
 
     /// Says how long it can take. `turn` is the answer that is looked at.
     pub fn start(&self, turn: Option<&Turn>, minutes: u64) {
-        let took = turn.map_or(0, |turn| turn.duration_ms);
-        let took = if took > 0 { format!(", which took {} before", seconds(took)) } else { String::new() };
+        let took_ms = turn.map_or(0, |turn| turn.duration_ms);
+        let took =
+            if took_ms > 0 { format!(", which took {} before", seconds(took_ms)) } else { String::new() };
         let plural = if minutes == 1 { "" } else { "s" };
         let text = format!(
             "Now the model has to answer this request again and again{took}. The search stops after {minutes} \
              minute{plural} at the latest."
         );
         self.text(&text);
+        let answers = (minutes * 60_000).checked_div(took_ms).unwrap_or(u64::MAX);
+        if answers < ENOUGH_ANSWERS {
+            say("\n");
+            self.text(&format!(
+                "That is time for about {answers} answers like the first one. The search can need more: --minutes {}",
+                (took_ms * MANY_ANSWERS).div_ceil(60_000)
+            ));
+        }
         say("\n");
     }
 

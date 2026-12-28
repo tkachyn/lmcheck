@@ -4,11 +4,14 @@
 use std::fs::File;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use crate::server::{free_port, get, kit_dir, post};
+
+static CREATING: Mutex<()> = Mutex::new(());
 
 const START_LIMIT: Duration = Duration::from_secs(60);
 
@@ -87,7 +90,10 @@ impl Ollama {
         }
         let file = folder.join(format!("{}.Modelfile", model.name));
         std::fs::write(&file, text).unwrap();
+        // The servers of all tests share one folder, and Ollama fails if two of them set it up at once.
+        let one_at_a_time = CREATING.lock().unwrap_or_else(PoisonError::into_inner);
         let output = command(self.port).args(["create", model.name, "-f"]).arg(file).output().unwrap();
+        drop(one_at_a_time);
         assert!(output.status.success(), "{}: {}", model.name, String::from_utf8_lossy(&output.stderr));
     }
 

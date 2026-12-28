@@ -140,7 +140,7 @@ fn explains_in_words() {
 
     Fix    In the app, put the text of the system prompt at the start of the first
            user message. If you cannot change the app, use another model or correct
-           the chat template. Tried above on your server.
+           the chat template. Worked in the count above.
 
            Or correct it for every app: start the server with this chat template,
            which lmcheck has written for you.
@@ -167,7 +167,8 @@ fn a_result_can_go_into_a_bug_report() {
     | | |
     | --- | --- |
     | Cause | Your system prompt and the tool never reached the model. The server accepted the request and left this out without a warning. |
-    | Advice | In the app, put the text of the system prompt at the start of the first user message. If you cannot change the app, use another model or correct the chat template. Tried on this server. |
+    | Advice | In the app, put the text of the system prompt at the start of the first user message. If you cannot change the app, use another model or correct the chat template. Worked in the count below. |
+    | Answer | 1 of 1 |
     | Model | small |
     | Server | llama-server b1 |
     | Context | 8,192 tokens |
@@ -178,6 +179,44 @@ fn a_result_can_go_into_a_bug_report() {
     | As your app sent it | 5 of 5 |
     | With the system prompt at the start of the first user message, which lets the tools arrive too | 0 of 5 |
     ");
+    let nowhere = recorded("bug-report-nowhere");
+    let text = std::fs::read_to_string(&nowhere).unwrap();
+    let (_, turns) = text.split_once('\n').unwrap();
+    let header = "{\"lmcheck_session\": 1, \"server\": \"http://127.0.0.1:1\"}";
+    std::fs::write(&nowhere, format!("{header}\n{turns}")).unwrap();
+    assert_eq!(lmcheck(&["why", nowhere.to_str().unwrap()]).code, 2);
+    let outcome = lmcheck(&["report"]);
+    assert!(outcome.stdout.contains("| Answer | 1 of 1 |"), "{}", outcome.stdout);
+    assert_snapshot!(outcome.stderr, @"note: the last search ended without a result, so this is the result of an earlier one");
+}
+
+#[test]
+fn shows_the_answers_of_a_long_session() {
+    let answer = |text: &str| json!({"status": 200, "text": text});
+    let turn = |tools: bool, text: &str| {
+        let mut request = question();
+        if !tools {
+            request.as_object_mut().unwrap().remove("tools");
+        }
+        json!({"path": "/v1/chat/completions", "request": request, "answer": answer(text), "duration_ms": 1})
+    };
+    let mut lines = vec![json!({"lmcheck_session": 1, "server": "http://127.0.0.1:1"})];
+    lines.push(turn(false, "A title"));
+    lines.extend((2..=15).map(|number| turn(true, &format!("Answer {number}"))));
+    let text = lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n");
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("long.jsonl");
+    std::fs::write(&file, text).unwrap();
+    let file = file.to_str().unwrap();
+    let outcome = lmcheck(&["why", file, "--list"]);
+    assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+    let lines: Vec<_> = outcome.stdout.lines().collect();
+    assert_eq!(lines.len(), 16, "{}", outcome.stdout);
+    assert!(lines[0].starts_with("  1  \"A title\" ("), "{}", lines[0]);
+    assert_eq!(lines[1], "     a side request of the app without tools, such as for a title");
+    assert!(lines[15].starts_with(" 15  \"Answer 15\" ("), "{}", lines[15]);
+    let outcome = lmcheck(&["why", "0", file]);
+    assert_eq!(outcome.code, 3);
+    assert_snapshot!(outcome.stderr, @"error: there is no answer 0; the first one is answer 1");
 }
 
 #[test]

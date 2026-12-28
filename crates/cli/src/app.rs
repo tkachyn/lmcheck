@@ -312,11 +312,13 @@ fn no_provider<'a>(server: &str, known: impl Iterator<Item = (&'a String, String
 
 #[cfg(test)]
 mod tests {
-    use super::{Detour, in_shell};
+    use super::Detour;
 
     #[cfg(unix)]
     #[test]
     fn writes_commands_that_a_shell_reads_the_same_way() {
+        use super::in_shell;
+
         let words = ["plain", "two words", "it's $HOME `x`", "{\"a\": \"b\"}", "", &"long ".repeat(100)];
         let command = format!("printf '%s|' {}", in_shell(&words.map(Into::into)));
         let output = std::process::Command::new("sh").args(["-c", &command]).output().unwrap();

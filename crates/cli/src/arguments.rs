@@ -211,6 +211,10 @@ pub struct WhyArguments {
     #[arg(long, value_name = "WORDS", conflicts_with = "wrong", value_parser = NonEmptyStringValueParser::new())]
     expected: Option<String>,
 
+    /// Show every answer of the session with its number, and exit
+    #[arg(long, conflicts_with_all = ["wrong", "expected", "turn", "format"])]
+    pub list: bool,
+
     /// How often to try each change
     #[arg(long, value_name = "N", default_value_t = DEFAULT_RUNS, value_parser = clap::value_parser!(u32).range(4..=100))]
     runs: u32,
@@ -304,6 +308,7 @@ impl WhyArguments {
             turn: None,
             wrong: None,
             expected: None,
+            list: false,
             runs: DEFAULT_RUNS,
             minutes: DEFAULT_MINUTES,
             server: None,
@@ -316,6 +321,9 @@ impl WhyArguments {
     pub fn place(&self) -> Result<(Option<usize>, Option<&Path>), InvalidOption> {
         let number = |word: &Path| word.to_str()?.parse().ok().filter(|number: &usize| *number > 0);
         let (first, second) = (self.answer.as_deref(), self.session.as_deref());
+        if [first, second].contains(&Some(Path::new("0"))) {
+            return Err(InvalidOption::new("there is no answer 0; the first one is answer 1"));
+        }
         let (answer, session) = match (first, second) {
             (Some(first), second) if number(first).is_some() => (number(first), second),
             (Some(first), None) => (None, Some(first)),

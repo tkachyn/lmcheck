@@ -8,14 +8,27 @@ use lmcheck_core::{Explanation, InvalidOption, clean, group};
 
 use crate::output;
 use crate::page::{PLAIN, Page, QUIET};
-use crate::session::{cannot_write, create_private, last_session};
+use crate::session::{cannot_write, create_private, last_session, say};
 use crate::terminal::Terminal;
 
 /// Keeps a result, so that nobody has to search again for a report.
 pub fn keep(explanation: &Explanation) -> Result<(), InvalidOption> {
     let path = place()?;
     let mut file = create_private(&path)?;
-    file.write_all(output::pretty(explanation).as_bytes()).map_err(|error| cannot_write(&path, &error))
+    file.write_all(output::pretty(explanation).as_bytes()).map_err(|error| cannot_write(&path, &error))?;
+    let _ = std::fs::remove_file(unfinished()?);
+    Ok(())
+}
+
+/// Remembers that a search began, so that an older result is not taken for its result.
+pub fn start() {
+    if let Ok(path) = unfinished() {
+        let _ = create_private(&path);
+    }
+}
+
+fn unfinished() -> Result<PathBuf, InvalidOption> {
+    Ok(last_session()?.with_file_name("search-without-result"))
 }
 
 fn place() -> Result<PathBuf, InvalidOption> {
@@ -42,6 +55,9 @@ pub fn last() -> Result<String, InvalidOption> {
     let explanation = serde_json::from_str(&text).map_err(|_| {
         InvalidOption::new(format!("{} is not a result of this version of lmcheck", path.display()))
     })?;
+    if unfinished()?.exists() {
+        say("note: the last search ended without a result, so this is the result of an earlier one\n\n");
+    }
     Ok(markdown(&explanation))
 }
 
@@ -56,10 +72,13 @@ fn markdown(explanation: &Explanation) -> String {
         row("Cause", "Not found");
     }
     if let Some(fix) = &explanation.fix {
-        let tried = if fix.tried { " Tried on this server." } else { "" };
+        let tried = if fix.tried { " Worked in the count below." } else { "" };
         let command = fix.command.as_ref().map(|command| format!(" `{command}`")).unwrap_or_default();
         let name = if explanation.cause.is_some() { "Advice" } else { "Worth a try" };
         row(name, &format!("{}{tried}{command}", fix.summary));
+    }
+    if let Some(turn) = explanation.turn {
+        row("Answer", &format!("{turn} of {}", explanation.turns));
     }
     if let Some(model) = &explanation.model {
         row("Model", model);

@@ -669,7 +669,7 @@ impl<'a> Investigation<'a> {
         summary: String,
         fix: Fix,
     ) -> Result<bool, Failure> {
-        self.say(Progress::Step("counting once more with new random numbers"));
+        self.say(Progress::Step("counting once more, to be sure"));
         let change = format!("Without {}", parts::names(&self.chat, found));
         let counts = self.lab.count(&parts::without(&self.chat, found), &change)?;
         if !self.judge(change, counts) {

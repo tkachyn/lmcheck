@@ -3,14 +3,14 @@
 use std::io::{IsTerminal, stderr};
 use std::path::{Path, PathBuf};
 
-use lmcheck_core::{Explanation, InvalidOption, Question, Session, Trial, clean, visibly_wrong};
+use lmcheck_core::{ErrorCode, Explanation, InvalidOption, Question, Session, Trial, clean, visibly_wrong};
 
 use crate::arguments::{Format, WhyArguments};
 use crate::output;
 use crate::page::{FAULT, GOOD, PLAIN, Page, QUIET, STRONG};
 use crate::report;
 use crate::search_log::SearchLog;
-use crate::session::{Reply, ask, can_ask, last_session, list, say, why_command};
+use crate::session::{Reply, ask, can_ask, last_session, list, list_all, say, why_command};
 use crate::terminal::Terminal;
 
 const INDENT: usize = 7;
@@ -19,6 +19,9 @@ pub fn run(arguments: &WhyArguments, terminal: Terminal) -> Result<(String, bool
     let (answer, named) = arguments.place()?;
     let path = named.map_or_else(last_session, |path| Ok(path.to_owned()))?;
     let session = read(&path, named.is_some())?;
+    if arguments.list {
+        return Ok((list_all(&session, terminal), true));
+    }
     let question = arguments.question(answer);
     let is_open = question.turn.is_none() && question.wrong.is_none() && question.expected.is_none();
     let mut reply = Reply { answer, wrong: question.wrong, expected: question.expected };
@@ -28,7 +31,7 @@ pub fn run(arguments: &WhyArguments, terminal: Terminal) -> Result<(String, bool
         && session.turns.len() > 1
         && visibly_wrong(&session).is_none()
     {
-        say(&(list(&session.turns, Terminal::of_stderr()) + "\n"));
+        say(&(list(&session, Terminal::of_stderr()) + "\n"));
         match ask(&session) {
             Some(given) => reply = given,
             None => return Ok((String::new(), true)),
@@ -54,6 +57,7 @@ pub fn explain(
     let question =
         Question { wrong: reply.wrong, expected: reply.expected, ..arguments.question(reply.answer) };
     let format = arguments.format.unwrap_or(if terminal.is_terminal { Format::Text } else { Format::Json });
+    report::start();
     let shows_progress = stderr().is_terminal() && terminal.is_terminal;
     let log = SearchLog::new(terminal);
     if shows_progress {
@@ -161,7 +165,7 @@ fn text(
     }
     write_trials(&mut page, &explanation.trials);
     if let Some(fix) = &explanation.fix {
-        let tried = if fix.tried { "Tried above on your server." } else { "" };
+        let tried = if fix.tried { "Worked in the count above." } else { "" };
         let label = if explanation.cause.is_some() { "Fix" } else { "Try" };
         page.labelled((STRONG, label), INDENT, &[(PLAIN, &clean(&fix.summary, 600)), (GOOD, tried)]);
         if let Some(command) = &fix.command {
@@ -183,7 +187,7 @@ fn text(
     // Next to a cause that was found, what else was tried only distracts.
     let is_open = explanation.cause.is_none();
     for (index, what) in explanation.ruled_out.iter().filter(|_| is_open).enumerate() {
-        let label = if index == 0 { "Checked" } else { "" };
+        let label = if index == 0 { "Known" } else { "" };
         page.labelled((STRONG, label), INDENT, &[(PLAIN, &clean(what, 300))]);
     }
     page.gap();
@@ -192,7 +196,14 @@ fn text(
         page.gap();
     }
     if let Some(error) = &explanation.error {
-        page.labelled((FAULT, "Error"), INDENT, &[(PLAIN, &format!("{}.", clean(&error.message, 400)))]);
+        let message = format!("{}.", clean(&error.message, 400));
+        let is_out_of_time = error.code == ErrorCode::Timeout && !explanation.trials.is_empty();
+        if is_out_of_time {
+            let advice = "To give the search more time, use --minutes.";
+            page.labelled((STRONG, "Stopped"), INDENT + 2, &[(PLAIN, &message), (PLAIN, advice)]);
+        } else {
+            page.labelled((FAULT, "Error"), INDENT, &[(PLAIN, &message)]);
+        }
     }
     page.finish()
 }

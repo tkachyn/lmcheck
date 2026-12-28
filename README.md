@@ -10,8 +10,8 @@ needs no graphics card, sends nothing to anyone else and leaves your settings as
 To find out why:
 
 ```sh
-lmcheck record 11434 -- opencode    # start your app and use it; 11434 is the port of the model server
-lmcheck why                         # shows the answers, asks which one was wrong, and looks for the reason
+lmcheck record 11434 -- opencode    # 11434 is the port of the model server
+lmcheck why                         # asks which answer was wrong
 ```
 
 <img src="docs/overwritten-config.svg" alt="The output of lmcheck why. The model called write. As the app sent the request, it did so 5 of 5 times. With a context of 16384 instead of 4096 tokens, 0 of 5 times. The reason: the question, the system prompt and half of the tools never reached the model, because the server kept only the last 2,050 of about 6,700 tokens, without a warning. The fix: OLLAMA_CONTEXT_LENGTH=16384, tried on the server.">
@@ -22,13 +22,15 @@ runs the tools that the model asks for.
 
 ## It searches, instead of going through a list
 
-An assistant for a shop is told "My ZIP code is 02139", and looks for shops near ZIP code 0. Everything arrives at the
-model, so lmcheck leaves out parts of the request, half of them first and then fewer, until the answer is right:
+This request was made up to show the search. An assistant for a shop is told "My ZIP code is 02139", and looks for
+shops near ZIP code 0. Everything arrives at the model, so lmcheck leaves out parts of the request, half of them first
+and then fewer, until the answer is right:
 
 <img src="docs/zip-code.svg" alt="The output of lmcheck why. As the app sent the request, the answer is wrong 5 of 5 times. Without the temperature it is still wrong. Without the rules for all 6 arguments of the tools it is good. Then lmcheck tries the rules for some of them, and ends at one: the app says that zip_code of find_shop is an integer. Without that rule the answer is wrong 0 of 5 times.">
 
-The tool says that a ZIP code is a number, so the model cannot write the 0 in front. Nothing in lmcheck knows about ZIP
-codes. This took about 2 minutes with the same model. [Try both examples yourself](examples/README.md)
+The tool says that a ZIP code is a number, so the model cannot write the 0 in front. lmcheck has no check for that. It
+found the rule by leaving it out, in about 2 minutes with the same model. [Try both examples
+yourself](examples/README.md)
 
 ## Install
 
@@ -54,6 +56,8 @@ lmcheck why 3 --expected read       # answer 3 should have used the tool read
 lmcheck why 3 --wrong write         # answer 3 should not have used the tool write
 ```
 
+`lmcheck why --list` shows every answer of a long session with its number.
+
 `lmcheck report` prints the last result as Markdown for a bug report, without the conversation:
 
 > **The model called write**
@@ -61,7 +65,8 @@ lmcheck why 3 --wrong write         # answer 3 should not have used the tool wri
 > | | |
 > | --- | --- |
 > | Cause | Your question, your system prompt, message 3 of 4 and 5 of 10 tools never reached the model. The conversation is too long for the context of 4,096 tokens. The server kept only the last 2,050 of about 6,700 tokens, without a warning. |
-> | Advice | Raise the context length in the settings of the Ollama app, or quit Ollama and start it with this environment variable. If the app sends num_ctx, raise it there, because it has priority. This uses more memory. Tried on this server. `OLLAMA_CONTEXT_LENGTH=16384` |
+> | Advice | Raise the context length in the settings of the Ollama app, or quit Ollama and start it with this environment variable. If the app sends num_ctx, raise it there, because it has priority. This uses more memory. Worked in the count below. `OLLAMA_CONTEXT_LENGTH=16384` |
+> | Answer | 3 of 4 |
 > | Model | qwen2.5:3b |
 > | Server | ollama 0.40.26 |
 > | Context | 4,096 tokens |
@@ -90,8 +95,8 @@ chat template that loses the system prompt, it writes a corrected one.
 2. It compares the request with the prompt that the server made of it. Servers often leave things out without a warning.
 3. It leaves out half of the request, then smaller and smaller pieces, until a small part is left that makes the
    difference ([delta debugging](https://en.wikipedia.org/wiki/Delta_debugging)).
-4. It repeats the best change once more with new random numbers, and shows only this count. 5 of 5 wrong answers against
-   0 of 5 is enough for a verdict, 5 of 5 against 3 of 10 is not.
+4. It counts the best change once more, and shows only this count. 5 of 5 wrong answers against 0 of 5 is enough for a
+   verdict, 5 of 5 against 3 of 10 is not.
 
 In the last blind test, with faults hidden by someone who had not seen the code, it found 4 of 8 at the first try and
 named a wrong cause for the other 4. It blamed nothing in the 4 healthy sessions. It now says that it cannot tell if
@@ -100,22 +105,22 @@ no change clearly helps. [The method, all results, and what it cannot do](docs/h
 "Good" means that the mistake is gone, not that the answer is the best one. It cannot judge whether a program that the
 model wrote is correct. To compare models, use a benchmark.
 
-## Check a server without an app
+## Before something goes wrong
 
 ```sh
 lmcheck 9931                              # llama-server
 lmcheck 11434 --model qwen3:4b --deep     # Ollama
 ```
 
-This runs [19 checks](docs/checks.md) for known faults in a few milliseconds, or up to 30 seconds with `--deep`. The
-result is text on a terminal and JSON for programs, with exit codes and a schema, so that [apps and
-scripts](docs/integrate.md) can use it.
+Without a recorded session, lmcheck looks for [19 known faults](docs/checks.md) of a server, such as a template that loses
+your tools. [Apps and scripts](docs/integrate.md) can read the result as JSON.
 
 ## Your data
 
-Everything stays on your computer. lmcheck talks only to the server that you name, has no telemetry and never changes a
-setting. While it searches, no tool is run: it only looks at what the model wants to call. The last recorded session is
-kept in one file that only your account can read, without keys. [Where it is](docs/how-it-works.md#what-is-stored)
+lmcheck talks only to the server that you name, has no telemetry and never changes a setting. While it searches, no
+tool is run: it only looks at what the model wants to call. The last recorded session is kept in one file on your
+computer, without keys. On Linux and macOS, only your account can read it. [Where it
+is](docs/how-it-works.md#what-is-stored)
 
 ---
 

@@ -312,7 +312,7 @@ fn finish(
         let text = format!("{count} answer{} recorded.", if count == 1 { "" } else { "s" });
         page.text(&[(STRONG, &text)]);
         page.gap();
-        say(&("\n".to_owned() + &page.finish() + "\n" + &list(&session.turns, terminal)));
+        say(&("\n".to_owned() + &page.finish() + "\n" + &list(&session, terminal)));
         page = Page::new(terminal.width);
     }
     page.text(&[(

@@ -5,8 +5,7 @@ body:
     id: output
     attributes:
       label: Output
-      description: Everything that lmcheck printed. Remove quotes from your conversation that should not be public. Please do not attach a recorded session, because it contains your files.
-      render: text
+      description: What `lmcheck report` prints. It leaves out the text of your conversation; please read it once more before you post it. Please do not attach a recorded session, because it contains your files.
     validations:
       required: true
   - type: textarea

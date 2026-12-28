@@ -128,7 +128,7 @@ fn a_model_can_be_too_busy_with_its_tools() {
     let explanation = ask(&server, request.clone(), &question);
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
-    assert!(summary.starts_with("The model gives a good answer if your app offers no tools."), "{summary}");
+    assert!(summary.contains("the model gives one if your app offers no tools"), "{summary}");
     assert_eq!(explanation.trials.last().unwrap().change, "Without any tools");
     // Without tools, no answer can have the call that was expected.
     let question = Question { expected: Some("weather".to_owned()), ..default_question() };
@@ -805,7 +805,7 @@ fn a_template_that_leaves_no_choice_but_a_call_gets_the_missing_sentence() {
     let explanation = ask_for_the_capital(&server);
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
-    assert!(summary.contains("not that it may also answer in words"), "{summary}");
+    assert!(summary.contains("an order to call a tool"), "{summary}");
     assert!(summary.contains(ORDER), "{summary}");
     assert!(explanation.fix.unwrap().tried);
     assert_eq!(
@@ -828,7 +828,9 @@ fn a_tool_that_should_not_be_called_is_not_blamed_for_being_there() {
     let explanation = ask_about_the_capital(&server, &question);
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
-    assert!(summary.contains(ORDER), "{summary}");
+    // The server does not show where the line comes from, so it is only for the person who asked.
+    assert!(!summary.contains(ORDER), "{summary}");
+    assert_eq!(explanation.quote.as_deref(), Some(ORDER));
 }
 
 #[test]
@@ -838,10 +840,30 @@ fn a_sentence_that_stops_the_model_from_calling_tools_is_no_fix() {
         if may_answer { text("Paris.") } else { call("search", "{\"path\": \"France\"}") }
     });
     let explanation = ask_for_the_capital(&server);
-    let (kind, summary) = cause(&explanation);
-    assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
-    assert!(summary.contains(ORDER), "{summary}");
+    assert_eq!(cause(&explanation).0, CauseKind::Tools, "{explanation:#?}");
     assert_eq!(explanation.corrected_template, None);
+}
+
+/// "Run the tests" with `--expected "npm test"` asks for another call, not for an answer in words.
+#[test]
+fn an_order_wants_a_call_and_no_answer_in_words() {
+    let server = FakeServer::llama_server(orders_a_call, |prompt, _| {
+        let may_answer = !prompt.contains(ORDER) || prompt.contains("answer it in plain words");
+        let is_asked = prompt.contains("Call the tool search");
+        if may_answer && !is_asked { text("Run npm test.") } else { call("search", "{\"path\": \"tests\"}") }
+    });
+    let request =
+        json!({"messages": [{"role": "user", "content": "Run the tests"}], "tools": [tool("search")]});
+    let mut recorded = session(&server, request);
+    recorded.turns[0].answer = Some(answer(&call("search", "{\"path\": \"tests\"}")));
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    for question in [
+        Question { expected: Some("npm test".to_owned()), ..default_question() },
+        Question { wrong: Some("search".to_owned()), ..default_question() },
+    ] {
+        let explanation = explain_with(&server, &options, &recorded, &question, &|_| {});
+        assert_eq!(explanation.cause, None, "{explanation:#?}");
+    }
 }
 
 #[test]

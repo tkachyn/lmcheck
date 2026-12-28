@@ -570,7 +570,8 @@ impl<'a> Investigation<'a> {
     fn deliver_by_hand(&mut self, losses: &Losses) -> Result<bool, Failure> {
         if let Some(chat) = into_last_message(&self.chat, &losses.texts(&self.chat)) {
             let change = "With the missing texts copied into the last message";
-            let counts = self.lab.count_delivered(&chat, change)?;
+            // The person now seems to say something else, so another kind of answer proves nothing.
+            let counts = self.lab.count(&chat, change)?;
             if self.judge(change.to_owned(), counts) {
                 let fix = losses.advice(self.engine, &self.chat);
                 self.conclude(losses.kind(), losses.describe(&self.chat), fix);

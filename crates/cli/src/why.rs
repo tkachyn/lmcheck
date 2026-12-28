@@ -223,6 +223,17 @@ fn write_fix(page: &mut Page, fix: &Fix, is_certain: bool, template: Option<&Pat
         }
         page.gap();
         page.line(&[(PLAIN, &" ".repeat(INDENT)), (STRONG, &command)]);
+        if cfg!(target_os = "linux")
+            && let Some(variable) = fix.command.as_deref().filter(|command| is_variable(command))
+        {
+            page.gap();
+            let text = format!(
+                "If Ollama runs as a service, use sudo systemctl edit ollama.service instead, add \
+                 Environment=\"{}\" below [Service], and restart it.",
+                clean(variable, 300)
+            );
+            page.labelled((PLAIN, ""), INDENT, &[(PLAIN, &text)]);
+        }
     }
     page.gap();
     if let Some(path) = path.filter(|_| !is_named) {
@@ -236,17 +247,16 @@ fn write_fix(page: &mut Page, fix: &Fix, is_certain: bool, template: Option<&Pat
     }
 }
 
+fn is_variable(command: &str) -> bool {
+    command.starts_with("OLLAMA_") && command.contains('=') && !command.contains(' ')
+}
+
 /// A variable for Ollama, as part of the line that starts it. PowerShell sets variables in another way.
 fn to_type(command: &str, is_windows: bool) -> String {
-    match command.split_once('=') {
-        Some((name, value)) if name.starts_with("OLLAMA_") && !value.contains(' ') => {
-            if is_windows {
-                format!("$env:{name}=\"{value}\"; ollama serve")
-            } else {
-                format!("{command} ollama serve")
-            }
-        }
-        _ => command.to_owned(),
+    match command.split_once('=').filter(|_| is_variable(command)) {
+        Some((name, value)) if is_windows => format!("$env:{name}=\"{value}\"; ollama serve"),
+        Some(_) => format!("{command} ollama serve"),
+        None => command.to_owned(),
     }
 }
 
@@ -346,6 +356,13 @@ mod tests {
         assert!(!text.contains("Or correct it"), "{text}");
         let text = shown("--option");
         assert!(text.contains("--jinja --chat-template-file \"/a b/corrected.Modelfile\""), "{text}");
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_service_gets_its_variable_in_another_way() {
+        assert!(shown("OLLAMA_CONTEXT_LENGTH=8192").contains("Environment=\"OLLAMA_CONTEXT_LENGTH=8192\""));
+        assert!(!shown("ollama create x -f <Modelfile>").contains("Environment"));
     }
 
     #[test]

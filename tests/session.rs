@@ -169,7 +169,7 @@ fn a_result_can_go_into_a_bug_report() {
     | | |
     | --- | --- |
     | Cause | Your system prompt and the tool never reached the model. The server accepted the request and left this out without telling your app. |
-    | How it is known | Seen in what the server gave to the model. Whether it matters was tried, see below |
+    | How it is known | Seen in what the server gave to the model. What was tried is below |
     | Advice | In the app, put the text of the system prompt at the start of the first user message. If you cannot change the app, use another model or correct the chat template. Worked in the count below. |
     | Looked at | answer 1 of 1 |
     | Model | small |

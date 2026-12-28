@@ -9,6 +9,7 @@ mod controls;
 mod experiments;
 mod facts;
 mod formats;
+mod garbled;
 mod investigation;
 mod lab;
 mod losses;

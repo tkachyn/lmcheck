@@ -596,3 +596,16 @@ fn no_line_is_blamed_if_no_tool_arrives() {
     assert_eq!(kind, CauseKind::NeverArrived);
     assert!(summary.contains("ll 3 tools never reached the model"), "{summary}");
 }
+
+#[test]
+fn letters_that_got_garbled_are_found() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("Zürich") { "In Zürich." } else { "In ZÃ¼rich." })
+    });
+    let steps = step("1", &[("read", json!({"path": "office"}), "The office is in ZÃ¼rich.")]);
+    let request = agent("You help.", "Where is the office?", steps);
+    let explanation = ask(&server, &request, &text("In ZÃ¼rich."), &expected("Zürich"));
+    let summary = cause(&explanation).1;
+    assert!(summary.contains("the result of read, with \"Ã¼\" in place of \"ü\""), "{summary}");
+    assert!(explanation.fix.unwrap().tried);
+}

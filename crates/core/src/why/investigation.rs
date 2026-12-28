@@ -238,6 +238,7 @@ impl<'a> Investigation<'a> {
         // correct it, and the longest search comes last.
         if (is_replaced && self.explain_replaced()?)
             || self.has_lost_data()
+            || self.restore_letters()?
             || self.fill_placeholder()?
             || self.is_spoiled_in_pieces()?
             || self.has_mixed_up_name()?

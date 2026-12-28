@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::investigation::{Investigation, MAX_SEARCH, advice};
 use super::losses::{Delivery, Losses, difference_in_tokens, into_last_message};
-use super::mistake::{Mistake, is_tool, mark_in, written_mark};
+use super::mistake::{CALL_MARKS, Mistake, is_tool, mark_in, written_mark};
 use super::parts::{self, Definition, Rule, RuleKind, Unit};
 use super::search::minimise;
 use super::{CauseKind, added, formats};
@@ -18,7 +18,7 @@ use crate::engine::{Chat, OwnSetting, Remedy, Writing};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
-use crate::session::history::{Original, first_new_text, only_earlier, original, similar_word};
+use crate::session::history::{Original, first_new_text, lost_tools, only_earlier, original, similar_word};
 use crate::session::{ModelAnswer, has_images, is_rules, role, text_of};
 use crate::text::{clean, mentions, mentions_in_json, without_thoughts};
 use crate::tools::unusual_field;
@@ -27,10 +27,6 @@ use crate::tools::unusual_field;
 const MAX_ORDERS: usize = 3;
 /// Letters of a text from the template that are shown.
 const QUOTE: usize = 200;
-
-/// What the calls of models begin with.
-pub(super) const CALL_MARKS: [&str; 7] =
-    ["<tool_call", "<|tool_call", "[TOOL_CALLS]", "<function", "<invoke", "<|python_tag|>", "<|channel|>"];
 
 /// Whether what the model wrote has these words, also in the arguments of a call.
 fn written_words(text: &str, words: &str) -> bool {
@@ -126,6 +122,54 @@ impl Investigation<'_> {
             self.suggest(FixKind::Request, &text);
         }
         Ok(())
+    }
+
+    /// Whether the model wants a tool that an earlier request had and this one does not.
+    pub(super) fn restore_tools(&mut self) -> Result<bool, Failure> {
+        let wanted = match &self.lab.mistake {
+            Mistake::CallWithoutTools => None,
+            Mistake::UnknownTool(name) | Mistake::Lacks(name) => Some(name.clone()),
+            _ => return Ok(false),
+        };
+        let lost = lost_tools(self.earlier, self.turn).filter(|(_, tools)| {
+            wanted.as_deref().is_none_or(|name| tools.iter().any(|tool| tool_name(tool) == Some(name)))
+        });
+        if let Some((turn, tools)) = lost {
+            let mut chat = self.chat.clone();
+            let names: Vec<_> = tools.iter().filter_map(tool_name).map(|name| clean(name, 60)).collect();
+            let what = match names.as_slice() {
+                [one] => format!("the tool {one}"),
+                several => format!("{} tools", several.len()),
+            };
+            chat.tools.extend(tools);
+            if self.try_change(&chat, format!("With {what} that request {turn} still had"))? {
+                self.conclude(
+                    CauseKind::Tools,
+                    format!(
+                        "Your app did not send {what} with this request. Request {turn} of the same conversation still had \
+                         that, and with it the model gives a good answer."
+                    ),
+                    advice(FixKind::Request, "Send the same tools with every request of a conversation, or tell the model that this one is gone.", true),
+                );
+                return Ok(true);
+            }
+        }
+        if self.lab.mistake != Mistake::CallWithoutTools {
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::Tools,
+            "Your app sent no definitions of tools with this request. The model writes a call all the same, and nothing \
+             reads it."
+                .to_owned(),
+            advice(
+                FixKind::Request,
+                "Look why the app does not send its tools: it may take the model for one that cannot use them. If the app \
+                 reads calls from the text, let its instructions say how to write one.",
+                false,
+            ),
+        );
+        Ok(true)
     }
 
     /// Adds a tool that the rules of the app speak of, but that is not in the request. A model without it picks one that

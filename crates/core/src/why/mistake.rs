@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use super::orders::Order;
 use crate::checks::contains_call;
 use crate::engine::Chat;
 use crate::options::tool_name;
@@ -23,6 +24,8 @@ pub(crate) enum Mistake {
     Unfinished,
     /// The answer has marks in it with which chat templates divide a conversation.
     Marks,
+    /// The model wrote a call, although the app sent no tools.
+    CallWithoutTools,
     /// The call of this tool arrived as ordinary text.
     CallAsText(String),
     UnknownTool(String),
@@ -31,6 +34,8 @@ pub(crate) enum Mistake {
         tool: String,
         problem: Problem,
     },
+    /// The app demands another form of the answer in the settings of its request.
+    Ignores(Order),
     /// The same call as the one before it, whose result is in the conversation.
     Repeated(Call),
     /// The app offered tools and got ordinary text.
@@ -52,6 +57,17 @@ pub(crate) enum Problem {
 impl Mistake {
     /// Finds what is visibly wrong, or else describes what the model did.
     pub fn in_answer(answer: &ModelAnswer, chat: &Chat) -> Self {
+        let mistake = Self::whatever_was_ordered(answer, chat);
+        // An answer that is empty or cut off has another reason, and a call that arrives as text was made.
+        match Order::broken(answer, chat) {
+            Some(order) if !mistake.is_certain() => Self::Ignores(order),
+            _ => mistake,
+        }
+    }
+
+    /// The same without a look at the form that the app demands. A server that does not see to it gives good answers in
+    /// another form, too.
+    fn whatever_was_ordered(answer: &ModelAnswer, chat: &Chat) -> Self {
         if answer.refusal.is_some() {
             return Self::Refused;
         }
@@ -77,6 +93,7 @@ impl Mistake {
         match written {
             Some(tool) => Self::CallAsText(tool.to_owned()),
             None if text.trim().is_empty() => Self::Empty,
+            None if chat.tools.is_empty() && writes_unasked_call(text, chat) => Self::CallWithoutTools,
             None if chat.tools.is_empty() => Self::Text,
             None => Self::NoTool,
         }
@@ -89,7 +106,7 @@ impl Mistake {
 
     /// Whether this is an answer that the app could want instead. One that only makes another mistake is not.
     pub fn is_corrected_by(&self, answer: &ModelAnswer, chat: &Chat) -> bool {
-        let other = Self::in_answer(answer, chat);
+        let other = Self::whatever_was_ordered(answer, chat);
         let is_unfinished = answer.is_cut_off && !matches!(other, Self::Calls(_));
         match self {
             Self::Lacks(words) if is_tool(chat, words) => {
@@ -100,6 +117,7 @@ impl Mistake {
             // The conversation may have been changed so that the earlier call looks different now.
             Self::Repeated(call) if answer.calls.iter().any(|other| is_same_call(other, call)) => false,
             Self::Contains(words) => !contains(answer, words) && !other.is_certain(),
+            Self::Ignores(order) => !order.is_broken_by(answer) && !other.is_certain(),
             Self::NoTool | Self::UnknownTool(_) => matches!(other, Self::Calls(_)),
             // Another tool that is easier to call does not show that the model can call this one now.
             Self::CallAsText(tool) | Self::BadArguments { tool, .. } => {
@@ -128,7 +146,7 @@ impl Mistake {
     pub fn is_corrected_by_delivery(&self, answer: &ModelAnswer, chat: &Chat) -> bool {
         let is_wrong_call =
             matches!(self, Self::CallAsText(_) | Self::UnknownTool(_) | Self::BadArguments { .. });
-        let speaks = || !answer.is_cut_off && Self::in_answer(answer, chat) == Self::NoTool;
+        let speaks = || !answer.is_cut_off && Self::whatever_was_ordered(answer, chat) == Self::NoTool;
         self.is_corrected_by(answer, chat) || (is_wrong_call && speaks())
     }
 
@@ -153,6 +171,9 @@ impl Mistake {
             Self::Marks => {
                 "wrote marks into its answer that divide the messages of a conversation".to_owned()
             }
+            Self::CallWithoutTools => {
+                "wrote a call of a tool as ordinary text, and your app had sent no tools".to_owned()
+            }
             Self::CallAsText(tool) => format!("called {}, but the call arrived as ordinary text", name(tool)),
             Self::UnknownTool(tool) => format!("called {}, which is not one of the tools", name(tool)),
             Self::BadArguments { tool, problem } => {
@@ -168,6 +189,7 @@ impl Mistake {
                     }
                 }
             }
+            Self::Ignores(order) => order.describe(),
             Self::Repeated(call) => {
                 format!("called {} again, although it already had the result", name(&call.name))
             }
@@ -220,9 +242,11 @@ impl Mistake {
             Self::CutOff => "cut-off",
             Self::Unfinished => "unfinished",
             Self::Marks => "template-marks",
+            Self::CallWithoutTools => "call-without-tools",
             Self::CallAsText(_) => "call-as-text",
             Self::UnknownTool(_) => "unknown-tool",
             Self::BadArguments { .. } => "bad-arguments",
+            Self::Ignores(order) => order.id(),
             Self::Repeated(_) => "repeated-call",
             Self::NoTool => "no-tool-used",
             Self::Calls(_) => "tool-call",
@@ -231,13 +255,31 @@ impl Mistake {
     }
 }
 
+/// What the calls of models begin with.
+pub(super) const CALL_MARKS: [&str; 7] =
+    ["<tool_call", "<|tool_call", "[TOOL_CALLS]", "<function", "<invoke", "<|python_tag|>", "<|channel|>"];
+
+/// Whether a text has a call in the form that models learn, and nothing in the conversation asks for that form. Apps can
+/// describe their tools in words and read the calls themselves.
+fn writes_unasked_call(text: &str, chat: &Chat) -> bool {
+    /// Other programs and pages have this in their text, too.
+    const COMMON: [&str; 3] = ["<function", "<invoke", "<|channel|>"];
+    let text = text.split('`').step_by(2).collect::<String>();
+    let mark = CALL_MARKS.into_iter().filter(|mark| !COMMON.contains(mark)).find(|mark| text.contains(mark));
+    mark.is_some_and(|mark| {
+        let mut others =
+            chat.messages.iter().filter(|message| role(message) != "assistant").filter_map(text_of);
+        !others.any(|text| text.contains(mark))
+    })
+}
+
 pub(crate) fn contains(answer: &ModelAnswer, words: &str) -> bool {
     let has_words = |call: &Call| mentions(&call.name, words) || mentions_in_json(&call.arguments, words);
     answer.calls.iter().any(has_words) || mentions(said(answer), words)
 }
 
 /// The text of an answer without the thoughts, which some servers leave in it.
-fn said(answer: &ModelAnswer) -> &str {
+pub(super) fn said(answer: &ModelAnswer) -> &str {
     without_thoughts("", &answer.text)
 }
 
@@ -359,7 +401,7 @@ pub(crate) fn known_call(call: &Value) -> Option<Call> {
 }
 
 /// The first value that does not fit the schema. Looks only at rules that leave no doubt.
-fn problem(schema: &Value, value: &Value, field: &str) -> Option<Problem> {
+pub(super) fn problem(schema: &Value, value: &Value, field: &str) -> Option<Problem> {
     let name = || if field.is_empty() { "arguments".to_owned() } else { field.to_owned() };
     if let Some(allowed) = schema.get("enum").and_then(Value::as_array)
         && !allowed.contains(value)

@@ -3,6 +3,8 @@
 
 use serde_json::{Value, json};
 
+use crate::options::tool_name;
+
 use super::{ModelAnswer, Turn, is_rules, role, text_of};
 
 /// Requests that are looked at, from the newest. An older one says less about what the app has just changed.
@@ -35,6 +37,18 @@ pub(crate) fn original(earlier: &[Turn], turn: &Turn) -> Option<Original> {
     None
 }
 
+/// The tools that the last request of the same conversation had and that are gone now, with the number of that request.
+pub(crate) fn lost_tools(earlier: &[Turn], turn: &Turn) -> Option<(usize, Vec<Value>)> {
+    let new = turn.chat();
+    let is_there = |tool: &Value| new.tools.iter().any(|other| tool_name(other) == tool_name(tool));
+    earlier.iter().enumerate().rev().take(LOOKED_AT).find_map(|(index, before)| {
+        let old = before.chat();
+        let lost: Vec<_> = old.tools.iter().filter(|tool| !is_there(tool)).cloned().collect();
+        let is_same = before.model() == turn.model() && goes_on(&old.messages, &new.messages);
+        (is_same && !lost.is_empty()).then_some((index + 1, lost))
+    })
+}
+
 fn starts_with(new: &[Value], old: &[Value]) -> bool {
     new.len() >= old.len() && old.iter().zip(new).all(|(old, new)| is_same(old, new))
 }
@@ -50,6 +64,13 @@ fn is_same(one: &Value, other: &Value) -> bool {
 }
 
 fn is_same_conversation(before: &Turn, old: &[Value], turn: &Turn, new: &[Value]) -> bool {
+    before.model() == turn.model()
+        && before.request.get("tools") == turn.request.get("tools")
+        && goes_on(old, new)
+}
+
+/// Whether the messages come from the same conversation.
+fn goes_on(old: &[Value], new: &[Value]) -> bool {
     if is_branch(old, new) {
         return false;
     }
@@ -61,9 +82,7 @@ fn is_same_conversation(before: &Turn, old: &[Value], turn: &Turn, new: &[Value]
         .iter()
         .filter(|message| !is_rules(message))
         .any(|message| new.iter().any(|other| is_same(message, other)));
-    before.model() == turn.model()
-        && before.request.get("tools") == turn.request.get("tools")
-        && (shares_message || start(old).is_some() && start(old) == start(new))
+    shares_message || start(old).is_some() && start(old) == start(new)
 }
 
 /// Whether the person has begun another conversation, or changed what they had said, so that nobody shortened anything.

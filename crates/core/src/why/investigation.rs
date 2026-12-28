@@ -6,10 +6,9 @@ use std::rc::Rc;
 use serde_json::{Value, json};
 
 use super::clean::Area;
-use super::experiments::CALL_MARKS;
 use super::lab::{Lab, MOST_TOKENS};
 use super::losses::{Arrival, Losses, Sight, added_tokens, into_last_message};
-use super::mistake::{Mistake, contains, is_tool};
+use super::mistake::{CALL_MARKS, Mistake, contains, is_tool};
 use super::parts::{self, Unit};
 use super::refusal::{explain_length, explain_refusal};
 use super::sanity::{knows_simple_things, remembers_long_text};
@@ -330,6 +329,12 @@ impl<'a> Investigation<'a> {
         if self.has_filled_context(&recorded) {
             return Ok(());
         }
+        if self.is_image_lost()? {
+            if self.is_fine() {
+                self.result.mistake = None;
+            }
+            return Ok(());
+        }
         self.say(Progress::Step("comparing the request with what the model receives"));
         let sight = self.sight.take();
         let mut is_replaced = match (&sight, &self.lab.mistake) {
@@ -386,6 +391,9 @@ impl<'a> Investigation<'a> {
             Some(losses) if self.deliver(losses)? => return Ok(()),
             None if self.has_arrived => self.rule_out(everything_arrived(&self.chat)),
             _ => {}
+        }
+        if self.is_order_ignored()? || self.restore_tools()? {
+            return Ok(());
         }
         if self.lab.mistake == Mistake::NoTool {
             _ = self.is_call_lost()? || self.is_known_already();

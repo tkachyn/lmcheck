@@ -134,7 +134,7 @@ fn place_seen(kind: CauseKind) -> Option<&'static str> {
     match kind {
         CauseKind::NeverArrived | CauseKind::ContextFull => Some("Seen in what the server gave to the model"),
         CauseKind::AnswerChanged => Some("Seen by comparing what the model wrote with what the app received"),
-        CauseKind::Refused | CauseKind::Stored | CauseKind::OtherModel => {
+        CauseKind::Refused | CauseKind::Stored | CauseKind::Ignored | CauseKind::OtherModel => {
             Some("Seen in the answers of the server")
         }
         CauseKind::Chance => Some("The same request was sent again"),

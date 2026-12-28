@@ -13,11 +13,13 @@ mod facts;
 mod formats;
 mod garbled;
 mod history;
+mod images;
 mod investigation;
 mod lab;
 mod losses;
 mod missing;
 mod mistake;
+mod orders;
 mod parts;
 mod proof;
 mod refusal;
@@ -170,6 +172,7 @@ impl Cause {
             | CauseKind::AnswerChanged
             | CauseKind::Refused
             | CauseKind::Stored
+            | CauseKind::Ignored
             | CauseKind::OtherModel
             | CauseKind::Chance => Level::Proven,
             CauseKind::Settings
@@ -200,6 +203,8 @@ pub enum CauseKind {
     Stored,
     /// The model wrote something else than the app received.
     AnswerChanged,
+    /// The server does not follow a setting with which the app demands a form of the answer, such as JSON.
+    Ignored,
     /// A setting that the app sends leads to the mistake.
     Settings,
     /// The app changed or shortened the earlier conversation, and what the model needs was lost or came out wrong.
@@ -212,7 +217,7 @@ pub enum CauseKind {
     WrongFormat,
     /// Something that is part of the conversation leads the model to the mistake.
     Conversation,
-    /// The app offers tools that lead the model to the mistake.
+    /// The app offers tools that lead the model to the mistake, or leaves out one that it needs.
     Tools,
     /// The model does not work on this server.
     Broken,

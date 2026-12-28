@@ -38,8 +38,8 @@
 <text x="95.6" y="314.4" textLength="33.6" font-weight="600" fill="#7ee787" xml:space="preserve">good</text>
 <text x="20.0" y="354.4" textLength="394.8" font-weight="600" xml:space="preserve">Answer 1 of 1: the model did not write &quot;02139&quot;.</text>
 <text x="20.0" y="394.4" textLength="25.2" font-weight="600" xml:space="preserve">Why</text>
-<text x="78.8" y="394.4" textLength="596.4" xml:space="preserve">Your app says that zip_code of find_shop is an integer. The model keeps</text>
-<text x="78.8" y="414.4" textLength="361.2" xml:space="preserve">to that, so it cannot give the right value.</text>
+<text x="78.8" y="394.4" textLength="588.0" xml:space="preserve">Your app says that zip_code of find_shop is an integer, and that keeps</text>
+<text x="78.8" y="414.4" textLength="260.4" xml:space="preserve">the model from the right value.</text>
 <text x="20.0" y="454.4" textLength="109.2" font-weight="600" fill="#ff7b72" xml:space="preserve">Wrong  5 of 5</text>
 <text x="146.0" y="454.4" textLength="159.6" xml:space="preserve">As your app sent it</text>
 <text x="78.8" y="474.4" textLength="50.4" font-weight="600" fill="#7ee787" xml:space="preserve">0 of 5</text>

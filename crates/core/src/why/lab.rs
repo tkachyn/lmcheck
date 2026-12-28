@@ -290,8 +290,14 @@ impl<'a> Lab<'a> {
 
     /// Whether one more answer is wrong, with the same mistake or another one.
     pub fn fails(&self, chat: &Chat, seed: u32) -> Result<bool, Failure> {
+        self.judged_answer(chat, seed).map(|(_, is_wrong)| is_wrong)
+    }
+
+    /// One more answer, and whether it is wrong.
+    pub fn judged_answer(&self, chat: &Chat, seed: u32) -> Result<(ModelAnswer, bool), Failure> {
         let answer = self.accepted_answer(chat, seed)?;
-        Ok(!self.mistake.is_corrected_by(&answer, chat) || !self.keeps_form(&answer))
+        let is_wrong = !self.mistake.is_corrected_by(&answer, chat) || !self.keeps_form(&answer);
+        Ok((answer, is_wrong))
     }
 
     fn keeps_form(&self, answer: &ModelAnswer) -> bool {

@@ -41,7 +41,7 @@ impl Investigation<'_> {
         Ok(is_fewer(self.lab.before, (mistakes, answers)) && self.is_back()?)
     }
 
-    fn is_back(&mut self) -> Result<bool, Failure> {
+    pub(super) fn is_back(&mut self) -> Result<bool, Failure> {
         let change = "As your app sent it, once more";
         self.say(Progress::Trying(change));
         let most = u32::try_from(self.lab.doubts()).unwrap_or(5);
@@ -289,7 +289,11 @@ impl Investigation<'_> {
     }
 
     /// Whether the answers to these requests are clearly more often right than wrong, or the other way round.
-    fn are_usually_right(&mut self, change: &str, chats: &[Chat]) -> Result<Option<bool>, Failure> {
+    pub(super) fn are_usually_right(
+        &mut self,
+        change: &str,
+        chats: &[Chat],
+    ) -> Result<Option<bool>, Failure> {
         self.say(Progress::Trying(change));
         let lead = self.lab.lead();
         let refusals = self.lab.refusals.get();

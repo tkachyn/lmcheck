@@ -113,7 +113,7 @@ pub fn read(path: &Path, is_named: bool) -> Result<Session, InvalidOption> {
 }
 
 /// The text of a file, without the byte order mark. PowerShell writes UTF-16 when a command's output goes to a file.
-fn decode(bytes: &[u8]) -> Option<String> {
+pub fn decode(bytes: &[u8]) -> Option<String> {
     let units = |bytes: &[u8], unit: fn([u8; 2]) -> u16| {
         let (pairs, rest) = bytes.as_chunks();
         let units: Vec<u16> = pairs.iter().map(|pair| unit(*pair)).collect();
@@ -319,7 +319,7 @@ fn write_verdict(page: &mut Page, explanation: &Explanation, file: Option<&Path>
 }
 
 /// How often the answer was wrong, with the numbers below each other.
-fn write_trials(page: &mut Page, trials: &[Trial]) {
+pub fn write_trials(page: &mut Page, trials: &[Trial]) {
     let counts: Vec<_> =
         trials.iter().map(|trial| format!("{} of {}", trial.mistakes, trial.answers)).collect();
     let width = counts.iter().map(String::len).max().unwrap_or(0);

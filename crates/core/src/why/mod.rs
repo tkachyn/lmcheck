@@ -6,6 +6,7 @@
 
 mod added;
 mod controls;
+mod edits;
 mod experiments;
 mod facts;
 mod formats;
@@ -16,6 +17,7 @@ mod losses;
 mod missing;
 mod mistake;
 mod parts;
+mod proof;
 mod refusal;
 mod rendering;
 mod sanity;
@@ -37,13 +39,15 @@ use serde_json::Value;
 use crate::VERSION;
 use crate::engine::{Overflow, detect_any};
 use crate::http::{Failure, HttpTransport, Transport};
-use crate::options::Options;
+use crate::options::{InvalidOption, Options};
 use crate::report::{EngineInfo, ErrorCode, Fix, Level, RunError};
 use crate::session::{Session, Turn};
+pub use edits::{Edit, Idea};
 use investigation::Investigation;
 use lab::Lab;
 use losses::{Arrival, Losses, Sight};
 use mistake::Mistake;
+pub use proof::{ATTEMPT_VERSION, Attempt, Control, Verdict};
 
 /// Version of the format of [`Explanation`].
 pub const EXPLANATION_VERSION: u32 = 1;
@@ -233,6 +237,13 @@ pub fn explanation_schema() -> serde_json::Value {
     settings.into_generator().into_root_schema_for::<Explanation>().to_value()
 }
 
+/// The JSON schema of [`Attempt`].
+#[must_use]
+pub fn attempt_schema() -> serde_json::Value {
+    let settings = SchemaSettings::draft2020_12().for_serialize();
+    settings.into_generator().into_root_schema_for::<Attempt>().to_value()
+}
+
 /// Explains one answer of a session. `progress` is told what happens.
 #[must_use]
 pub fn explain(
@@ -252,6 +263,64 @@ pub fn explain_with(
     session: &Session,
     question: &Question,
     progress: &dyn Fn(Progress),
+) -> Explanation {
+    look_into(transport, options, session, question, progress, |investigation| investigation.run())
+}
+
+/// Tests whether an idea about the cause of a mistake holds, with controls that a wrong idea does not pass.
+///
+/// # Errors
+/// The edits of the idea do not fit the request.
+pub fn try_idea(
+    options: &Options,
+    session: &Session,
+    question: &Question,
+    idea: &Idea,
+    progress: &dyn Fn(Progress),
+) -> Result<Attempt, InvalidOption> {
+    try_idea_with(&HttpTransport::new(options), options, session, question, idea, progress)
+}
+
+/// Like [`try_idea`], with a caller-supplied transport.
+///
+/// # Errors
+/// The edits of the idea do not fit the request.
+pub fn try_idea_with(
+    transport: &dyn Transport,
+    options: &Options,
+    session: &Session,
+    question: &Question,
+    idea: &Idea,
+    progress: &dyn Fn(Progress),
+) -> Result<Attempt, InvalidOption> {
+    let is_asked = question.wrong.is_some() || question.expected.is_some();
+    let last = session.turns.len();
+    let number = answer_to_explain(session, question).or((is_asked || last == 1).then_some(last));
+    let turn = number.and_then(|number| session.turns.get(number.checked_sub(1)?));
+    let turn = turn.ok_or_else(|| InvalidOption::new("no answer to test the idea on; name its number"))?;
+    if !is_asked
+        && turn.answer.as_ref().is_some_and(|answer| !Mistake::in_answer(answer, &turn.chat()).is_certain())
+    {
+        return Err(InvalidOption::new(
+            "nothing is visibly wrong with this answer; say what is with --wrong or --expected",
+        ));
+    }
+    let changed = idea.apply(&turn.chat())?;
+    let question = Question { turn: number, ..question.clone() };
+    let mut finding = None;
+    let explanation = look_into(transport, options, session, &question, progress, |investigation| {
+        investigation.test(idea, &changed, &mut |found| finding = Some(found))
+    });
+    Ok(proof::attempt(explanation, finding))
+}
+
+fn look_into(
+    transport: &dyn Transport,
+    options: &Options,
+    session: &Session,
+    question: &Question,
+    progress: &dyn Fn(Progress),
+    work: impl FnOnce(Investigation) -> Result<(), Failure>,
 ) -> Explanation {
     let started = Instant::now();
     let mut explanation = Explanation {
@@ -279,7 +348,7 @@ pub fn explain_with(
     let mut options = options.clone();
     // The prompt can only be looked at while the model is loaded, and it is needed anyway.
     options.deep = true;
-    let result = investigate(transport, options, session, question, progress, &mut explanation);
+    let result = investigate(transport, options, session, question, progress, &mut explanation, work);
     let turn = explanation.turn.and_then(|number| session.turns.get(number.checked_sub(1)?));
     explanation.settings = turn.map(sent_settings).unwrap_or_default();
     explanation.error = result.err().as_ref().map(RunError::from);
@@ -349,6 +418,7 @@ fn investigate(
     question: &Question,
     progress: &dyn Fn(Progress),
     result: &mut Explanation,
+    work: impl FnOnce(Investigation) -> Result<(), Failure>,
 ) -> Result<(), Failure> {
     let bad_session = |text: &str| Failure::new(ErrorCode::BadSession, text);
     let is_asked = question.wrong.is_some() || question.expected.is_some();
@@ -424,5 +494,6 @@ fn investigate(
         return Ok(());
     };
     result.turn = Some(number);
-    Investigation::new(engine.as_ref(), transport, (any, earlier(number)), question, progress, result)?.run()
+    let turns = (any, earlier(number));
+    work(Investigation::new(engine.as_ref(), transport, turns, question, progress, result)?)
 }

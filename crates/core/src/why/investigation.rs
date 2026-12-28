@@ -506,7 +506,7 @@ impl<'a> Investigation<'a> {
     }
 
     /// Whether the answer looks like one that an app wants. Then only the person can say what is wrong with it.
-    fn is_fine(&self) -> bool {
+    pub(super) fn is_fine(&self) -> bool {
         let is_last = self.chat.messages.last().is_some_and(|message| role(message) == "tool");
         match self.lab.mistake {
             Mistake::Calls(_) | Mistake::Text => true,
@@ -608,7 +608,7 @@ impl<'a> Investigation<'a> {
         Ok(true)
     }
 
-    fn find_mistake(&mut self) -> Result<ModelAnswer, Failure> {
+    pub(super) fn find_mistake(&mut self) -> Result<ModelAnswer, Failure> {
         let recorded = match self.recorded.take() {
             Some(answer) => answer,
             None => {
@@ -681,7 +681,7 @@ impl<'a> Investigation<'a> {
         self.rule_out(&format!("The mistake stays without {what}."));
     }
 
-    fn note(&mut self, change: &str, (mistakes, answers): (u32, u32)) {
+    pub(super) fn note(&mut self, change: &str, (mistakes, answers): (u32, u32)) {
         self.result.trials.push(Trial { change: change.to_owned(), answers, mistakes });
     }
 
@@ -691,7 +691,7 @@ impl<'a> Investigation<'a> {
     }
 
     /// Sends the request as it was. Returns whether the mistake comes up often enough to look for its cause.
-    fn repeat(&mut self) -> Result<bool, Failure> {
+    pub(super) fn repeat(&mut self) -> Result<bool, Failure> {
         const EXACT: &str = "As your app sent it";
         let mut exact = (0, 0);
         if !self.lab.varies && !self.lab.is_numbered {
@@ -843,7 +843,7 @@ impl<'a> Investigation<'a> {
     }
 
     /// Whether other seeds and other questions still get the first answer.
-    fn is_stored(&mut self) -> Result<bool, Failure> {
+    pub(super) fn is_stored(&mut self) -> Result<bool, Failure> {
         let Some(id) = self.lab.only_id() else { return Ok(false) };
         self.lab.ids.take();
         // Some servers give every answer the same name.

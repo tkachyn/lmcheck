@@ -29,8 +29,9 @@ pub use session::{
 };
 pub use text::{clean, group};
 pub use why::{
-    Cause, CauseKind, EXPLANATION_VERSION, Explanation, MistakeInfo, Progress, Question, Trial,
-    answer_to_explain, explain, explain_with, explanation_schema, visible_mistake, visibly_wrong,
+    ATTEMPT_VERSION, Attempt, Cause, CauseKind, Control, EXPLANATION_VERSION, Edit, Explanation, Idea,
+    MistakeInfo, Progress, Question, Trial, Verdict, answer_to_explain, attempt_schema, explain,
+    explain_with, explanation_schema, try_idea, try_idea_with, visible_mistake, visibly_wrong,
 };
 
 /// Version of this tool, as written in every report.

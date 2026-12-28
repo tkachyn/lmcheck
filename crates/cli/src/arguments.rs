@@ -17,6 +17,8 @@ use crate::text::is_this_computer;
 const API_KEY_VARIABLE: &str = "CULP_API_KEY";
 const DEFAULT_RUNS: u32 = 5;
 const DEFAULT_MINUTES: u64 = 15;
+/// For someone who can stop the program.
+const NO_LIMIT: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_TOOLS_FILE: u64 = 16 * 1024 * 1024;
 
 /// The three things to do, for the help and for someone who types only the name of the program.
@@ -62,6 +64,32 @@ changed.
   0  finished
   2  could not finish
   3  bad arguments";
+
+const TRY_HELP: &str = "\
+A change that ends the mistake proves little: it can give the answer away, or any
+other change does the same. So culp also tests controls, and says likely only if
+they do not help.
+
+\u{1b}[1mThe edit\u{1b}[0m is JSON. Several edits count as one idea. Forms:
+  {\"edits\": [{\"in\": \"m3\", \"replace\": \"exact old text\", \"with\": \"new text\"}]}
+  {\"in\": \"m1\", \"add\": \"text\", \"after\": \"exact old text\"}
+  {\"in\": \"t2\", \"set\": \"/function/parameters/required\", \"to\": [\"path\"]}
+  {\"set\": \"temperature\", \"to\": 0.2}      without \"to\", it is taken away
+  {\"remove\": \"t4\"}
+  {\"move\": \"m7\", \"after\": \"m9\"}
+m3 is the third message and t2 the second tool, as in culp show.
+
+\u{1b}[1mVerdicts:\u{1b}[0m
+  likely   probably the cause
+  helps    ends the mistake, but a control failed, so it is no cause
+  no       the mistake stays
+  unsure   the mistake is too rare, or the difference too small
+  running  the time was over; run the same command again
+
+\u{1b}[1mExit codes:\u{1b}[0m
+  0  tested, or still running
+  2  could not finish
+  3  bad arguments or a bad edit";
 
 const AFTER_HELP: &str = "\u{1b}[1mEnvironment:\u{1b}[0m
   \u{1b}[1mCULP_API_KEY\u{1b}[0m        Key for the server, sent as a bearer token
@@ -158,9 +186,100 @@ pub enum Command {
     #[command(override_usage = "culp why [ANSWER] [SESSION] [OPTIONS]")]
     #[command(help_template = COMMAND_HELP, after_help = WHY_HELP)]
     Why(WhyArguments),
+    /// Test your own idea about the cause: a change to the request that should end the mistake
+    #[command(override_usage = "culp try <ANSWER> <EDIT> [OPTIONS]")]
+    #[command(help_template = COMMAND_HELP, after_help = TRY_HELP)]
+    Try(TryArguments),
+    /// Show the parts of the request that led to an answer, for culp try
+    #[command(override_usage = "culp show <ANSWER> [PART] [OPTIONS]", help_template = COMMAND_HELP)]
+    Show(ShowArguments),
     /// Print the last result of culp why as Markdown for a bug report, without the conversation
     #[command(override_usage = "culp report", help_template = COMMAND_HELP)]
     Report(ReportArguments),
+}
+
+#[derive(Debug, Args)]
+pub struct TryArguments {
+    /// Number of the answer, as culp why --list shows it
+    #[arg(value_parser = position)]
+    answer: usize,
+
+    /// JSON file with the change, or - for standard input
+    pub edit: PathBuf,
+
+    /// Words that should be in a good answer, such as the name of a tool
+    #[arg(long, value_name = "WORDS", conflicts_with = "wrong", value_parser = NonEmptyStringValueParser::new())]
+    expected: Option<String>,
+
+    /// Words that should not be in it
+    #[arg(long, value_name = "WORDS", value_parser = NonEmptyStringValueParser::new())]
+    wrong: Option<String>,
+
+    /// A recorded session [default: the last one]
+    #[arg(long, value_name = "FILE")]
+    pub session: Option<PathBuf>,
+
+    /// Return after this time. The same command goes on [default: 90 if the output is not a terminal]
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..=86400))]
+    seconds: Option<u64>,
+
+    /// How often to try each change
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_RUNS, value_parser = clap::value_parser!(u32).range(4..=100))]
+    runs: u32,
+
+    /// Address of the server [default: the one that was recorded]
+    #[arg(long, value_name = "ADDRESS")]
+    server: Option<String>,
+
+    /// text or json [default: text on a terminal, else json]
+    #[arg(long, value_enum, hide_possible_values = true)]
+    pub format: Option<Format>,
+
+    /// Print help
+    #[arg(short, long, action = ArgAction::Help)]
+    help: Option<bool>,
+}
+
+impl TryArguments {
+    pub fn options(&self, recorded: Option<&str>) -> Result<Options, InvalidOption> {
+        let mut options = options_for(self.server.as_deref(), recorded)?;
+        // The limit is looked at between two answers, because one that is cut off is lost.
+        options.time_limit = NO_LIMIT;
+        Ok(options)
+    }
+
+    pub fn limit(&self, is_terminal: bool) -> Duration {
+        /// Programs that run commands for an agent often stop them after two minutes.
+        const USUAL: Duration = Duration::from_secs(90);
+        self.seconds.map_or(if is_terminal { NO_LIMIT } else { USUAL }, Duration::from_secs)
+    }
+
+    pub fn question(&self) -> Question {
+        Question {
+            turn: Some(self.answer),
+            wrong: self.wrong.clone(),
+            expected: self.expected.clone(),
+            runs: self.runs,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct ShowArguments {
+    /// Number of the answer, as culp why --list shows it
+    #[arg(value_parser = position)]
+    pub answer: usize,
+
+    /// Name of a part, such as m3 for the third message or t1 for the first tool. Shows all of it
+    pub part: Option<String>,
+
+    /// A recorded session [default: the last one]
+    #[arg(long, value_name = "FILE")]
+    pub session: Option<PathBuf>,
+
+    /// Print help
+    #[arg(short, long, action = ArgAction::Help)]
+    help: Option<bool>,
 }
 
 #[derive(Debug, Args)]
@@ -344,26 +463,8 @@ impl WhyArguments {
     }
 
     pub fn options(&self, recorded: Option<&str>) -> Result<Options, InvalidOption> {
-        let server = match &self.server {
-            Some(address) => as_address(address)?,
-            None => match recorded {
-                Some(address) if is_this_computer(address) => address,
-                // The file can come from somebody else, who should not decide where the API key goes.
-                Some(address) => {
-                    let address = clean(address, 200);
-                    return Err(InvalidOption::new(format!(
-                        "the session is for a server on another computer; add --server {address} to send it there"
-                    )));
-                }
-                None => {
-                    let text = "the file does not say which server it was for; add --server and its address";
-                    return Err(InvalidOption::new(text));
-                }
-            },
-        };
-        let mut options = Options::new(server)?;
+        let mut options = options_for(self.server.as_deref(), recorded)?;
         options.time_limit = Duration::from_secs(self.minutes * 60);
-        set_api_key(&mut options)?;
         Ok(options)
     }
 
@@ -375,6 +476,30 @@ impl WhyArguments {
     pub fn question(&self, turn: Option<usize>) -> Question {
         Question { turn, wrong: self.wrong.clone(), expected: self.expected.clone(), runs: self.runs }
     }
+}
+
+/// Options for the server of a recorded session, or for the one that the person named.
+fn options_for(named: Option<&str>, recorded: Option<&str>) -> Result<Options, InvalidOption> {
+    let server = match named {
+        Some(address) => as_address(address)?,
+        None => match recorded {
+            Some(address) if is_this_computer(address) => address,
+            // The file can come from somebody else, who should not decide where the API key goes.
+            Some(address) => {
+                let address = clean(address, 200);
+                return Err(InvalidOption::new(format!(
+                    "the session is for a server on another computer; add --server {address} to send it there"
+                )));
+            }
+            None => {
+                let text = "the file does not say which server it was for; add --server and its address";
+                return Err(InvalidOption::new(text));
+            }
+        },
+    };
+    let mut options = Options::new(server)?;
+    set_api_key(&mut options)?;
+    Ok(options)
 }
 
 fn set_api_key(options: &mut Options) -> Result<(), InvalidOption> {
@@ -411,7 +536,9 @@ pub fn with_dashes(error: &clap::Error) -> Option<String> {
 
 /// Whether the first word can be the start of a command line.
 pub fn is_known(word: &str) -> bool {
-    word.starts_with('-') || ["record", "why", "report"].contains(&word) || looks_like_address(word)
+    word.starts_with('-')
+        || ["record", "why", "try", "show", "report"].contains(&word)
+        || looks_like_address(word)
 }
 
 /// Tells an address from a mistyped word, which must not be looked up as the name of a computer.
@@ -432,9 +559,10 @@ fn token_count(text: &str) -> Result<u64, &'static str> {
     text.parse().ok().filter(|tokens| *tokens > 0).ok_or("give a whole number of tokens, such as 32768")
 }
 
-fn read_tools(path: &Path) -> Result<Value, InvalidOption> {
+/// The content of a file, or of standard input for `-`.
+pub fn read_text(path: &Path) -> Result<Vec<u8>, InvalidOption> {
     let is_stdin = path.as_os_str() == "-";
-    let name = if is_stdin { "standard input".into() } else { path.display().to_string() };
+    let name = name_of(path);
     let mut text = Vec::new();
     let source: std::io::Result<Box<dyn Read>> =
         if is_stdin { Ok(Box::new(stdin())) } else { File::open(path).map(|file| Box::new(file) as _) };
@@ -444,6 +572,16 @@ fn read_tools(path: &Path) -> Result<Value, InvalidOption> {
     if text.len() as u64 > MAX_TOOLS_FILE {
         return Err(InvalidOption::new(format!("{name} is larger than {} MB", MAX_TOOLS_FILE >> 20)));
     }
+    Ok(text)
+}
+
+fn name_of(path: &Path) -> String {
+    if path.as_os_str() == "-" { "standard input".into() } else { path.display().to_string() }
+}
+
+fn read_tools(path: &Path) -> Result<Value, InvalidOption> {
+    let text = read_text(path)?;
+    let name = name_of(path);
     // Windows editors and PowerShell add a byte order mark.
     let text = text.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&text);
     serde_json::from_slice(text)

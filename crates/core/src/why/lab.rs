@@ -378,6 +378,9 @@ impl<'a> Lab<'a> {
     ///
     /// The result is looked at only two or three times, each with twice as many answers as before. After every answer,
     /// luck would have more chances. Like this, a change without any effect passes in less than 1 % of all cases.
+    ///
+    /// A search tries many changes, though. If one of them only makes the mistake rarer, it has to do so once more with as
+    /// many new answers. An undecided model would otherwise name a part that did nothing.
     pub fn count_with(
         &self,
         what: &str,
@@ -392,10 +395,10 @@ impl<'a> Lab<'a> {
             let is_wrong = fails(FRESH_SEEDS + run)?;
             (self.progress)(Progress::Answer { is_wrong });
             mistakes += u32::from(is_wrong);
-            if (run == look && is_fewer(self.before, (mistakes, run)))
-                || mistakes * 2 > self.before.1
-                || !is_fewer(self.before, (mistakes, most))
-            {
+            if run == look && is_fewer(self.before, (mistakes, run)) {
+                return if mistakes < 2 { Ok((mistakes, run)) } else { self.confirm((mistakes, run), fails) };
+            }
+            if mistakes * 2 > self.before.1 || !is_fewer(self.before, (mistakes, most)) {
                 return Ok((mistakes, run));
             }
             if run == look {
@@ -403,6 +406,20 @@ impl<'a> Lab<'a> {
             }
         }
         Ok((mistakes, most))
+    }
+
+    /// Adds as many new answers to these counts.
+    fn confirm(
+        &self,
+        (mut mistakes, answers): (u32, u32),
+        fails: impl Fn(u32) -> Result<bool, Failure>,
+    ) -> Result<(u32, u32), Failure> {
+        for run in answers + 1..=2 * answers {
+            let is_wrong = fails(FRESH_SEEDS + run)?;
+            (self.progress)(Progress::Answer { is_wrong });
+            mistakes += u32::from(is_wrong);
+        }
+        Ok((mistakes, 2 * answers))
     }
 
     /// How many good answers in a row are more than luck. If the mistake is not made every time, two are not enough.

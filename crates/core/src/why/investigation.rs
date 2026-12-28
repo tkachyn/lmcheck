@@ -1018,14 +1018,20 @@ impl<'a> Investigation<'a> {
     }
 
     /// Whether the model gives the wrong answer if it is asked without the chat API, where nothing is stored. Nothing if the
-    /// server cannot be asked like that.
+    /// server cannot be asked like that. An undecided model gives a good answer now and then, so one good answer does not
+    /// say no.
     fn writes_it_itself(&self) -> Result<Option<bool>, Failure> {
         let Some(is_fine) = self.judge_of_text() else { return Ok(None) };
         if self.engine.cannot_render(&self.chat).is_some() {
             return Ok(None);
         }
         let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(None) };
-        self.writes_badly_as_it_is(&prompt, 1, &is_fine).map(Some)
+        for seed in 1..=4 {
+            if self.writes_badly_as_it_is(&prompt, seed, &is_fine)? {
+                return Ok(Some(true));
+            }
+        }
+        Ok(Some(false))
     }
 
     /// Goes on with requests that get no stored answer.

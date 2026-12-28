@@ -122,6 +122,18 @@ impl Investigation<'_> {
             self.note(change, settings);
             helps_settings = is_fewer(usual, settings);
         }
+        if !helps_form && !helps_settings {
+            // Neither of the two explains it, so it has to be there with new answers as well.
+            const OTHERS: u32 = 500;
+            let change = "On the second way to the model, once more";
+            let again = self.lab.count_with(change, |seed| {
+                self.is_wrong_there(family, thinks, seed + OTHERS, true, &is_fine)
+            })?;
+            self.note(change, again);
+            if !is_fewer(usual, again) {
+                return Ok(false);
+            }
+        }
         if !self.is_back()? {
             return Ok(false);
         }

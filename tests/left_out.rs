@@ -423,7 +423,8 @@ fn an_old_version_of_a_text_is_blamed_although_it_has_the_expected_words() {
         text(&meals.map_or("Ask the travel desk.".to_owned(), |pounds| format!("Up to {pounds} pounds.")))
     });
     let new = "Meals are refunded up to 60 pounds per day. Hand in the claim within 30 days, later claims need a signature.";
-    let old = "Meals are refunded up to 35 pounds per day. Hand in the claim within 60 days on the paper form.";
+    let old =
+        "Meals are refunded up to 35 pounds per day. Hand in the claim within 60 days on the paper form.";
     let licence = "You may use the program for 60 days.\nAfter that, ask us.\n".repeat(5);
     let request = json!({"messages": [
         say("system", &format!("Answer with the context.\n<source>\n{new}\n</source>\n<source>\n{old}\n</source>")),

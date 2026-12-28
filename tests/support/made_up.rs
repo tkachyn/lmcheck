@@ -221,6 +221,9 @@ impl Transport for FakeServer {
 }
 
 pub fn words(value: &Value) -> String {
+    if let Some(pieces) = value.as_array() {
+        return pieces.iter().map(|piece| words(&piece["text"])).collect();
+    }
     value.as_str().map_or_else(String::new, |text| format!("{text}\n"))
 }
 

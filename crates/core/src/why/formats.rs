@@ -95,7 +95,7 @@ fn uses_known_marks(engine: &dyn Engine, prompt: &str) -> Result<bool, Failure> 
 }
 
 /// Whether each mark is one token. For a model that was not trained with it, it is a few letters like any other text.
-fn are_known(engine: &dyn Engine, marks: &[&str]) -> Result<bool, Failure> {
+pub(crate) fn are_known(engine: &dyn Engine, marks: &[&str]) -> Result<bool, Failure> {
     for mark in marks {
         // Servers can put a mark of their own in front.
         let (one, two) = (engine.count(mark)?, engine.count(&mark.repeat(2))?);

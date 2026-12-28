@@ -33,8 +33,27 @@ pub(crate) enum Unit {
     Tool(usize),
     /// What a tool and its fields are said to be for.
     Descriptions(usize),
-    /// What a tool allows as the value of a field, at this place in its definition.
-    Rules(usize, String),
+    /// One of these descriptions, at this place in the definition of the tool.
+    Description(usize, String),
+    /// What is allowed as the value of a field, at this place in a definition.
+    Rules(Definition, String),
+}
+
+/// What defines the fields that a model can fill in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Definition {
+    Tool(usize),
+    /// The setting with the form of the whole answer.
+    Answer(String),
+}
+
+impl Definition {
+    fn of<'a>(&self, chat: &'a Chat) -> Option<&'a Value> {
+        match self {
+            Self::Tool(index) => chat.tools.get(*index),
+            Self::Answer(path) => value_at(&chat.extra, path),
+        }
+    }
 }
 
 /// Where engines and apps keep what the model thought.
@@ -306,7 +325,7 @@ pub(crate) fn rules(chat: &Chat) -> Vec<Unit> {
     for (index, tool) in chat.tools.iter().enumerate() {
         if let Some((field, schema)) = schema_field(tool).zip(schema(tool)) {
             find_rules(schema, &format!("/function/{field}"), &mut |place| {
-                units.push(Unit::Rules(index, place))
+                units.push(Unit::Rules(Definition::Tool(index), place))
             });
         }
     }
@@ -411,9 +430,42 @@ pub(crate) fn settings(chat: &Chat) -> Vec<Unit> {
         .collect()
 }
 
-/// The single values of a setting, if it has several that mean something without the others.
+/// Where the descriptions of a tool and of its fields are.
+pub(crate) fn single_descriptions(chat: &Chat, tool: usize) -> Vec<Unit> {
+    fn find(value: &Value, place: &str, found: &mut Vec<String>) {
+        let Some(fields) = value.as_object() else { return };
+        if fields.get("description").is_some_and(Value::is_string) {
+            found.push(place.to_owned());
+        }
+        for (key, field) in fields {
+            find(field, &format!("{place}/{}", key.replace('~', "~0").replace('/', "~1")), found);
+        }
+    }
+    let mut found = Vec::new();
+    if let Some(definition) = chat.tools.get(tool) {
+        find(definition, "", &mut found);
+    }
+    found.into_iter().map(|place| Unit::Description(tool, place)).collect()
+}
+
+/// The single values of a setting, if it has several that mean something without the others, or the limits for each field
+/// of the answer.
 pub(crate) fn entries(chat: &Chat, units: &[Unit]) -> Vec<Unit> {
+    /// Where the definition of the answer is inside of the setting, in the ways that servers know.
+    const SCHEMAS: [&str; 3] = ["/json_schema/schema", "/schema", ""];
     let [Unit::Setting(path)] = units else { return Vec::new() };
+    let setting = value_at(&chat.extra, path);
+    let schema = SCHEMAS.iter().find_map(|place| {
+        let schema = setting?.pointer(place)?;
+        schema.get("properties").is_some_and(Value::is_object).then_some((*place, schema))
+    });
+    if let Some((place, schema)) = schema {
+        let mut units = Vec::new();
+        find_rules(schema, place, &mut |place| {
+            units.push(Unit::Rules(Definition::Answer(path.clone()), place));
+        });
+        return units;
+    }
     let is_plain = |value: &Value| value.is_number() || value.is_string() || value.is_boolean();
     let keys: Vec<String> = match value_at(&chat.extra, path) {
         Some(Value::Object(fields)) if fields.values().all(is_plain) => fields.keys().cloned().collect(),
@@ -429,6 +481,13 @@ fn value_at<'a>(settings: &'a Map<String, Value>, path: &str) -> Option<&'a Valu
     match path.split_once('/') {
         Some((group, name)) => settings.get(group)?.get(name),
         None => settings.get(path),
+    }
+}
+
+fn value_at_mut<'a>(settings: &'a mut Map<String, Value>, path: &str) -> Option<&'a mut Value> {
+    match path.split_once('/') {
+        Some((group, name)) => settings.get_mut(group)?.get_mut(name),
+        None => settings.get_mut(path),
     }
 }
 
@@ -544,19 +603,23 @@ pub(crate) fn without(chat: &Chat, units: &[Unit]) -> Chat {
                 let place = if setting.is_native { &mut chat.own } else { &mut chat.extra };
                 place.insert(setting.name.clone(), setting.neutral.clone());
             }
-            Unit::Rules(index, place) => {
-                let field = chat.tools.get_mut(*index).and_then(|tool| tool.pointer_mut(place));
+            Unit::Rules(definition, place) => {
+                let definition = match definition {
+                    Definition::Tool(index) => chat.tools.get_mut(*index),
+                    Definition::Answer(path) => value_at_mut(&mut chat.extra, path),
+                };
+                let field = definition.and_then(|definition| definition.pointer_mut(place));
                 if let Some(rules) = field.and_then(Value::as_object_mut) {
                     rules.retain(|key, _| !is_rule(key));
                 }
             }
             Unit::Descriptions(index) => _ = chat.tools.get_mut(*index).map(drop_descriptions),
+            Unit::Description(index, place) => {
+                let place = chat.tools.get_mut(*index).and_then(|tool| tool.pointer_mut(place));
+                place.and_then(Value::as_object_mut).map(|fields| fields.shift_remove("description"));
+            }
             Unit::Entry(path, key) => {
-                let value = match path.split_once('/') {
-                    Some((group, name)) => chat.extra.get_mut(group).and_then(|group| group.get_mut(name)),
-                    None => chat.extra.get_mut(path),
-                };
-                match value {
+                match value_at_mut(&mut chat.extra, path) {
                     Some(Value::Object(fields)) => _ = fields.shift_remove(key),
                     // Marked, because without it the others would have another position.
                     Some(Value::Array(items)) => {
@@ -572,11 +635,7 @@ pub(crate) fn without(chat: &Chat, units: &[Unit]) -> Chat {
     }
     for unit in units {
         let Unit::Entry(path, _) = unit else { continue };
-        let value = match path.split_once('/') {
-            Some((group, name)) => chat.extra.get_mut(group).and_then(|group| group.get_mut(name)),
-            None => chat.extra.get_mut(path),
-        };
-        if let Some(items) = value.and_then(Value::as_array_mut) {
+        if let Some(items) = value_at_mut(&mut chat.extra, path).and_then(Value::as_array_mut) {
             items.retain(|item| !item.is_null());
         }
     }
@@ -679,12 +738,9 @@ pub(crate) enum RuleKind {
 }
 
 pub(crate) fn rule(chat: &Chat, unit: &Unit) -> Option<Rule> {
-    let Unit::Rules(index, place) = unit else { return None };
-    let tool = chat.tools.get(*index)?;
-    let (_, field) = place.split_once("/properties/")?;
-    let field = field.replace("/properties/", ".");
-    let field = field.replace("/items", "[]").replace("~1", "/").replace("~0", "~");
-    let schema = tool.pointer(place)?.as_object()?;
+    let Unit::Rules(definition, place) = unit else { return None };
+    let field = name_of_field(place)?;
+    let schema = definition.of(chat)?.pointer(place)?.as_object()?;
     let mut keys = schema.keys().filter(|key| is_rule(key));
     let kind = if schema.contains_key("enum") {
         RuleKind::Values
@@ -701,7 +757,18 @@ pub(crate) fn rule(chat: &Chat, unit: &Unit) -> Option<Rule> {
     } else {
         RuleKind::Other
     };
-    Some(Rule { argument: format!("{} of {}", clean(&field, 60), clean(tool_name(tool)?, 60)), kind })
+    let owner = match definition {
+        Definition::Tool(index) => clean(tool_name(chat.tools.get(*index)?)?, 60),
+        Definition::Answer(_) => "the answer".to_owned(),
+    };
+    Some(Rule { argument: format!("{field} of {owner}"), kind })
+}
+
+/// The field at this place in a definition, such as `edits[].path`.
+fn name_of_field(place: &str) -> Option<String> {
+    let (_, field) = place.split_once("/properties/")?;
+    let field = field.replace("/properties/", ".");
+    Some(clean(&field.replace("/items", "[]").replace("~1", "/").replace("~0", "~"), 60))
 }
 
 /// The arguments alone, without their tools, each name once.
@@ -760,6 +827,13 @@ pub(crate) fn names(chat: &Chat, units: &[Unit]) -> String {
                 index + 2
             )),
             Unit::Entry(path, key) => names.push(name_of_entry(chat, path, key)),
+            Unit::Description(index, place) => {
+                let tool = clean(chat.tools.get(*index).and_then(tool_name).unwrap_or_default(), 60);
+                names.push(match name_of_field(place) {
+                    Some(field) => format!("the description of {field} in the tool {tool}"),
+                    None => format!("the description of the tool {tool}"),
+                });
+            }
             _ => {}
         }
     }
@@ -886,6 +960,10 @@ pub(crate) fn brief_names(chat: &Chat, units: &[Unit]) -> String {
     if descriptions > 0 {
         names.push(format!("the descriptions of {descriptions} tools"));
     }
+    let descriptions = count(|unit| matches!(unit, Unit::Description(..)));
+    if descriptions > 0 {
+        names.push(format!("{descriptions} descriptions in one tool"));
+    }
     let lines: Vec<_> = units
         .iter()
         .filter_map(|unit| match unit {
@@ -988,6 +1066,10 @@ pub(crate) fn quote(chat: &Chat, units: &[Unit]) -> Option<String> {
         }
         Unit::Descriptions(index) => {
             let text = chat.tools.get(*index)?.pointer("/function/description")?.as_str()?;
+            return Some(clean(text, 160));
+        }
+        Unit::Description(index, place) => {
+            let text = chat.tools.get(*index)?.pointer(&format!("{place}/description"))?.as_str()?;
             return Some(clean(text, 160));
         }
         Unit::Exchange(index) => {

@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 
 use super::investigation::{Investigation, MAX_SEARCH, advice};
 use super::losses::{Delivery, Losses, difference_in_tokens, into_last_message};
-use super::mistake::{Mistake, is_tool};
-use super::parts::{self, Rule, RuleKind, Unit};
+use super::mistake::{Mistake, is_tool, mark_in, written_mark};
+use super::parts::{self, Definition, Rule, RuleKind, Unit};
 use super::search::minimise;
 use super::{CauseKind, added, formats};
 use crate::Progress;
@@ -193,6 +193,30 @@ impl Investigation<'_> {
         Ok(true)
     }
 
+    /// The messages that a program in between does not pass on as they are, seen from the number of tokens if other words
+    /// stand in their place. Nothing if that does not tell.
+    pub(super) fn find_changed_messages(&self) -> Result<Vec<Unit>, Failure> {
+        const MAX_TESTS: usize = 24;
+        const MAX_MARKS: i64 = 4;
+        let has_text = |message: &Value| text_of(message).is_some_and(|text| text.len() > 40);
+        let all = self.chat.messages.iter().enumerate().filter(|(_, message)| has_text(message));
+        let all: Vec<_> = all.map(|(index, _)| Unit::Message(index)).collect();
+        let is_same_without = |units: &[Unit]| {
+            let mut chat = self.chat.clone();
+            for (index, message) in chat.messages.iter_mut().enumerate() {
+                if units.contains(&Unit::Message(index)) {
+                    parts::set_text(message, "Yes.");
+                }
+            }
+            let difference = difference_in_tokens(self.engine, &self.lab, &chat)?;
+            Ok::<_, Failure>(difference.is_some_and(|difference| difference.abs() <= MAX_MARKS))
+        };
+        if all.is_empty() || !is_same_without(&all)? {
+            return Ok(Vec::new());
+        }
+        minimise(all, MAX_TESTS, is_same_without)
+    }
+
     /// The first text that a program in between does not pass on as it is. Nothing if it changes every request.
     pub(super) fn find_changed_text(&self) -> Result<Option<Unit>, Failure> {
         const MAX_MESSAGES: usize = 12;
@@ -332,7 +356,7 @@ impl Investigation<'_> {
         let [unit] = found else { return Ok(false) };
         let (
             Some(Rule { argument, kind: RuleKind::Type(name @ ("an integer" | "a number")) }),
-            Unit::Rules(tool, place),
+            Unit::Rules(Definition::Tool(tool), place),
         ) = (parts::rule(&self.chat, unit), unit)
         else {
             return Ok(false);
@@ -403,6 +427,13 @@ impl Investigation<'_> {
                 let text = text.trim();
                 !text.is_empty() && !(text.starts_with('<') && text.ends_with('>') && !text.contains(' '))
             }),
+            Mistake::Marks => Box::new(|text| {
+                // The one at the end only ends the answer.
+                let text = text.trim();
+                let end = text.rfind(['<', '[']).unwrap_or(text.len());
+                let text = if text.ends_with(['>', ']']) { text.get(..end).unwrap_or(text) } else { text };
+                !text.is_empty() && mark_in(text).is_none()
+            }),
             Mistake::NoTool | Mistake::CallAsText(_) => {
                 Box::new(move |text| tools.iter().any(|tool| contains_call(text, tool)))
             }
@@ -441,6 +472,35 @@ impl Investigation<'_> {
             return Ok(false);
         }
         self.conclude(CauseKind::WrongFormat, summary, self.engine.fix(&Remedy::CorrectTemplate));
+        Ok(true)
+    }
+
+    /// For a model that writes the marks of the template into its answer: whether it does not know them.
+    pub(super) fn has_unknown_marks(&mut self) -> Result<bool, Failure> {
+        if self.lab.mistake != Mistake::Marks {
+            return Ok(false);
+        }
+        if self.try_other_format()? {
+            return Ok(true);
+        }
+        let mark = self.lab.recorded.as_ref().and_then(|answer| written_mark(answer, &self.chat));
+        let Some(mark) = mark else { return Ok(false) };
+        if self.engine.cannot_render(&self.chat).is_some() || self.engine.count(mark)?.is_none() {
+            return Ok(false);
+        }
+        let is_used = self.engine.render(&self.chat)?.is_ok_and(|prompt| prompt.contains(mark));
+        if !is_used || formats::are_known(self.engine, &[mark])? {
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::WrongFormat,
+            format!(
+                "The chat template on the server is for another model. It ends or begins messages with marks such as \
+                 {mark}. This model does not know them: they are ordinary text for it, so it writes more of them \
+                 instead of stopping."
+            ),
+            self.engine.fix(&Remedy::MatchTemplate),
+        );
         Ok(true)
     }
 

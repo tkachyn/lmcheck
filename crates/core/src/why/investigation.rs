@@ -61,6 +61,12 @@ pub(super) fn advice(kind: FixKind, summary: &str, tried: bool) -> Fix {
     Fix { kind, summary: summary.to_owned(), command: None, needs_restart: false, tried }
 }
 
+/// Whether a model is stored with fewer than three bits for each of its numbers.
+fn is_very_small(quantization: &str) -> bool {
+    let name = quantization.to_uppercase();
+    ["Q1_", "Q2_", "IQ1_", "IQ2_", "TQ1_", "TQ2_"].iter().any(|start| name.starts_with(start))
+}
+
 impl<'a> Investigation<'a> {
     pub fn new(
         engine: &'a dyn Engine,
@@ -177,6 +183,7 @@ impl<'a> Investigation<'a> {
             || self.has_no_data()
             // If a program in between changes the request, everything else that helps may only do so by accident.
             || (is_changed && self.compare_with_written()?)
+            || self.has_unknown_marks()?
             || self.is_undecided()?
             || self.try_usual_field()?
             || self.restore_history()?
@@ -186,12 +193,13 @@ impl<'a> Investigation<'a> {
             || (self.is_rounded() && self.compare_with_written()?)
             || self.search_rules()?
             || (!is_changed && self.compare_with_written()?)
-            || self.try_other_format()?
-            || self.is_damaged()?
+            || (self.lab.mistake != Mistake::Marks && self.try_other_format()?)
             || self.search_added_text()?
-            || self.offer_missing_tool()?
-            || self.name_results()?
+            // Few answers, and most of the prompt stays the same, which matters if a prompt takes a minute.
             || self.try_suspects()?
+            || self.offer_missing_tool()?
+            || self.is_damaged()?
+            || self.name_results()?
             // Every shorter request is easier for a model that is too small. So this comes before the searches that only
             // leave something out.
             || self.is_smaller_model()
@@ -313,7 +321,14 @@ impl<'a> Investigation<'a> {
     }
 
     fn blame_server(&mut self, summary: &str) {
-        self.conclude(CauseKind::Broken, summary.to_owned(), self.engine.fix(&Remedy::RestoreModel));
+        let mut summary = summary.to_owned();
+        if let Some(name) = self.engine.quantization().filter(|name| is_very_small(name)) {
+            summary = format!(
+                "{summary} Its numbers are stored as {}, which keeps very little of them. That alone can be the reason.",
+                crate::text::clean(name, 20)
+            );
+        }
+        self.conclude(CauseKind::Broken, summary, self.engine.fix(&Remedy::RestoreModel));
     }
 
     /// Whether the model loses track of what it reads. Then every shorter request looks like a correction.
@@ -733,11 +748,15 @@ impl<'a> Investigation<'a> {
         if let Some(added) = added {
             let amount = if added > 0 { "more" } else { "fewer" };
             self.say(Progress::Step("looking for the text that is changed"));
-            let changed = self.find_changed_text()?.map(|unit| vec![unit]);
-            let place = changed.as_ref().map(|units| parts::names(&self.chat, units));
-            self.result.quote = changed.and_then(|units| parts::quote(&self.chat, &units));
+            let mut changed: Vec<_> = self.find_changed_text()?.into_iter().collect();
+            if changed.is_empty() {
+                changed = self.find_changed_messages()?;
+            }
+            let place = (!changed.is_empty()).then(|| parts::names(&self.chat, &changed));
+            self.result.quote = parts::quote(&self.chat, &changed);
+            let verb = if added > 0 { "changes" } else { "shortens" };
             let summary = format!(
-                "Something between your app and the model server changes {}. The model gets {} tokens {amount} than your \
+                "Something between your app and the model server {verb} {}. The model gets {} tokens {amount} than your \
                  app sent, and without that change it gives a good answer.",
                 place.as_deref().unwrap_or("the request"),
                 added.unsigned_abs()

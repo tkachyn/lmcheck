@@ -24,8 +24,8 @@ use crate::tools::{unusual_field, with_usual_field};
 pub(crate) enum Sight<'a> {
     /// The server shows the prompt, but may shorten it afterwards.
     Prompt(&'a dyn Engine, Option<Shortened>),
-    /// The server only says how long the prompt was, or shows another one than the model gets.
-    Length(Counter<'a>, bool),
+    /// The server only says how long the prompt was. If it also shows a prompt, the model gets another one.
+    Length(Counter<'a>, Option<&'a dyn Engine>),
 }
 
 impl<'a> Sight<'a> {
@@ -56,14 +56,14 @@ impl<'a> Sight<'a> {
         }
         let counter = Counter::new(&chat, Box::new(move |chat| lab.prompt_tokens(chat)))?;
         Ok(match counter {
-            Some(counter) => Some(Self::Length(counter, shows)),
+            Some(counter) => Some(Self::Length(counter, shows.then_some(engine))),
             None => shows.then_some(Self::Prompt(engine, None)),
         })
     }
 
     /// Whether the number of tokens shows that a program in between changes the request.
     pub fn is_changed(&self) -> bool {
-        matches!(self, Self::Length(_, true))
+        matches!(self, Self::Length(_, Some(_)))
     }
 
     /// Whether these words of the conversation get to the model as they are. Nothing if they are not in it.
@@ -149,6 +149,8 @@ pub(crate) struct Losses<'a> {
     /// Positions in the account.
     lost: Vec<usize>,
     details: Vec<usize>,
+    /// Those that the server itself would have passed on.
+    lost_before: Vec<usize>,
     messages: usize,
     tools: usize,
 }
@@ -222,7 +224,15 @@ impl<'a> Losses<'a> {
             let is_unclear = |(part, fate): &(Part, Fate)| *fate != Fate::Arrived && part.is_said();
             return Ok(if account.iter().any(is_unclear) { Arrival::Unknown } else { Arrival::All });
         }
+        let mut lost_before = Vec::new();
+        if let Sight::Length(_, Some(engine)) = &sight
+            && let Ok(shown) = crate::account::account(chat, &|chat| engine.render(chat))?
+        {
+            let arrives = |index: &usize| shown.get(*index).is_some_and(|(_, fate)| *fate == Fate::Arrived);
+            lost_before = lost.iter().copied().filter(arrives).collect();
+        }
         Ok(Arrival::Lost(Self {
+            lost_before,
             sight: Rc::new(sight),
             account,
             lost,
@@ -255,6 +265,15 @@ impl<'a> Losses<'a> {
             && self.account.iter().any(|(other, fate)| {
                 other.piece().is_some() && other.message() == part.message() && *fate == Fate::Arrived
             })
+    }
+
+    /// Whether a program between the app and the server lost it.
+    fn is_lost_before(&self) -> bool {
+        let is_tool = |index: &&usize| self.account.get(**index).is_some_and(|(part, _)| part.tool.is_some());
+        let (tools, texts): (Vec<&usize>, Vec<_>) = self.lost.iter().partition(is_tool);
+        let is_before = |index: &&usize| self.lost_before.contains(*index);
+        // The server can show a tool and still leave out some of its details.
+        texts.iter().all(is_before) && (tools.is_empty() || tools.iter().any(is_before))
     }
 
     /// Whether these words are in a text that got lost, and in none that arrived.
@@ -355,6 +374,10 @@ impl<'a> Losses<'a> {
                 group(cut.got),
                 group(cut.all / 100 * 100)
             ),
+            _ if self.is_lost_before() => {
+                "A program between your app and the model server leaves this out without telling your app."
+                    .to_owned()
+            }
             _ => "The server accepted the request and left this out without telling your app.".to_owned(),
         };
         format!("{text} never reached the model. {reason}")
@@ -374,8 +397,7 @@ impl<'a> Losses<'a> {
             Ok(context) if self.kind() == CauseKind::ContextFull => {
                 engine.fix(&Remedy::RaiseContext { needed: estimated_tokens(chat), context })
             }
-            // The server itself would have shown that it leaves something out.
-            _ if matches!(*self.sight, Sight::Length(..)) && engine.cannot_render(chat).is_none() => Fix {
+            _ if self.is_lost_before() => Fix {
                 kind: FixKind::Option,
                 summary: "Something between your app and the model server changes the request. Look at its settings, or \
                           connect the app to the server itself."
@@ -412,12 +434,11 @@ impl<'a> Losses<'a> {
             tried: true,
         };
         if self.lost_parts().any(|part| part.piece().is_some()) && works(&in_one_piece)? {
-            let otherwise = match *self.sight {
-                Sight::Length(..) => {
-                    "If you cannot change the app, look at the settings of the program between it and the model \
-                     server, or connect the app to the server itself."
-                }
-                Sight::Prompt(..) => "If you cannot change the app, correct the chat template.",
+            let otherwise = if self.is_lost_before() {
+                "If you cannot change the app, look at the settings of the program between it and the model server, or \
+                 connect the app to the server itself."
+            } else {
+                "If you cannot change the app, correct the chat template."
             };
             return Ok(Some(Delivery {
                 chat: in_one_piece(chat),

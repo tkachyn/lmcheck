@@ -21,6 +21,8 @@ pub(crate) enum Mistake {
     CutOff,
     /// Somebody or something closed the connection while the model was still writing.
     Unfinished,
+    /// The answer has marks in it with which chat templates divide a conversation.
+    Marks,
     /// The call of this tool arrived as ordinary text.
     CallAsText(String),
     UnknownTool(String),
@@ -52,6 +54,9 @@ impl Mistake {
     pub fn in_answer(answer: &ModelAnswer, chat: &Chat) -> Self {
         if answer.refusal.is_some() {
             return Self::Refused;
+        }
+        if answer.calls.is_empty() && written_mark(answer, chat).is_some() {
+            return Self::Marks;
         }
         // Without a tool, the model talks until it is stopped, and then the length is not the problem.
         let talks = !chat.tools.is_empty() && !answer.text.trim().is_empty();
@@ -142,6 +147,9 @@ impl Mistake {
             Self::Empty => "gave an empty answer".to_owned(),
             Self::CutOff => "reached the allowed length before its answer was complete".to_owned(),
             Self::Unfinished => "was stopped before its answer was complete".to_owned(),
+            Self::Marks => {
+                "wrote marks into its answer that divide the messages of a conversation".to_owned()
+            }
             Self::CallAsText(tool) => format!("called {}, but the call arrived as ordinary text", name(tool)),
             Self::UnknownTool(tool) => format!("called {}, which is not one of the tools", name(tool)),
             Self::BadArguments { tool, problem } => {
@@ -208,6 +216,7 @@ impl Mistake {
             Self::Empty => "empty-answer",
             Self::CutOff => "cut-off",
             Self::Unfinished => "unfinished",
+            Self::Marks => "template-marks",
             Self::CallAsText(_) => "call-as-text",
             Self::UnknownTool(_) => "unknown-tool",
             Self::BadArguments { .. } => "bad-arguments",
@@ -222,6 +231,39 @@ impl Mistake {
 fn contains(answer: &ModelAnswer, words: &str) -> bool {
     let calls = answer.calls.iter().flat_map(|call| [&call.name, &call.arguments]);
     calls.chain([&answer.text]).any(|text| mentions(text, words))
+}
+
+/// Marks around messages. Those for thoughts and calls are left out, because a server can leave them in a good answer.
+const MARKS: [&str; 16] = [
+    "<|im_start|>",
+    "<|im_end|>",
+    "<|start_header_id|>",
+    "<|end_header_id|>",
+    "<|eot_id|>",
+    "<start_of_turn>",
+    "<end_of_turn>",
+    "<|start_of_role|>",
+    "<|end_of_role|>",
+    "<|end_of_text|>",
+    "<|endoftext|>",
+    "<|user|>",
+    "<|assistant|>",
+    "[|user|]",
+    "[|assistant|]",
+    "[/INST]",
+];
+
+/// The first mark of a chat template in a text.
+pub(crate) fn mark_in(text: &str) -> Option<&'static str> {
+    let found = MARKS.into_iter().filter_map(|mark| Some((text.find(mark)?, mark)));
+    found.min().map(|(_, mark)| mark)
+}
+
+/// The same for an answer. Nothing if the conversation is about such marks. Earlier answers can have the same mistake.
+pub(crate) fn written_mark(answer: &ModelAnswer, chat: &Chat) -> Option<&'static str> {
+    let mark = mark_in(&answer.text)?;
+    let mut others = chat.messages.iter().filter(|message| role(message) != "assistant").filter_map(text_of);
+    (!others.any(|text| text.contains(mark))).then_some(mark)
 }
 
 pub(crate) fn is_tool(chat: &Chat, name: &str) -> bool {
@@ -381,6 +423,7 @@ mod tests {
         assert_eq!(mistake(&text("Done.")), Mistake::NoTool);
         let written = text("{\"name\": \"edit\", \"arguments\": {}}");
         assert_eq!(mistake(&written), Mistake::CallAsText("edit".to_owned()));
+        assert_eq!(mistake(&text("Done.<|im_end|>\n<|im_start|>user")), Mistake::Marks);
         assert_eq!(mistake(&ModelAnswer { is_cut_off: true, ..text("Do") }), Mistake::NoTool);
         assert_eq!(mistake(&ModelAnswer { is_cut_off: true, ..text("") }), Mistake::CutOff);
     }

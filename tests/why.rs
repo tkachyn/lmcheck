@@ -1071,3 +1071,87 @@ fn a_larger_model_on_the_same_server_shows_that_it_is_about_the_model() {
         }
     }
 }
+
+#[test]
+fn a_model_that_writes_the_marks_of_its_template_does_not_know_them() {
+    let template: fn(&Value) -> Result<String, &'static str> =
+        |body| Ok(format!("{}<|im_end|>\n<|im_start|>assistant\n", healthy(body)?));
+    let writes: fn(&str, u64) -> Value =
+        |_, _| text("It is 5 V.<|im_end|>\n<|im_start|>user\nWhat is a CPU?");
+    let request = json!({"max_tokens": 60, "messages": [{"role": "user", "content": "How many volts?"}]});
+    let explanation = ask(&FakeServer::llama_server(template, writes), request, &default_question());
+    assert_eq!(explanation.mistake.as_ref().unwrap().id, "template-marks");
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::WrongFormat, "{explanation:#?}");
+    assert!(summary.contains("<|im_end|>. This model does not know them"), "{summary}");
+}
+
+#[test]
+fn a_value_that_the_form_of_the_answer_does_not_allow_is_named() {
+    let template: fn(&Value) -> Result<String, &'static str> =
+        |body| Ok(format!("{}{}", healthy(body)?, body["response_format"]));
+    let server = FakeServer::llama_server(template, |prompt, _| {
+        text(if prompt.contains("\"praise\"") { "{\"kind\": \"praise\"}" } else { "{\"kind\": \"refund\"}" })
+    });
+    let schema = json!({"type": "object", "properties": {"language": {"type": "string"},
+        "kind": {"type": "string", "enum": ["defect", "praise"]}}});
+    let request = json!({"messages": [{"role": "user", "content": "Where is my money?"}],
+        "response_format": {"type": "json_schema", "json_schema": {"name": "ticket", "schema": schema}}});
+    let question = Question { wrong: Some("praise".to_owned()), ..default_question() };
+    let explanation = ask(&server, request, &question);
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Settings, "{explanation:#?}");
+    assert!(summary.contains("allows only some values for kind of the answer"), "{summary}");
+}
+
+#[test]
+fn the_one_description_that_is_wrong_is_named() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let minutes = if prompt.contains("In seconds.") { "1500" } else { "25" };
+        call("water", &json!({"minutes": minutes}).to_string())
+    });
+    let water = json!({"type": "function", "function": {"name": "water", "description": "Waters a field.",
+        "parameters": {"type": "object", "properties": {
+            "field": {"type": "string", "description": "Which one."},
+            "minutes": {"type": "string", "description": "In seconds."}}}}});
+    let request = json!({"messages": [{"role": "user", "content": "25 minutes, please"}], "tools": [tool("read"), water]});
+    let question = Question { wrong: Some("1500".to_owned()), ..default_question() };
+    let explanation = ask(&server, request, &question);
+    assert!(
+        cause(&explanation).1.contains("the description of minutes in the tool water"),
+        "{explanation:#?}"
+    );
+    assert_eq!(explanation.quote.as_deref(), Some("In seconds."));
+}
+
+#[test]
+fn a_message_that_is_shortened_on_the_way_is_named() {
+    let mut server = FakeServer::llama_server(healthy, |prompt, _| {
+        let line = prompt.lines().find(|line| line.contains("part 3 is"));
+        text(if line.is_some() { "It is blue." } else { "I do not know." })
+    });
+    // Cuts out the middle of long results of tools, and of nothing else.
+    server.layer = |body| {
+        for message in body["messages"].as_array_mut().unwrap() {
+            let text = message["content"].as_str().unwrap_or_default().to_owned();
+            let lines: Vec<_> = text.lines().collect();
+            if message["role"] == "tool" && lines.len() > 4 {
+                message["content"] = format!("{}\n{}", lines[0], lines[lines.len() - 1]).into();
+            }
+        }
+    };
+    let parts = (0..8).map(|part| format!("part {part} is {}", if part == 3 { "blue" } else { "red or so" }));
+    let read = json!({"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function",
+        "function": {"name": "read", "arguments": "{\"path\": \"a\"}"}}]});
+    let messages = json!([{"role": "user", "content": "Which color has part 3 in the file, please tell me now?"},
+        read, {"role": "tool", "tool_call_id": "1", "content": parts.collect::<Vec<_>>().join("\n")}]);
+    let request = json!({"messages": messages, "tools": [tool("read")]});
+    let mut recorded = session(&server, request);
+    recorded.turns[0].answer = Some(answer(&text("I do not know.")));
+    let question = Question { expected: Some("blue".to_owned()), ..default_question() };
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let explanation = explain_with(&server, &options, &recorded, &question, &|_| {});
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
+    assert!(summary.contains("shortens message 3, the result of read"), "{summary}");
+}

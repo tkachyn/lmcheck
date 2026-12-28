@@ -2,7 +2,7 @@
 
 use super::investigation::{Investigation, MAX_SEARCH, advice};
 use super::mistake::{Mistake, is_tool};
-use super::parts::{self, Unit};
+use super::parts::{self, RuleKind, Unit};
 use super::search::minimise;
 use super::suspects::suspects;
 use super::{CauseKind, Progress};
@@ -100,7 +100,11 @@ impl Investigation<'_> {
     }
 
     pub(super) fn search_settings(&mut self) -> Result<bool, Failure> {
-        let settings = parts::settings(&self.chat);
+        let mut settings = parts::settings(&self.chat);
+        if self.lab.mistake == Mistake::Marks {
+            // The limit only ends an answer that would go on forever.
+            settings.retain(|unit| parts::limit(&self.chat, std::slice::from_ref(unit)).is_none());
+        }
         if settings.is_empty() {
             return Ok(false);
         }
@@ -121,7 +125,7 @@ impl Investigation<'_> {
                 }
             }
             let found = self.find_entry(found)?;
-            if self.forbids_only_a_token(&found)? {
+            if self.forbids_only_a_token(&found)? || self.limits_the_answer(&found)? {
                 return Ok(true);
             }
             let advice = "Remove this from the request, or change its value, in the settings of the app.";
@@ -138,6 +142,32 @@ impl Investigation<'_> {
             return Ok(found);
         }
         minimise(entries, MAX_SEARCH, |some| self.seems_gone(some))
+    }
+
+    /// Servers let the model write only what the form of the answer allows. It has to take a wrong value if the right one is
+    /// not allowed.
+    fn limits_the_answer(&mut self, found: &[Unit]) -> Result<bool, Failure> {
+        let [unit @ Unit::Rules(..)] = found else { return Ok(false) };
+        let Some(rule) = parts::rule(&self.chat, unit) else { return Ok(false) };
+        let field = &rule.argument;
+        let (limit, text) = match rule.kind {
+            RuleKind::Values => (
+                format!("allows only some values for {field}"),
+                "Look whether the right value is in this list, and add it if it is not.",
+            ),
+            RuleKind::Type(name) => (
+                format!("says that {field} is {name}"),
+                "Look whether the right value fits this type, and correct the type if it does not.",
+            ),
+            RuleKind::Other => (
+                format!("limits what {field} can be"),
+                "Look whether these limits allow the right value, and correct them if they do not.",
+            ),
+        };
+        let summary = format!(
+            "The form that your app sets for the answer {limit}, and the model makes the mistake only because of that."
+        );
+        self.confirm_as(found, CauseKind::Settings, summary, advice(FixKind::Request, text, false))
     }
 
     /// Lists of forbidden tokens are made for one model, and the same numbers mean something else for another one.
@@ -242,7 +272,13 @@ impl Investigation<'_> {
         } else {
             self.search_some(&units)?
         };
-        if let Some(found) = found {
+        if let Some(mut found) = found {
+            if let [Unit::Descriptions(tool)] = found.as_slice() {
+                let single = parts::single_descriptions(&self.chat, *tool);
+                if single.len() > 1 && self.seems_gone(&single)? {
+                    found = minimise(single, MAX_SEARCH, |some| self.seems_gone(some))?;
+                }
+            }
             let advice = "Correct what the app says about these tools, and look whether the texts of two tools were \
                           mixed up.";
             return self.confirm(&found, CauseKind::Tools, advice);

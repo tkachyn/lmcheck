@@ -252,11 +252,15 @@ impl<'a> Lab<'a> {
 
     /// Whether one more answer is wrong, with the same mistake or another one.
     pub fn fails(&self, chat: &Chat, seed: u32) -> Result<bool, Failure> {
+        Ok(!self.mistake.is_corrected_by(&self.accepted_answer(chat, seed)?, chat))
+    }
+
+    fn accepted_answer(&self, chat: &Chat, seed: u32) -> Result<ModelAnswer, Failure> {
         let answer = self.answer(chat, seed)?;
         if answer.status == 429 {
             self.check_accepted(&answer)?;
         }
-        Ok(!self.mistake.is_corrected_by(&answer, chat))
+        Ok(answer)
     }
 
     /// How the model picks its words in the attempts, for an answer that the server does not read.
@@ -269,6 +273,13 @@ impl<'a> Lab<'a> {
     /// takes twice as many answers if the mistake has only become rarer.
     pub fn count(&self, chat: &Chat, what: &str) -> Result<(u32, u32), Failure> {
         self.count_with(what, |seed| self.fails(chat, seed))
+    }
+
+    /// The same for a variation that leaves nothing out and only makes sure that everything arrives.
+    pub fn count_delivered(&self, chat: &Chat, what: &str) -> Result<(u32, u32), Failure> {
+        self.count_with(what, |seed| {
+            Ok(!self.mistake.is_corrected_by_delivery(&self.accepted_answer(chat, seed)?, chat))
+        })
     }
 
     /// The same for another way to get an answer. `fails` tells whether it has the mistake.

@@ -481,6 +481,28 @@ fn several_messages_can_be_the_cause_together() {
     assert!(summary.contains("message 2") && summary.contains("message 4"), "{summary}");
 }
 
+/// A small model that lost its instructions answers a greeting with a call, and writes it as text.
+#[test]
+fn a_greeting_is_a_good_answer_once_the_model_gets_everything() {
+    let server = FakeServer {
+        is_ollama: true,
+        ..FakeServer::llama_server(drops_oldest, |prompt, _| {
+            let is_told = prompt.contains("Greet people.");
+            text(if is_told { "Hello!" } else { "{\"name\": \"read\", \"arguments\": {\"path\": \"hi\"}}" })
+        })
+    };
+    let request = json!({"model": "fake", "messages": [
+        {"role": "system", "content": "Be careful."},
+        {"role": "user", "content": "Greet people."},
+        {"role": "user", "content": "Rules: ".to_owned() + &"many words ".repeat(1700)},
+        {"role": "user", "content": "hi"}
+    ], "tools": [tool("read")]});
+    let explanation = ask(&server, request, &default_question());
+    assert_eq!(explanation.mistake.as_ref().unwrap().id, "call-as-text");
+    assert_eq!(cause(&explanation).0, CauseKind::ContextFull, "{explanation:#?}");
+    assert_eq!(counts(&explanation), [(5, 5), (0, 5)]);
+}
+
 #[test]
 fn what_ollama_cuts_off_after_it_has_built_the_prompt_is_found() {
     let writes: fn(&str, u64) -> Value = |prompt, _| {

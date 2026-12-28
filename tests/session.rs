@@ -210,10 +210,31 @@ fn shows_the_answers_of_a_long_session() {
     let outcome = lmcheck(&["why", file, "--list"]);
     assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
     let lines: Vec<_> = outcome.stdout.lines().collect();
-    assert_eq!(lines.len(), 16, "{}", outcome.stdout);
+    assert_eq!(lines.len(), 18, "{}", outcome.stdout);
     assert!(lines[0].starts_with("  1  \"A title\" ("), "{}", lines[0]);
     assert_eq!(lines[1], "     a side request of the app without tools, such as for a title");
-    assert!(lines[15].starts_with(" 15  \"Answer 15\" ("), "{}", lines[15]);
+    assert_eq!((lines[2], lines[3]), ("", "You  \"What is in a.txt?\""));
+    assert!(lines[4].starts_with("  2  \"Answer 2\" ("), "{}", lines[4]);
+    assert!(lines[17].starts_with(" 15  \"Answer 15\" ("), "{}", lines[17]);
+    let outcome = lmcheck(&["why", "15", file, "--expected", "Answer", "--format", "text"]);
+    assert_eq!(outcome.code, 2);
+    assert_snapshot!(outcome.stdout, @"Error  the answer already has the words that you expected.");
+
+    // An agent that repeats itself fills one line, and a path says more than the content of a file.
+    let mut lines = vec![json!({"lmcheck_session": 1, "server": "http://127.0.0.1:1"})];
+    let arguments = json!({"notes": "long ".repeat(100), "path": "src/a.txt"}).to_string();
+    let mut call = turn(true, "");
+    call["answer"]["calls"] = json!([{"name": "read_file", "arguments": arguments}]);
+    lines.extend(vec![call; 20]);
+    lines.push(turn(true, "Done."));
+    let text = lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n");
+    std::fs::write(file, text).unwrap();
+    let outcome = lmcheck(&["why", file, "--list"]);
+    let lines: Vec<_> = outcome.stdout.lines().collect();
+    assert_eq!(lines.len(), 4, "{}", outcome.stdout);
+    assert!(lines[1].starts_with("  1  calls read_file src/a.txt long"), "{}", lines[1]);
+    assert_eq!(lines[2], "  2 to 20 the same answer again and again");
+    assert!(lines[3].starts_with(" 21  \"Done.\" ("), "{}", lines[3]);
     let outcome = lmcheck(&["why", "0", file]);
     assert_eq!(outcome.code, 3);
     assert_snapshot!(outcome.stderr, @"error: there is no answer 0; the first one is answer 1");

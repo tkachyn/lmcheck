@@ -138,6 +138,13 @@ impl Turn {
         Some(if role(last) == "tool" { "result of a tool".to_owned() } else { text })
     }
 
+    /// The last message of the user, whatever the model has done since then.
+    #[must_use]
+    pub fn asked(&self) -> Option<String> {
+        let messages = self.request.get("messages")?.as_array()?;
+        messages.iter().rfind(|message| role(message) == "user").and_then(text_of)
+    }
+
     /// The request in the form that both engines share: the arguments of tool calls are text.
     pub(crate) fn chat(&self) -> Chat {
         let list = |key: &str| self.request.get(key).and_then(Value::as_array).cloned().unwrap_or_default();

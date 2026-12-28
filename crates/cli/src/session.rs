@@ -2,6 +2,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, IsTerminal, Write, stderr, stdin, stdout};
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -19,6 +20,9 @@ const FILE_NAME: &str = "last-session.jsonl";
 const SLOW_MS: u64 = 2000;
 /// The wrong answer is usually one of the last.
 const LISTED: usize = 12;
+
+/// So much of an answer is shown in any window.
+const MIN_ANSWER: usize = 20;
 
 /// Where the text next to the number of an answer starts.
 const INDENT: usize = 5;
@@ -157,39 +161,104 @@ pub fn say(text: &str) {
 /// The last answers with their numbers, and the one that is visibly wrong.
 pub fn list(session: &Session, terminal: Terminal) -> String {
     let count = session.turns.len();
-    let first = count.saturating_sub(LISTED) + 1;
-    let wrong = visibly_wrong(session).filter(|number| *number < first);
+    let groups = groups(&session.turns);
+    let (hidden, shown) = groups.split_at(groups.len().saturating_sub(LISTED));
+    let is_wrong =
+        |group: &&RangeInclusive<usize>| visibly_wrong(session).is_some_and(|number| group.contains(&number));
+    let wrong = hidden.iter().find(is_wrong);
     let mut page = Page::new(terminal.width);
-    if first > 1 {
-        let and = wrong.map(|number| format!("Answer {number}, and the")).unwrap_or("The".to_owned());
-        page.text(&[(PLAIN, &format!("{and} last {LISTED} of {count} answers:"))]);
+    if let Some(first) = shown.first().map(RangeInclusive::start).filter(|first| **first > 1) {
+        let and = wrong.map_or("The".to_owned(), |group| format!("Answer {}, and the", group.start()));
+        page.text(&[(PLAIN, &format!("{and} last {} of {count} answers:", count + 1 - first))]);
         page.gap();
     }
-    write_turns(&mut page, &session.turns, wrong.into_iter().chain(first..=count));
+    write_groups(&mut page, &session.turns, wrong.into_iter().chain(shown));
     page.finish()
 }
 
 /// Every answer with its number.
 pub fn list_all(session: &Session, terminal: Terminal) -> String {
     let mut page = Page::new(terminal.width);
-    write_turns(&mut page, &session.turns, 1..=session.turns.len());
+    write_groups(&mut page, &session.turns, &groups(&session.turns));
     page.finish()
 }
 
-fn write_turns(page: &mut Page, turns: &[Turn], numbers: impl Iterator<Item = usize>) {
+/// The numbers of the answers. An app that repeats itself can get the same answer many times, and all but the first of
+/// them are one group.
+fn groups(turns: &[Turn]) -> Vec<RangeInclusive<usize>> {
+    let content = |turn: &Turn| {
+        let answer = turn.answer.as_ref()?;
+        let calls = answer.calls.iter().map(|call| (call.name.clone(), call.arguments.clone()));
+        Some((turn.asked(), answer.text.clone(), calls.collect::<Vec<_>>(), answer.refusal.clone()))
+    };
+    let mut groups: Vec<RangeInclusive<usize>> = Vec::new();
+    let mut is_repeated = false;
+    for (number, pair) in (2..).zip(turns.windows(2)) {
+        let [before, turn] = pair else { continue };
+        let is_same = content(turn).is_some() && content(before) == content(turn);
+        match groups.last_mut() {
+            Some(last) if is_same && is_repeated => *last = *last.start()..=number,
+            _ => groups.push(number..=number),
+        }
+        is_repeated = is_same;
+    }
+    if !turns.is_empty() {
+        groups.insert(0, 1..=1);
+    }
+    groups
+}
+
+fn write_groups<'a>(
+    page: &mut Page,
+    turns: &[Turn],
+    groups: impl IntoIterator<Item = &'a RangeInclusive<usize>>,
+) {
     let offers_tools = |turn: &Turn| {
         turn.request.get("tools").and_then(Value::as_array).is_some_and(|tools| !tools.is_empty())
     };
     let uses_tools = turns.iter().any(offers_tools);
-    for number in numbers {
+    let mut last_asked = None;
+    for group in groups {
+        let number = *group.start();
         let (earlier, rest) = turns.split_at(number - 1);
         let Some(turn) = rest.first() else { continue };
-        write_turn(page, earlier, turn, number, false);
-        if uses_tools && !offers_tools(turn) {
+        let is_side_request = uses_tools && !offers_tools(turn);
+        let asked = turn.asked();
+        if !is_side_request && asked != last_asked {
+            page.gap();
+            write_asked(page, asked.as_deref());
+            last_asked = asked;
+        }
+        if group.end() > group.start() {
+            let label = format!("{number:>3} to {}", group.end());
+            page.labelled((STRONG, &label), INDENT, &[(PLAIN, "the same answer again and again")]);
+            write_remarks(page, earlier, turn);
+        } else {
+            write_turn(page, earlier, turn, number, false);
+        }
+        if is_side_request {
             let text = "a side request of the app without tools, such as for a title";
             page.labelled((PLAIN, ""), INDENT, &[(QUIET, text)]);
         }
     }
+}
+
+/// The answer that `lmcheck why` looks at, before the search.
+pub fn chosen(session: &Session, number: usize, width: usize) -> String {
+    let mut page = Page::new(width);
+    let Some(turn) = session.turns.get(number - 1) else { return String::new() };
+    page.text(&[(PLAIN, &format!("Looking at answer {number} of {}:", session.turns.len()))]);
+    page.gap();
+    write_asked(&mut page, turn.asked().as_deref());
+    write_turn(&mut page, &[], turn, number, false);
+    page.finish()
+}
+
+fn write_asked(page: &mut Page, asked: Option<&str>) {
+    // `opencode run` puts the words into quotes itself.
+    let text = asked.map(|text| clean(text.trim_matches('"'), 70)).filter(|text| !text.is_empty());
+    let text = text.map_or("without a message from you".to_owned(), |text| format!("\"{text}\""));
+    page.labelled((STRONG, "You"), INDENT, &[(PLAIN, &text)]);
 }
 
 /// One answer as it is shown while it is recorded. `earlier` are the ones just before it.
@@ -209,6 +278,7 @@ pub fn size(request: &Value) -> String {
 }
 
 fn write_turn(page: &mut Page, earlier: &[Turn], turn: &Turn, number: usize, shows_pace: bool) {
+    let size = format!("({}, {})", size(&turn.request), seconds(turn.duration_ms));
     let answer = match &turn.answer {
         None => "no complete answer".to_owned(),
         Some(answer) if answer.refusal.is_some() => "refused by the server".to_owned(),
@@ -218,19 +288,25 @@ fn write_turn(page: &mut Page, earlier: &[Turn], turn: &Turn, number: usize, sho
         }
         Some(answer) => {
             let calls = answer.calls.iter().map(|call| {
-                let arguments = clean(&call.arguments, 40);
-                let is_plain = arguments.is_empty() || arguments == "{}";
-                clean(&call.name, 40) + &if is_plain { String::new() } else { format!(" {arguments}") }
+                let arguments = in_short(&call.arguments);
+                clean(&call.name, 40)
+                    + &if arguments.is_empty() { arguments } else { format!(" {arguments}") }
             });
             format!("calls {}", calls.collect::<Vec<_>>().join(", "))
         }
     };
-    let size = format!("({}, {})", size(&turn.request), seconds(turn.duration_ms));
+    // One line for each answer, unless the window is very narrow.
+    let room = page.width().saturating_sub(INDENT + 1 + size.chars().count()).max(MIN_ANSWER);
+    let answer = clean(&answer, room);
     page.labelled((STRONG, &format!("{number:>3}")), INDENT, &[(PLAIN, &answer), (QUIET, &size)]);
     let pace = turn.answer.as_ref().and_then(|answer| answer.pace);
     if let Some(pace) = pace.filter(|_| shows_pace && turn.duration_ms >= SLOW_MS) {
         page.labelled((PLAIN, ""), INDENT, &[(QUIET, &describe_pace(&pace))]);
     }
+    write_remarks(page, earlier, turn);
+}
+
+fn write_remarks(page: &mut Page, earlier: &[Turn], turn: &Turn) {
     if let Some(mistake) = visible_mistake(turn) {
         page.labelled((PLAIN, ""), INDENT, &[(FAULT, "wrong:"), (PLAIN, &format!("the model {mistake}"))]);
     }
@@ -238,6 +314,19 @@ fn write_turn(page: &mut Page, earlier: &[Turn], turn: &Turn, number: usize, sho
         let text = format!("read again, because {reason}");
         page.labelled((PLAIN, ""), INDENT, &[(LIKELY, "slow:"), (PLAIN, &text)]);
     }
+}
+
+/// The arguments of a call without their names. Long ones, such as the content of a file, say less than its path.
+fn in_short(arguments: &str) -> String {
+    const LONG: usize = 80;
+    let Ok(Value::Object(fields)) = serde_json::from_str(arguments) else { return clean(arguments, LONG) };
+    let texts = fields.values().map(|value| value.as_str().map_or_else(|| value.to_string(), str::to_owned));
+    let (short, long): (Vec<_>, Vec<_>) = texts.partition(|text| text.chars().count() <= LONG);
+    let mut words = short;
+    if let Some(first) = long.first() {
+        words.push(clean(first, LONG));
+    }
+    clean(&words.join(" "), LONG)
 }
 
 fn describe_pace(pace: &Pace) -> String {

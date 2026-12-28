@@ -110,7 +110,7 @@ impl Investigation<'_> {
         first.extend(rest);
         chat.tools = first.into_iter().map(|(_, tool)| tool).collect();
         let change = "With the missing tools in front of the others";
-        let counts = self.lab.count(&chat, change)?;
+        let counts = self.lab.count_delivered(&chat, change)?;
         if !self.judge(change.to_owned(), counts) {
             return Ok(false);
         }

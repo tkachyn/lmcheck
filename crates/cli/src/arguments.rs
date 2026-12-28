@@ -223,6 +223,10 @@ pub struct WhyArguments {
     #[arg(long, value_name = "N", default_value_t = DEFAULT_MINUTES, value_parser = clap::value_parser!(u64).range(1..=1440))]
     minutes: u64,
 
+    /// Show every step of the search on its own line
+    #[arg(short, long)]
+    pub verbose: bool,
+
     /// Address of the server [default: the one that was recorded]
     #[arg(long, value_name = "ADDRESS")]
     server: Option<String>,
@@ -309,6 +313,7 @@ impl WhyArguments {
             wrong: None,
             expected: None,
             list: false,
+            verbose: false,
             runs: DEFAULT_RUNS,
             minutes: DEFAULT_MINUTES,
             server: None,

@@ -215,7 +215,7 @@ pub fn explain_with(
         engine: None,
         model: None,
         context: None,
-        turn: question.turn.or_else(|| asked_about(session, question)).or_else(|| visibly_wrong(session)),
+        turn: answer_to_explain(session, question),
         turns: session.turns.len(),
         mistake: None,
         cause: None,
@@ -251,10 +251,23 @@ fn named_mistake(question: &Question) -> Option<Mistake> {
     wrong.or_else(|| question.expected.clone().map(Mistake::Lacks))
 }
 
+/// The number of the answer that a question is about. Nothing if none has the mistake.
+#[must_use]
+pub fn answer_to_explain(session: &Session, question: &Question) -> Option<usize> {
+    question.turn.or_else(|| asked_about(session, question)).or_else(|| visibly_wrong(session))
+}
+
 /// The last answer with the mistake that the person named.
 fn asked_about(session: &Session, question: &Question) -> Option<usize> {
     let mistake = named_mistake(question)?;
-    let has_it = |turn: &Turn| turn.answer.as_ref().is_some_and(|answer| mistake.is_in(answer, &turn.chat()));
+    let offers_tools = |turn: &Turn| !turn.chat().tools.is_empty();
+    // Apps ask for a title of the conversation, without tools. Nobody means that answer without its number.
+    let uses_tools = session.turns.iter().any(offers_tools);
+    let is_meant = |turn: &Turn| !uses_tools || offers_tools(turn);
+    let has_it = |turn: &Turn| {
+        let answer = turn.answer.as_ref();
+        is_meant(turn) && answer.is_some_and(|answer| mistake.is_in(answer, &turn.chat()))
+    };
     session.turns.iter().rposition(has_it).map(|index| index + 1)
 }
 

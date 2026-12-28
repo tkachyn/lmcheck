@@ -536,7 +536,7 @@ impl<'a> Investigation<'a> {
             }
             return self.deliver_by_hand(losses);
         };
-        let counts = self.lab.count(&delivery.chat, &delivery.change)?;
+        let counts = self.lab.count_delivered(&delivery.chat, &delivery.change)?;
         if !self.judge(delivery.change, counts) {
             self.result
                 .also
@@ -553,7 +553,7 @@ impl<'a> Investigation<'a> {
     fn deliver_by_hand(&mut self, losses: &Losses) -> Result<bool, Failure> {
         if let Some(chat) = into_last_message(&self.chat, &losses.texts(&self.chat)) {
             let change = "With the missing texts copied into the last message";
-            let counts = self.lab.count(&chat, change)?;
+            let counts = self.lab.count_delivered(&chat, change)?;
             if self.judge(change.to_owned(), counts) {
                 let fix = losses.advice(self.engine, &self.chat);
                 self.conclude(losses.kind(), losses.describe(&self.chat), fix);
@@ -611,8 +611,7 @@ impl<'a> Investigation<'a> {
         let is_about_tools = matches!(self.lab.mistake, Mistake::NoTool | Mistake::CallAsText(_));
         let (summary, fix) = if is_about_tools {
             (
-                "The model gave the right answer. The server did not read it correctly, so your app received something \
-                 else.",
+                "The model wrote a tool call, but the server did not recognise it, so your app did not receive one.",
                 self.engine.fix(&Remedy::RecogniseToolCalls),
             )
         } else {

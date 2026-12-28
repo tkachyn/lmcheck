@@ -39,6 +39,10 @@ impl Page {
         self.out.push('\n');
     }
 
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
     /// Adds text without a label.
     pub fn text(&mut self, spans: &[Span]) {
         self.labelled((PLAIN, ""), 0, spans);

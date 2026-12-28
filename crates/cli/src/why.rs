@@ -3,7 +3,10 @@
 use std::io::{IsTerminal, stderr};
 use std::path::{Path, PathBuf};
 
-use lmcheck_core::{ErrorCode, Explanation, InvalidOption, Question, Session, Trial, clean, visibly_wrong};
+use lmcheck_core::{
+    ErrorCode, Explanation, InvalidOption, Question, RunError, Session, Trial, answer_to_explain, clean,
+    visibly_wrong,
+};
 
 use crate::arguments::{Format, WhyArguments};
 use crate::output;
@@ -59,11 +62,8 @@ pub fn explain(
     let format = arguments.format.unwrap_or(if terminal.is_terminal { Format::Text } else { Format::Json });
     report::start();
     let shows_progress = stderr().is_terminal() && terminal.is_terminal;
-    let log = SearchLog::new(terminal);
-    if shows_progress {
-        let turn = question.turn.or_else(|| visibly_wrong(&session)).unwrap_or(session.turns.len());
-        log.start(session.turns.get(turn - 1), arguments.minutes());
-    }
+    let number = answer_to_explain(&session, &question).unwrap_or(session.turns.len());
+    let log = SearchLog::new(&session, number, arguments, terminal);
     let explanation = lmcheck_core::explain(&options, &session, &question, &|progress| {
         if shows_progress {
             log.add(progress);
@@ -208,6 +208,11 @@ fn text(
     page.finish()
 }
 
+/// Whether the question does not fit the session, so that nothing was searched.
+fn is_refused(error: &RunError) -> bool {
+    error.code == ErrorCode::BadSession
+}
+
 fn write_verdict(page: &mut Page, explanation: &Explanation, file: Option<&Path>) {
     let turns = explanation.turns;
     let answer = explanation.turn.map(|turn| format!("Answer {turn} of {turns}"));
@@ -221,8 +226,10 @@ fn write_verdict(page: &mut Page, explanation: &Explanation, file: Option<&Path>
         )]);
         return;
     }
-    if explanation.error.is_some() {
-        page.text(&[(STRONG, "Could not look at the session.")]);
+    if let Some(error) = &explanation.error {
+        if !is_refused(error) {
+            page.text(&[(STRONG, "Could not look at the session.")]);
+        }
         return;
     }
     let is_complete = explanation.cause.is_none();

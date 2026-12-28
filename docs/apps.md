@@ -15,6 +15,7 @@ llama-server. An address such as `http://192.168.1.20:8080` works too.
 | App | Where the address is replaced |
 | --- | --- |
 | OpenCode | In every provider of its settings with this address as `options.baseURL` |
+| Codex | In every provider of its settings with this address as `base_url`. For its own providers `ollama` and `lmstudio`, such as with `codex --oss`, in `CODEX_OSS_BASE_URL` |
 | `ollama run` and other clients of Ollama | `OLLAMA_HOST`, if the server is Ollama on its usual port |
 | Any app that takes the address as an argument or from a variable | In that argument or variable |
 

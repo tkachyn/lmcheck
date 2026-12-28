@@ -372,22 +372,26 @@ fn an_app_that_cannot_be_recorded_is_not_started() {
     );
 }
 
-/// A program that shows its settings like OpenCode, and otherwise the settings that it gets from lmcheck.
-fn fake_opencode(folder: &str, settings: &Value) -> PathBuf {
+/// A program that shows its settings if it is asked for them with the word `asked`, and otherwise what it gets from
+/// lmcheck: its arguments and one variable.
+fn fake_app(folder: &str, name: &str, asked: &str, settings: &Value, variable: &str) -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder);
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("settings.json"), settings.to_string()).unwrap();
-    let program = folder.join("opencode");
+    std::fs::write(folder.join("settings.json"), format!("{settings}\n")).unwrap();
+    let program = folder.join(name);
     if cfg!(windows) {
-        let script =
-            "@if \"%1\"==\"debug\" (type \"%~dp0settings.json\") else (set OPENCODE_CONFIG_CONTENT)\r\n";
-        std::fs::write(folder.join("opencode.cmd"), script).unwrap();
+        let script = format!(
+            "@if \"%1\"==\"{asked}\" (type \"%~dp0settings.json\") else (echo:%*& set {variable})\r\n@exit /b 0\r\n"
+        );
+        std::fs::write(folder.join(format!("{name}.cmd")), script).unwrap();
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let script = "#!/bin/sh\nif [ \"$1\" = debug ]; then cat \"$(dirname \"$0\")/settings.json\"; \
-                      else echo \"$OPENCODE_CONFIG_CONTENT\"; fi\n";
+        let script = format!(
+            "#!/bin/sh\nif [ \"$1\" = {asked} ]; then cat \"$(dirname \"$0\")/settings.json\"; \
+             else echo \"$*\"; echo \"{variable}=${variable}\"; fi\n"
+        );
         std::fs::write(&program, script).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
@@ -399,7 +403,7 @@ fn leads_only_the_right_provider_of_opencode_to_lmcheck() {
     let settings = json!({"provider": {
         "cloud": {"options": {"baseURL": "https://example.com/v1", "apiKey": "secret-key"}},
         "local": {"options": {"baseURL": "http://localhost:4567/v1"}}}});
-    let program = fake_opencode("opencode-settings", &settings);
+    let program = fake_app("opencode-settings", "opencode", "debug", &settings, "OPENCODE_CONFIG_CONTENT");
     let program = program.to_str().unwrap();
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("opencode.jsonl");
     let earlier = "{\"lmcheck_session\":1,\"server\":\"http://127.0.0.1:1\"}\n";
@@ -424,6 +428,69 @@ fn leads_only_the_right_provider_of_opencode_to_lmcheck() {
 
       cloud  https://example.com/v1
       local  http://localhost:4567/v1
+    ");
+}
+
+#[test]
+fn leads_only_the_right_provider_of_codex_to_lmcheck() {
+    let settings = json!({"id": 1, "result": {"config": {"model_provider": "my.box", "model_providers": {
+        "cloud": {"base_url": "https://example.com/v1", "experimental_bearer_token": "secret-key"},
+        "my.box": {"base_url": "http://localhost:4567/v1"}}}}});
+    let program = fake_app("codex-settings", "codex", "app-server", &settings, "CODEX_OSS_BASE_URL");
+    let program = program.to_str().unwrap();
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("codex.jsonl");
+    let record = |port: &str, arguments: &[&str]| {
+        lmcheck(&[&["record", port, "--save", file.to_str().unwrap(), "--", program], arguments].concat())
+    };
+    let outcome = record("4567", &["exec", "Hi"]);
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    // Windows puts quotes around it.
+    let given = outcome.stdout.lines().next().unwrap().replace('"', "");
+    let rest = given.strip_prefix("-c model_providers={'my.box'={base_url='http://127.0.0.1:").unwrap();
+    let (port, rest) = rest.split_once('/').unwrap();
+    assert!(port.parse::<u16>().is_ok() && port != "4567", "{given}");
+    assert_eq!(rest.trim(), "v1'}} exec Hi");
+    assert!(
+        outcome.stderr.starts_with("For this run, its provider \"my.box\" leads to lmcheck."),
+        "{}",
+        outcome.stderr
+    );
+
+    // The address of its own provider for Ollama is only in a variable.
+    let outcome = record("11434", &["--oss", "exec", "Hi"]);
+    let mut lines = outcome.stdout.lines();
+    assert_eq!(lines.next().map(str::trim), Some("--oss exec Hi"), "{}", outcome.stderr);
+    let address = lines.next().unwrap();
+    assert!(
+        address.starts_with("CODEX_OSS_BASE_URL=http://127.0.0.1:") && address.ends_with("/v1"),
+        "{address}"
+    );
+    assert!(!address.contains("11434"), "{address}");
+
+    // An address in the arguments needs nothing else.
+    let outcome = record("4568", &["-c", "model_providers.x.base_url=http://localhost:4568/v1"]);
+    assert!(
+        outcome.stderr.starts_with("For this run, the address in its arguments leads"),
+        "{}",
+        outcome.stderr
+    );
+
+    for (port, arguments) in [
+        ("11434", &["exec", "Hi"][..]),
+        ("11434", &["--oss", "--local-provider", "lmstudio"]),
+        ("4568", &["--oss"]),
+    ] {
+        let outcome = record(port, arguments);
+        assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""), "{arguments:?}");
+    }
+    assert_snapshot!(record("4568", &[]).stderr, @r"
+    error: nothing was started, because Codex has no provider with the address
+    http://127.0.0.1:4568
+
+    Its providers use these:
+
+      cloud  https://example.com/v1
+      my.box  http://localhost:4567/v1
     ");
 }
 

@@ -95,6 +95,15 @@ fn may_cut(engine: &dyn Engine) -> bool {
 pub(crate) fn added_tokens(engine: &dyn Engine, lab: &Lab, chat: &Chat) -> Result<Option<i64>, Failure> {
     // Servers add marks of their own at the start.
     const TOLERANCE: i64 = 4;
+    Ok(difference_in_tokens(engine, lab, chat)?.filter(|added| added.abs() > TOLERANCE))
+}
+
+/// The same, however small the difference is. Nothing only if it cannot be told.
+pub(crate) fn difference_in_tokens(
+    engine: &dyn Engine,
+    lab: &Lab,
+    chat: &Chat,
+) -> Result<Option<i64>, Failure> {
     // The tokens of an image are not in the prompt that the server shows.
     let has_images = chat.messages.iter().any(|message| {
         let pieces = message.get("content").and_then(Value::as_array).into_iter().flatten();
@@ -106,8 +115,7 @@ pub(crate) fn added_tokens(engine: &dyn Engine, lab: &Lab, chat: &Chat) -> Resul
     let Ok(prompt) = engine.render(chat)? else { return Ok(None) };
     let Some(shown) = engine.count(&prompt)? else { return Ok(None) };
     let Some(got) = lab.prompt_tokens(chat)? else { return Ok(None) };
-    let added = i64::try_from(got).unwrap_or(i64::MAX).saturating_sub_unsigned(shown);
-    Ok((added.abs() > TOLERANCE).then_some(added))
+    Ok(Some(i64::try_from(got).unwrap_or(i64::MAX).saturating_sub_unsigned(shown)))
 }
 
 /// The prompt as the model gets it.

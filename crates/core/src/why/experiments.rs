@@ -1,9 +1,9 @@
 //! Experiments that change more than one part of a request, or something that is not in the request at all.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::investigation::{Investigation, MAX_SEARCH, advice};
-use super::losses::{Delivery, Losses, into_last_message};
+use super::losses::{Delivery, Losses, difference_in_tokens, into_last_message};
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Rule, RuleKind, Unit};
 use super::search::minimise;
@@ -14,7 +14,7 @@ use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
 use crate::session::history::{Original, first_new_text, only_earlier, original, similar_word};
-use crate::session::role;
+use crate::session::{role, text_of};
 use crate::text::{clean, without_thoughts};
 use crate::tools::unusual_field;
 
@@ -121,6 +121,54 @@ impl Investigation<'_> {
         );
         self.conclude(CauseKind::NeverArrived, summary, advice(FixKind::Option, &text, false));
         Ok(true)
+    }
+
+    /// The first text that a program in between does not pass on as it is. Nothing if it changes every request.
+    pub(super) fn find_changed_text(&self) -> Result<Option<Unit>, Failure> {
+        const MAX_MESSAGES: usize = 12;
+        const MAX_MARKS: i64 = 4;
+        let difference = |text: &str| {
+            let messages = vec![json!({"role": "user", "content": text})];
+            let chat = Chat { messages, tools: Vec::new(), ..self.chat.clone() };
+            difference_in_tokens(self.engine, &self.lab, &chat)
+        };
+        // Servers add marks of their own to every request.
+        let usual = difference("Hi")?;
+        if usual.is_none_or(|usual| usual.abs() > MAX_MARKS) {
+            return Ok(None);
+        }
+        let is_changed = |text: &str| Ok::<_, Failure>(difference(text)? != usual);
+        let texts = self.chat.messages.iter().enumerate().rev();
+        for (index, text) in
+            texts.filter_map(|(at, message)| Some((at, text_of(message)?))).take(MAX_MESSAGES)
+        {
+            if !is_changed(&text)? {
+                continue;
+            }
+            let lines: Vec<_> = text.lines().collect();
+            let mut range = 0..lines.len();
+            while range.len() > 1 {
+                let middle = range.start + range.len() / 2;
+                let halves = [range.start..middle, middle..range.end];
+                let mut changed = None;
+                for half in halves {
+                    if is_changed(&lines.get(half.clone()).unwrap_or_default().join("\n"))? {
+                        changed = Some(half);
+                        break;
+                    }
+                }
+                // Too little changes in each half, or only both together are changed.
+                let Some(half) = changed else { break };
+                range = half;
+            }
+            let is_all = range.len() == lines.len();
+            return Ok(Some(if is_all {
+                Unit::Message(index)
+            } else {
+                Unit::Lines(index, range.start, range.end)
+            }));
+        }
+        Ok(None)
     }
 
     /// Settings that nobody sees in the request, because the server was started with them.

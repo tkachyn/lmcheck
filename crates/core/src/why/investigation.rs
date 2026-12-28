@@ -476,9 +476,14 @@ impl<'a> Investigation<'a> {
         self.judge(change.to_owned(), counts);
         if let Some(added) = added_tokens(self.engine, &self.lab, &self.chat)? {
             let amount = if added > 0 { "more" } else { "fewer" };
+            self.say(Progress::Step("looking for the text that is changed"));
+            let changed = self.find_changed_text()?.map(|unit| vec![unit]);
+            let place = changed.as_ref().map(|units| parts::names(&self.chat, units));
+            self.result.quote = changed.and_then(|units| parts::quote(&self.chat, &units));
             let summary = format!(
-                "Something between your app and the model server changes the request. The model gets {} tokens {amount} \
-                 than your app sent, and without that change it gives a good answer.",
+                "Something between your app and the model server changes {}. The model gets {} tokens {amount} than your \
+                 app sent, and without that change it gives a good answer.",
+                place.as_deref().unwrap_or("the request"),
                 added.unsigned_abs()
             );
             let text = "Look at the settings of the program between your app and the model server, or connect the app to \

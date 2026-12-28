@@ -1073,4 +1073,6 @@ fn a_server_is_known_even_if_its_name_is_left_out() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
     assert!(summary.contains("fewer than your app sent"), "{summary}");
+    assert!(summary.contains("line 1 of the last message of the user"), "{summary}");
+    assert!(explanation.quote.unwrap().contains("<listen> 8443"));
 }

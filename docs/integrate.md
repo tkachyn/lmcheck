@@ -1,4 +1,4 @@
-# Using lmcheck in an app or a script
+# Using culp in an app or a script
 
 The program is made to be started by other programs. When its output does not go to a terminal, it prints one JSON
 report on standard output. Pass the address with `--url`, which takes the same forms as the address without it:
@@ -69,7 +69,7 @@ An app that has the request of a wrong answer can have the reason looked for. It
 it sent it to `/v1/chat/completions`, and starts:
 
 ```sh
-lmcheck why request.json --server http://127.0.0.1:8080 --expected 02139 --minutes 5 --format json
+culp why request.json --server http://127.0.0.1:8080 --expected 02139 --minutes 5 --format json
 ```
 
 `--expected` or `--wrong` tells right answers from wrong ones. Leave both out if the mistake can be seen in the answer
@@ -112,5 +112,5 @@ The format has [its own JSON schema](../schema/why.v1.json).
 ## What stays the same
 
 The two JSON formats, the exit codes and the options on this page. Within a version of a format, fields and values are
-only added. The text for people can change at any time, so do not read it with a program. The Rust crate `lmcheck-core`
+only added. The text for people can change at any time, so do not read it with a program. The Rust crate `culp-core`
 is there for the program and can change with every version.

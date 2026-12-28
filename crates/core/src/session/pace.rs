@@ -97,7 +97,7 @@ pub fn why_read_again(earlier: &[Turn], turn: &Turn) -> Option<String> {
     Some(if others > 0 {
         "another request came in between and took its place in the server".to_owned()
     } else {
-        "the server did not keep what it had read; lmcheck looks for the reason".to_owned()
+        "the server did not keep what it had read; culp looks for the reason".to_owned()
     })
 }
 

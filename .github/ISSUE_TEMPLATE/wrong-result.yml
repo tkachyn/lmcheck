@@ -1,11 +1,11 @@
 name: Wrong result
-description: lmcheck named the wrong cause, missed a fault, or reported one that is not there
+description: culp named the wrong cause, missed a fault, or reported one that is not there
 body:
   - type: textarea
     id: output
     attributes:
       label: Output
-      description: What `lmcheck report` prints. It leaves out the text of your conversation; please read it once more before you post it. Please do not attach a recorded session, because it contains your files.
+      description: What `culp report` prints. It leaves out the text of your conversation; please read it once more before you post it. Please do not attach a recorded session, because it contains your files.
     validations:
       required: true
   - type: textarea
@@ -19,6 +19,6 @@ body:
     id: setup
     attributes:
       label: Setup
-      placeholder: lmcheck 0.1.0, Ollama 0.40.26, qwen3:4b, OpenCode 1.19.6, Windows 11
+      placeholder: culp 0.1.0, Ollama 0.40.26, qwen3:4b, OpenCode 1.19.6, Windows 11
     validations:
       required: true

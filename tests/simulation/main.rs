@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use lmcheck_core::Explanation;
+use culp_core::Explanation;
 
 /// A number from 0 to 1 that depends only on what is given.
 pub fn draw(what: impl Hash) -> f64 {

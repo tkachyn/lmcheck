@@ -6,7 +6,7 @@ mod made_up;
 
 use std::time::{Duration, Instant};
 
-use lmcheck_core::{CauseKind, Turn};
+use culp_core::{CauseKind, Turn};
 use made_up::{
     FakeServer, answer, call, cause, default_question, expected, explain, healthy, say, text, tool, turn,
     wrong,

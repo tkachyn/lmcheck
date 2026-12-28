@@ -2,7 +2,7 @@
   "private": true,
   "workspaces": ["packages/*"],
   "scripts": {
-    "build": "npm run build -w lmcheck && npm run build -w @lmcheck/opencode",
-    "test": "npm test -w lmcheck && npm test -w @lmcheck/opencode"
+    "build": "npm run build -w culp && npm run build -w @culp/opencode",
+    "test": "npm test -w culp && npm test -w @culp/opencode"
   }
 }

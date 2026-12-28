@@ -1,5 +1,5 @@
 {
-  "name": "lmcheck",
+  "name": "culp",
   "version": "0.1.0",
   "description": "Says what is broken or slow in a local AI model setup, why, and how to fix it",
   "keywords": ["llama.cpp", "llama-server", "ollama", "local-llm", "diagnostics"],
@@ -9,7 +9,7 @@
   "engines": { "node": ">=20" },
   "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
   "types": "./dist/index.d.ts",
-  "bin": { "lmcheck": "bin/lmcheck.js" },
+  "bin": { "culp": "bin/culp.js" },
   "files": ["dist", "bin"],
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -20,11 +20,11 @@
     "prepack": "npm run build"
   },
   "optionalDependencies": {
-    "@lmcheck/darwin-arm64": "0.1.0",
-    "@lmcheck/darwin-x64": "0.1.0",
-    "@lmcheck/linux-arm64": "0.1.0",
-    "@lmcheck/linux-x64": "0.1.0",
-    "@lmcheck/win32-x64": "0.1.0"
+    "@culp/darwin-arm64": "0.1.0",
+    "@culp/darwin-x64": "0.1.0",
+    "@culp/linux-arm64": "0.1.0",
+    "@culp/linux-x64": "0.1.0",
+    "@culp/win32-x64": "0.1.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

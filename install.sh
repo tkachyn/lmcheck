@@ -1,9 +1,9 @@
 #!/bin/sh
-# Installs lmcheck on Linux and macOS: downloads the program of the last release from GitHub, compares its checksum and
+# Installs culp on Linux and macOS: downloads the program of the last release from GitHub, compares its checksum and
 # puts it into ~/.local/bin. Nothing else is changed.
 #
-# LMCHECK_INSTALL_DIR  another folder for the program
-# LMCHECK_VERSION      a certain version, such as 0.1.0
+# CULP_INSTALL_DIR  another folder for the program
+# CULP_VERSION      a certain version, such as 0.1.0
 set -eu
 
 fail() {
@@ -28,15 +28,15 @@ main() {
   fi
 
   releases="https://github.com/tkachyn/lmcheck/releases"
-  if [ -n "${LMCHECK_VERSION:-}" ]; then
-    source="$releases/download/v${LMCHECK_VERSION#v}"
+  if [ -n "${CULP_VERSION:-}" ]; then
+    source="$releases/download/v${CULP_VERSION#v}"
   else
     source="$releases/latest/download"
   fi
   # For the test of this script.
-  source="${LMCHECK_DOWNLOAD_URL:-$source}"
-  target="${LMCHECK_INSTALL_DIR:-$HOME/.local/bin}"
-  archive="lmcheck-$system-$processor.tar.gz"
+  source="${CULP_DOWNLOAD_URL:-$source}"
+  target="${CULP_INSTALL_DIR:-$HOME/.local/bin}"
+  archive="culp-$system-$processor.tar.gz"
 
   folder="$(mktemp -d)"
   trap 'rm -rf "$folder"' EXIT
@@ -49,14 +49,14 @@ main() {
   tar -xzf "$folder/$archive" -C "$folder"
   mkdir -p "$target"
   # A program that is running cannot be overwritten, but it can be replaced.
-  mv "$folder/lmcheck" "$target/lmcheck.new"
-  chmod 755 "$target/lmcheck.new"
-  mv "$target/lmcheck.new" "$target/lmcheck"
+  mv "$folder/culp" "$target/culp.new"
+  chmod 755 "$target/culp.new"
+  mv "$target/culp.new" "$target/culp"
 
-  echo "Installed $("$target/lmcheck" --version) in $target"
+  echo "Installed $("$target/culp" --version) in $target"
   case ":$PATH:" in
     *":$target:"*) ;;
-    *) echo "This folder is not in your PATH. Add it, or run $target/lmcheck" ;;
+    *) echo "This folder is not in your PATH. Add it, or run $target/culp" ;;
   esac
 }
 

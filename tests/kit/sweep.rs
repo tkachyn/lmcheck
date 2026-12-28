@@ -1,7 +1,7 @@
 //! Runs the quick checks on every chat template in the llama.cpp checkout and writes the result to `docs/sweep.md`.
 //! Needs `tests/kit/setup.sh` to have run.
 //!
-//! Usage: `cargo run --release -p lmcheck-core --example sweep`
+//! Usage: `cargo run --release -p culp-core --example sweep`
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod server;
@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use lmcheck_core::{HttpTransport, Options, Report, Request, Transport, run_with};
+use culp_core::{HttpTransport, Options, Report, Request, Transport, run_with};
 use serde_json::Value;
 use server::{Server, kit_dir, repo_root, upstream_template};
 
@@ -122,7 +122,7 @@ random model. A finding describes the template, not the model: many models were 
 | Model not told that it is its turn | {no_turn} |
 | Time for all quick checks | median {median:.0} ms, slowest {slowest:.0} ms |
 
-Generated with `cargo run --release -p lmcheck-core --example sweep`.
+Generated with `cargo run --release -p culp-core --example sweep`.
 
 | Template | Findings |
 | --- | --- |

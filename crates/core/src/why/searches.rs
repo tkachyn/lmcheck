@@ -104,7 +104,7 @@ impl Investigation<'_> {
             // That does not make them wrong.
             let summary = format!("The mistake comes up only together with {names}.");
             let text = "Look whether this text is right. If it is, the model draws the wrong conclusion from it: ask \
-                        again with --expected and the right answer, and lmcheck can look for what helps.";
+                        again with --expected and the right answer, and culp can look for what helps.";
             return self.confirm_as(found, kind, summary, advice(FixKind::Request, text, false));
         }
         if self.lab.takes_any_form {

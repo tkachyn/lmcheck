@@ -1,7 +1,7 @@
-# lmcheck for OpenCode
+# culp for OpenCode
 
 Warns in OpenCode when the local model server you use is set up wrong, for example when the model never sees your
-tools. Works with llama-server (llama.cpp) and Ollama, and uses [lmcheck](https://github.com/tkachyn/lmcheck) for the
+tools. Works with llama-server (llama.cpp) and Ollama, and uses [culp](https://github.com/tkachyn/lmcheck) for the
 checks.
 
 ## Install
@@ -12,7 +12,7 @@ Add the plugin to `cli.json` in the folder of your OpenCode configuration, for e
 
 ```json
 {
-  "plugins": ["@lmcheck/opencode"]
+  "plugins": ["@culp/opencode"]
 }
 ```
 
@@ -35,15 +35,15 @@ Nothing is sent anywhere else. If the provider has an `apiKey`, it is sent to th
 To see all findings, run this with the address of the server and the name of the model:
 
 ```sh
-npx lmcheck http://127.0.0.1:8080 --model <name> --min-context 8192
+npx culp http://127.0.0.1:8080 --model <name> --min-context 8192
 ```
 
 ## Options
 
-`binaryPath` runs another lmcheck program instead of the one that comes with the plugin:
+`binaryPath` runs another culp program instead of the one that comes with the plugin:
 
 ```json
 {
-  "plugins": [{ "package": "@lmcheck/opencode", "options": { "binaryPath": "/usr/local/bin/lmcheck" } }]
+  "plugins": [{ "package": "@culp/opencode", "options": { "binaryPath": "/usr/local/bin/culp" } }]
 }
 ```

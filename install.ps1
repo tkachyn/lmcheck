@@ -1,8 +1,8 @@
-# Installs lmcheck on Windows: downloads the program of the last release from GitHub, compares its checksum and puts it
-# into %LOCALAPPDATA%\Programs\lmcheck, which is added to the PATH of the user.
+# Installs culp on Windows: downloads the program of the last release from GitHub, compares its checksum and puts it
+# into %LOCALAPPDATA%\Programs\culp, which is added to the PATH of the user.
 #
-# LMCHECK_INSTALL_DIR  another folder for the program. The PATH then stays as it is
-# LMCHECK_VERSION      a certain version, such as 0.1.0
+# CULP_INSTALL_DIR  another folder for the program. The PATH then stays as it is
+# CULP_VERSION      a certain version, such as 0.1.0
 & {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
@@ -12,12 +12,12 @@
 
   $releases = 'https://github.com/tkachyn/lmcheck/releases'
   $source = "$releases/latest/download"
-  if ($env:LMCHECK_VERSION) { $source = "$releases/download/v$($env:LMCHECK_VERSION -replace '^v')" }
+  if ($env:CULP_VERSION) { $source = "$releases/download/v$($env:CULP_VERSION -replace '^v')" }
   # For the test of this script.
-  if ($env:LMCHECK_DOWNLOAD_URL) { $source = $env:LMCHECK_DOWNLOAD_URL }
-  $target = Join-Path $env:LOCALAPPDATA 'Programs\lmcheck'
-  if ($env:LMCHECK_INSTALL_DIR) { $target = $env:LMCHECK_INSTALL_DIR }
-  $archive = 'lmcheck-win32-x64.zip'
+  if ($env:CULP_DOWNLOAD_URL) { $source = $env:CULP_DOWNLOAD_URL }
+  $target = Join-Path $env:LOCALAPPDATA 'Programs\culp'
+  if ($env:CULP_INSTALL_DIR) { $target = $env:CULP_INSTALL_DIR }
+  $archive = 'culp-win32-x64.zip'
 
   $folder = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid())
   New-Item -ItemType Directory $folder | Out-Null
@@ -31,13 +31,13 @@
 
     Expand-Archive "$folder\$archive" "$folder\program"
     New-Item -ItemType Directory -Force $target | Out-Null
-    Copy-Item -Force "$folder\program\lmcheck.exe" $target
+    Copy-Item -Force "$folder\program\culp.exe" $target
   } finally {
     Remove-Item -Recurse -Force $folder
   }
 
-  Write-Output "Installed $(& "$target\lmcheck.exe" --version) in $target"
-  if (-not $env:LMCHECK_INSTALL_DIR) {
+  Write-Output "Installed $(& "$target\culp.exe" --version) in $target"
+  if (-not $env:CULP_INSTALL_DIR) {
     $path = [Environment]::GetEnvironmentVariable('Path', 'User')
     if (($path -split ';') -notcontains $target) {
       [Environment]::SetEnvironmentVariable('Path', "$path;$target".TrimStart(';'), 'User')

@@ -17,13 +17,13 @@ use std::time::{Duration, Instant};
 
 use fake::{Asked, llama, recording, reply, serve};
 use serde_json::Value;
-use tool::{lmcheck, lmcheck_with_key};
+use tool::{culp, culp_with_key};
 
 /// Expects exit code 2, the error code and a report in which no check passed. Returns the report.
 fn expect_error(url: &str, extra: &[&str], code: &str) -> Value {
     let mut arguments = vec!["--url", url, "--format", "json"];
     arguments.extend(extra);
-    let outcome = lmcheck(&arguments);
+    let outcome = culp(&arguments);
     let report = outcome.report();
     assert_eq!(report["error"]["code"], code, "{report:#}");
     assert_eq!(outcome.code, 2);
@@ -129,7 +129,7 @@ fn version_that_does_not_show_prompts() {
 #[test]
 fn server_that_refuses_even_a_plain_message() {
     let broken = r#"{"error": {"code": 500, "message": "broken template", "type": "server_error"}}"#;
-    let outcome = lmcheck(&["--url", &fails_at("/apply-template", |s| llama(s, 500, broken))]);
+    let outcome = culp(&["--url", &fails_at("/apply-template", |s| llama(s, 500, broken))]);
     assert_eq!(outcome.code, 1);
     assert_eq!(outcome.report()["findings"][0]["title"], "The server rejects every request");
 }
@@ -183,11 +183,11 @@ fn key_is_sent_but_never_shown() {
         llama(stream, status, &body);
     });
     for format in ["json", "text"] {
-        let outcome = lmcheck_with_key(&["--url", &url, "--format", format], Some("s3cret-key"));
+        let outcome = culp_with_key(&["--url", &url, "--format", format], Some("s3cret-key"));
         assert_eq!(outcome.code, 1, "{}", outcome.stdout);
         assert!(!outcome.stdout.contains("s3cret") && !outcome.stderr.contains("s3cret"));
     }
-    let outcome = lmcheck_with_key(&["--url", &url], Some("s3cret\nkey"));
+    let outcome = culp_with_key(&["--url", &url], Some("s3cret\nkey"));
     assert_eq!(outcome.code, 3);
     assert!(!outcome.stderr.contains("s3cret"));
 }
@@ -255,7 +255,7 @@ fn hostile_text_is_cleaned() {
         llama(stream, 200, body);
     });
     for format in ["json", "text"] {
-        let outcome = lmcheck(&["--url", &url, "--format", format]);
+        let outcome = culp(&["--url", &url, "--format", format]);
         assert_eq!(outcome.code, 0, "{}", outcome.stdout);
         assert!(outcome.stdout.contains("evil"), "{}", outcome.stdout);
         assert!(

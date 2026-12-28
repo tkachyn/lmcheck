@@ -1,6 +1,6 @@
 //! What the program writes to standard output, except for the report as text.
 
-use lmcheck_core::{CheckInfo, CheckKind, Report, list_checks};
+use culp_core::{CheckInfo, CheckKind, Report, list_checks};
 use serde::Serialize;
 
 use crate::page::{PLAIN, Page, STRONG};

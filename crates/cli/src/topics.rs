@@ -59,7 +59,7 @@ pub fn place(id: &str) -> Option<Place> {
 
 #[cfg(test)]
 mod tests {
-    use lmcheck_core::list_checks;
+    use culp_core::list_checks;
 
     use super::{topic, topics};
 

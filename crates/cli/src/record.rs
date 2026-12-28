@@ -1,4 +1,4 @@
-//! `lmcheck record`: stands between an app and its server and writes down the session.
+//! `culp record`: stands between an app and its server and writes down the session.
 
 use std::collections::BTreeSet;
 use std::fs::File;
@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use lmcheck_core::{InvalidOption, Relay, RelayEvent, Session, Turn, clean, visibly_wrong};
+use culp_core::{InvalidOption, Relay, RelayEvent, Session, Turn, clean, visibly_wrong};
 
 use crate::app::App;
 use crate::arguments::{RecordArguments, WhyArguments};
@@ -22,7 +22,7 @@ use crate::{print, why};
 
 const USUAL_PORT: u16 = 9940;
 /// How the first line of every recorded session begins.
-const SESSION_START: &str = "{\"lmcheck_session\"";
+const SESSION_START: &str = "{\"culp_session\"";
 
 /// The last answer can still be on its way into the file when the app has ended.
 const SETTLING_TIME: Duration = Duration::from_millis(200);
@@ -227,7 +227,7 @@ fn can_replace(path: &Path) -> bool {
 /// Where a file is until it is complete enough to replace another one.
 fn draft_of(path: &Path) -> PathBuf {
     let mut draft = path.as_os_str().to_owned();
-    draft.push(".lmcheck-draft");
+    draft.push(".culp-draft");
     PathBuf::from(draft)
 }
 
@@ -254,7 +254,7 @@ fn introduce_address(url: &str) -> String {
 fn introduce_app(app: &App) -> String {
     let mut page = Page::new(Terminal::of_stderr().width);
     let text = format!(
-        "For this run, {} leads to lmcheck. No file is changed. Use {} as usual, and quit it when the model has done \
+        "For this run, {} leads to culp. No file is changed. Use {} as usual, and quit it when the model has done \
          something wrong.",
         app.replaced,
         app.name()
@@ -294,7 +294,7 @@ fn finish(
                 );
                 page.text(&[(PLAIN, &text)]);
                 page.gap();
-                page.line(&[(STRONG, &format!("  lmcheck record {}", arguments.address()))]);
+                page.line(&[(STRONG, &format!("  culp record {}", arguments.address()))]);
             }
             None => {
                 let text = format!("No answer was recorded. Does the app use the address {address}?");

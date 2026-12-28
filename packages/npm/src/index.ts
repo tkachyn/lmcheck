@@ -1,8 +1,8 @@
-import { runLmcheck } from "./run.js";
+import { runCulp } from "./run.js";
 import type { Report } from "./report.js";
 
 export type * from "./report.js";
-export { LmcheckError, type LmcheckErrorCode } from "./error.js";
+export { CulpError, type CulpErrorCode } from "./error.js";
 
 export interface CheckOptions {
   /** Address of the server, for example `http://127.0.0.1:8080`. A trailing `/v1` is accepted. */
@@ -25,7 +25,7 @@ export interface CheckOptions {
   totalTimeoutMs?: number;
   /** Ends the check early. */
   signal?: AbortSignal;
-  /** Path of the lmcheck program. Default: the one installed with this package. */
+  /** Path of the culp program. Default: the one installed with this package. */
   binaryPath?: string;
 }
 
@@ -33,7 +33,7 @@ export interface CheckOptions {
  * Checks the server once.
  *
  * A server that cannot be checked is a result, not an exception: the report then has an `error`. The promise is
- * rejected with an `LmcheckError` if the program could not run, and with the reason of `signal` if that ended the call.
+ * rejected with a `CulpError` if the program could not run, and with the reason of `signal` if that ended the call.
  */
 export async function check(options: CheckOptions): Promise<Report> {
   const args = ["--format", "json", `--url=${options.url}`];
@@ -43,7 +43,7 @@ export async function check(options: CheckOptions): Promise<Report> {
   if (options.minContext !== undefined) args.push(`--min-context=${options.minContext}`);
   if (options.timeoutMs !== undefined) args.push(`--timeout-ms=${options.timeoutMs}`);
   if (options.tools !== undefined) args.push("--tools=-");
-  return runLmcheck({
+  return runCulp({
     args,
     input: options.tools === undefined ? "" : JSON.stringify(options.tools),
     apiKey: options.apiKey,

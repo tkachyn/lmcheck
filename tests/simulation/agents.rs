@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use lmcheck_core::{CauseKind, Explanation, Options, Question, explain_with};
+use culp_core::{CauseKind, Explanation, Options, Question, explain_with};
 use serde_json::{Value, json};
 
 use crate::made_up::{FakeServer, answer, call, default_question, healthy, session, text, tool};

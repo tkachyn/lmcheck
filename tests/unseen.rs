@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 use server::{Server, kit_dir, post};
-use tool::lmcheck;
+use tool::culp;
 
 /// Fewer would say little about false alarms.
 const HEALTHY: usize = 30;
@@ -141,7 +141,7 @@ fn count(server: &Server) -> BTreeSet<&'static str> {
 
 /// What the program finds, including faults that it reports as a consequence of another one.
 fn checked(server: &Server) -> BTreeSet<&'static str> {
-    let report = lmcheck(&["--url", &server.url()]).report();
+    let report = culp(&["--url", &server.url()]).report();
     assert_eq!(report["error"], Value::Null);
     let findings = report["findings"].as_array().unwrap();
     let ids = findings

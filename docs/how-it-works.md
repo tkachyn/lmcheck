@@ -1,12 +1,12 @@
-# How `lmcheck why` finds a cause
+# How `culp why` finds a cause
 
 A model picks its words partly by chance. One wrong answer proves little, and so does one good answer after a change. So
-lmcheck counts: it lets the model answer several times before and after each change.
+culp counts: it lets the model answer several times before and after each change.
 
 1. **Repeat.** It sends the request of the wrong answer again, unchanged, usually 5 times. If the mistake does not come
    back often enough to tell a difference, it says so and stops.
 2. **Compare.** It finds out which parts of the request reached the model. llama-server and Ollama show the prompt that
-   they build. For any other server, lmcheck makes parts of the request longer and looks whether the reported length of
+   they build. For any other server, culp makes parts of the request longer and looks whether the reported length of
    the prompt grows. This step needs no luck: a part is lost if the prompt stays the same whatever that part contains.
 3. **Deliver.** If something was lost, it looks for a way to get it to the model, checks that everything then arrives,
    and counts again.
@@ -21,7 +21,7 @@ lmcheck counts: it lets the model answer several times before and after each cha
    that an answer in words is allowed. Then it asks the model to call a tool, because a change after which no tool is
    called any more would be no fix.
 7. **Put the right words there.** Without a wrong rule, a model often makes another mistake, because it then has no rule
-   at all. So lmcheck looks where the words of the wrong answer stand in the conversation, and writes what you expected in
+   at all. So culp looks where the words of the wrong answer stand in the conversation, and writes what you expected in
    their place. If the model then gets it right, and does not write the wrong word any more once that text is left out,
    it took its answer from there.
 8. **Confirm.** What the search has found is counted once more, and only that count is shown.
@@ -34,7 +34,7 @@ lmcheck counts: it lets the model answer several times before and after each cha
      text that says nothing, once as long as before and once a quarter as long.
    - The unchanged request, sent once more at the end, must still go wrong.
    - A row of a table is not wrong because the model took its answer from there. If the right answer is in another row
-     of the same table, lmcheck says that the two were mixed up, and goes on searching.
+     of the same table, culp says that the two were mixed up, and goes on searching.
 
 A change counts only if a difference that large would come up by luck in less than 1 of 100 cases (Fisher's exact
 test, one-sided). 5 wrong answers of 5 against 0 of 5 is enough. If a change helps, but not every time, it gets
@@ -55,9 +55,9 @@ because every look would be another chance for luck. A change that only replaces
   that arrives as text is recognised without help. For everything else, say which word should be in the answer or should
   not. Whether a program that the model wrote is correct cannot be judged.
 - Some changes help every model, such as repeating the instructions in the last message, or asking the question alone. If
-  only such a change helps, lmcheck shows it without calling it the cause.
-- "lmcheck cannot tell" is a possible result. The model is blamed only if a larger one on the same server gives a good
-  answer to the same request. lmcheck can try that on Ollama.
+  only such a change helps, culp shows it without calling it the cause.
+- "culp cannot tell" is a possible result. The model is blamed only if a larger one on the same server gives a good
+  answer to the same request. culp can try that on Ollama.
 
 ## How often it names a wrong cause
 
@@ -69,7 +69,7 @@ not every time with it. Some have no fault that could be found. The test fails i
 cause. Real models are less regular than these, so the next section counts more.
 
 [Another test](../tests/reported.rs) rebuilds 40 faults that people reported for real servers and apps, such as Ollama,
-llama.cpp, vLLM, LiteLLM and Cline, with a link to each report. For about a third of them lmcheck cannot tell the cause.
+llama.cpp, vLLM, LiteLLM and Cline, with a link to each report. For about a third of them culp cannot tell the cause.
 Six of them led it to a wrong one when they were first tried.
 
 ## How often it finds the cause
@@ -87,9 +87,9 @@ checks do not catch them. These are the results of the first try, before anythin
 | 5 | 4 of 16, and 4 more in part | 4 | 4 | 0 of 6 |
 | 6 | 7 of 16, and 2 more in part | 3 | 4 | 0 of 6 |
 
-In 11 of the 15 wrong results of the first three sets, lmcheck blamed the model because nothing else had helped. It does
-not do that any more: it says that it cannot tell. lmcheck was extended after each set, so only a new set can be a test.
-Sets 5 and 6 also had two sessions each without a fault in which the model was too weak for the task. lmcheck named a
+In 11 of the 15 wrong results of the first three sets, culp blamed the model because nothing else had helped. It does
+not do that any more: it says that it cannot tell. culp was extended after each set, so only a new set can be a test.
+Sets 5 and 6 also had two sessions each without a fault in which the model was too weak for the task. culp named a
 wrong cause in one of these four. The faults of set 6 are rebuilt from reports of users. The sets are small, and no sample of what goes wrong in practice.
 
 ## Time
@@ -100,12 +100,12 @@ after `--minutes`, and shows what it knows by then.
 
 ## What is stored
 
-`lmcheck record` keeps the last session in one file on this computer, `~/.local/state/lmcheck/last-session.jsonl` on
-Linux, `~/Library/Application Support/lmcheck/` on macOS and `%LOCALAPPDATA%\lmcheck\` on Windows. It contains the whole
+`culp record` keeps the last session in one file on this computer, `~/.local/state/culp/last-session.jsonl` on
+Linux, `~/Library/Application Support/culp/` on macOS and `%LOCALAPPDATA%\culp\` on Windows. It contains the whole
 conversation, so also the files that your agent has read. On Linux and macOS only your account can read it. Keys and other
 headers are not kept. The next recording replaces it; delete it at any time.
 
-Next to it are the last result of `lmcheck why`, for `lmcheck report`, and the last corrected chat template or
+Next to it are the last result of `culp why`, for `culp report`, and the last corrected chat template or
 Modelfile if there was one.
 
-lmcheck talks only to the server that you name. The recorder listens on this computer only.
+culp talks only to the server that you name. The recorder listens on this computer only.

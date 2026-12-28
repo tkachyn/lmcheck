@@ -2,7 +2,7 @@
 <rect width="704" height="500" rx="8" fill="#0d1117"/>
 <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" fill="#e6edf3">
 <text x="20.0" y="34.4" textLength="8.4" fill="#9198a1" xml:space="preserve">$</text>
-<text x="36.8" y="34.4" textLength="92.4" font-weight="600" xml:space="preserve">lmcheck why</text>
+<text x="36.8" y="34.4" textLength="67.2" font-weight="600" xml:space="preserve">culp why</text>
 <text x="20.0" y="74.4" textLength="646.8" font-weight="600" xml:space="preserve">Answer 2 of 2: the model called write, but the call arrived as ordinary text.</text>
 <text x="20.0" y="114.4" textLength="25.2" font-weight="600" xml:space="preserve">Why</text>
 <text x="78.8" y="114.4" textLength="579.6" xml:space="preserve">Your system prompt, 4 of 10 tools and 4 parts of the tool definitions</text>

@@ -1,4 +1,4 @@
-//! Runs `lmcheck record` until the test is done with it.
+//! Runs `culp record` until the test is done with it.
 #![allow(dead_code, clippy::unwrap_used, clippy::panic)]
 
 #[cfg(unix)]
@@ -19,7 +19,7 @@ impl Recorder {
     /// Records what goes to the server at `url` into a new file with this name.
     pub fn start(url: &str, name: &str) -> Self {
         let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.jsonl"));
-        let mut child = Command::new(env!("CARGO_BIN_EXE_lmcheck"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_culp"))
             .args(["record", url, "--port", "0", "--save", file.to_str().unwrap()])
             .stderr(Stdio::piped())
             .spawn()
@@ -27,7 +27,7 @@ impl Recorder {
         let mut lines = BufReader::new(child.stderr.take().unwrap());
         let port = loop {
             let mut line = String::new();
-            assert!(lines.read_line(&mut line).unwrap() > 0, "lmcheck record ended");
+            assert!(lines.read_line(&mut line).unwrap() > 0, "culp record ended");
             if let Some(address) = line.trim().strip_prefix("http://127.0.0.1:") {
                 break address.trim_end_matches("/v1").parse().unwrap();
             }
@@ -43,7 +43,7 @@ impl Recorder {
     pub fn wait_for(&mut self, text: &str) -> String {
         loop {
             let mut line = String::new();
-            assert!(self.lines.read_line(&mut line).unwrap() > 0, "lmcheck record ended");
+            assert!(self.lines.read_line(&mut line).unwrap() > 0, "culp record ended");
             if line.contains(text) {
                 return line;
             }

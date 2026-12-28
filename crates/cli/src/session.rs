@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use lmcheck_core::{
+use culp_core::{
     InvalidOption, Pace, Session, Turn, clean, group, visible_mistake, visibly_wrong, why_read_again,
 };
 use serde_json::Value;
@@ -37,7 +37,7 @@ pub fn last_session() -> Result<PathBuf, InvalidOption> {
     } else {
         folder("XDG_STATE_HOME").or_else(|| Some(folder("HOME")?.join(".local/state")))
     };
-    base.map(|base| base.join("lmcheck").join(FILE_NAME))
+    base.map(|base| base.join("culp").join(FILE_NAME))
         .ok_or_else(|| InvalidOption::new("found no folder for the session; name a file with --save"))
 }
 
@@ -65,7 +65,7 @@ pub fn cannot_write(path: &Path, error: &std::io::Error) -> InvalidOption {
 
 /// The command that explains an answer. `file` is given if it is not the last session.
 pub fn why_command(answer: Option<usize>, file: Option<&Path>) -> String {
-    let mut command = "lmcheck why".to_owned();
+    let mut command = "culp why".to_owned();
     if let Some(answer) = answer {
         command += &format!(" {answer}");
     }
@@ -243,7 +243,7 @@ fn write_groups<'a>(
     }
 }
 
-/// The answer that `lmcheck why` looks at, before the search.
+/// The answer that `culp why` looks at, before the search.
 pub fn chosen(session: &Session, number: usize, width: usize) -> String {
     let mut page = Page::new(width);
     let Some(turn) = session.turns.get(number - 1) else { return String::new() };

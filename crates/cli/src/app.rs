@@ -1,4 +1,4 @@
-//! Starts an app so that it reaches its server through lmcheck.
+//! Starts an app so that it reaches its server through culp.
 //!
 //! The address is replaced only where the app already uses this server. Nothing that would go elsewhere, such as a key
 //! for a service in the internet, is sent here. The files of the app stay as they are.
@@ -10,7 +10,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use lmcheck_core::{InvalidOption, clean};
+use culp_core::{InvalidOption, clean};
 use serde_json::{Map, Value, json};
 
 /// Names of this computer in an address. Clients of Ollama also accept 0.0.0.0.
@@ -37,7 +37,7 @@ pub struct App {
     program: OsString,
     arguments: Vec<OsString>,
     variables: Vec<(OsString, OsString)>,
-    /// What leads to lmcheck instead of the server, for a sentence.
+    /// What leads to culp instead of the server, for a sentence.
     pub replaced: String,
 }
 
@@ -180,7 +180,7 @@ impl App {
         }
         if std::env::var_os(OPENCODE_VARIABLE).is_some_and(|value| !value.is_empty()) {
             return Err(InvalidOption::new(format!(
-                "nothing was started, because lmcheck needs the variable\n{OPENCODE_VARIABLE}, which is already set"
+                "nothing was started, because culp needs the variable\n{OPENCODE_VARIABLE}, which is already set"
             )));
         }
         let names: Vec<_> = changes.keys().map(|id| format!("its provider \"{}\"", clean(id, 60))).collect();
@@ -193,7 +193,7 @@ impl App {
         let failed = |reason: &str| {
             InvalidOption::new(format!(
                 "nothing was started, because `opencode debug config` {reason}\n\n\
-                 Run this, and set the address it shows in OpenCode:\n\n  lmcheck record {server}"
+                 Run this, and set the address it shows in OpenCode:\n\n  culp record {server}"
             ))
         };
         let mut command = |program: &OsStr| {
@@ -246,9 +246,9 @@ impl App {
         };
         if !is_oss && !is_in_arguments && !names_provider && words.iter().any(is_profile) {
             return Err(InvalidOption::new(format!(
-                "nothing was started, because lmcheck does not see which provider a\nprofile of Codex uses\n\n\
+                "nothing was started, because culp does not see which provider a\nprofile of Codex uses\n\n\
                  Name the provider in the command too:\n\n  \
-                 lmcheck record {server} -- codex -c model_provider=NAME --profile ..."
+                 culp record {server} -- codex -c model_provider=NAME --profile ..."
             )));
         }
         let settings = self.codex_settings(server, &overrides)?;
@@ -274,7 +274,7 @@ impl App {
                 return Err(InvalidOption::new(format!(
                     "nothing was started, because the base_url of the provider \"{}\"\ncontains a key, which others on \
                      this computer could see\n\n\
-                     Run this, and set the address it shows in Codex:\n\n  lmcheck record {server}",
+                     Run this, and set the address it shows in Codex:\n\n  culp record {server}",
                     clean(id, 60)
                 )));
             }
@@ -307,7 +307,7 @@ impl App {
             return Err(InvalidOption::new(format!(
                 "nothing was started, because Codex would use its provider \"{}\",\nbut {server} is the address of {}\n\n\
                  Choose that one for this run, with its name in place of NAME:\n\n  \
-                 lmcheck record {server} -- codex -c model_provider=NAME",
+                 culp record {server} -- codex -c model_provider=NAME",
                 clean(used, 60),
                 names.join(" and ")
             )));
@@ -328,7 +328,7 @@ impl App {
         let mut child = spawn(&self.program, &mut command).map_err(|error| self.cannot_start(&error))?;
         let requests = [
             json!({"id": 0, "method": "initialize", "params":
-                {"clientInfo": {"name": "lmcheck", "version": env!("CARGO_PKG_VERSION")}}}),
+                {"clientInfo": {"name": "culp", "version": env!("CARGO_PKG_VERSION")}}}),
             json!({"method": "initialized"}),
             json!({"id": 1, "method": "config/read", "params": {}}),
         ];
@@ -358,7 +358,7 @@ impl App {
         settings.ok_or_else(|| {
             InvalidOption::new(format!(
                 "nothing was started, because `codex app-server` did not show the settings\n\n\
-                 Run this, and set the address it shows in Codex:\n\n  lmcheck record {server}"
+                 Run this, and set the address it shows in Codex:\n\n  culp record {server}"
             ))
         })
     }
@@ -492,15 +492,15 @@ pub fn in_shell(words: &[OsString]) -> String {
 fn unknown_address(name: &str, words: &[OsString], server: &str) -> InvalidOption {
     let command = in_shell(words);
     let command = if cfg!(windows) {
-        format!("$env:OPENAI_BASE_URL = \"{server}/v1\"\n  lmcheck record {server} -- {command}")
+        format!("$env:OPENAI_BASE_URL = \"{server}/v1\"\n  culp record {server} -- {command}")
     } else {
-        format!("OPENAI_BASE_URL={server}/v1 \\\n    lmcheck record {server} -- {command}")
+        format!("OPENAI_BASE_URL={server}/v1 \\\n    culp record {server} -- {command}")
     };
     InvalidOption::new(format!(
-        "nothing was started, because lmcheck does not see where {name} gets the\naddress of the server from\n\n\
-         If {name} takes it as an argument or from a variable, set it as usual.\nlmcheck replaces it for this run:\n\n  \
+        "nothing was started, because culp does not see where {name} gets the\naddress of the server from\n\n\
+         If {name} takes it as an argument or from a variable, set it as usual.\nculp replaces it for this run:\n\n  \
          {command}\n\n\
-         Otherwise run this, and set the address it shows in {name}:\n\n  lmcheck record {server}"
+         Otherwise run this, and set the address it shows in {name}:\n\n  culp record {server}"
     ))
 }
 

@@ -204,6 +204,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "culp"
+version = "0.1.0"
+dependencies = [
+ "anstream",
+ "anstyle",
+ "clap",
+ "ctrlc",
+ "culp-core",
+ "insta",
+ "serde",
+ "serde_json",
+ "terminal_size",
+]
+
+[[package]]
+name = "culp-core"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "dispatch2"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -373,31 +398,6 @@ name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
-
-[[package]]
-name = "lmcheck"
-version = "0.1.0"
-dependencies = [
- "anstream",
- "anstyle",
- "clap",
- "ctrlc",
- "insta",
- "lmcheck-core",
- "serde",
- "serde_json",
- "terminal_size",
-]
-
-[[package]]
-name = "lmcheck-core"
-version = "0.1.0"
-dependencies = [
- "schemars",
- "serde",
- "serde_json",
- "ureq",
-]
 
 [[package]]
 name = "log"

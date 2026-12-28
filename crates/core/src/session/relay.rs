@@ -25,8 +25,7 @@ const CONNECT_TIME: Duration = Duration::from_secs(10);
 /// For what the server says about itself.
 const ABOUT_TIME: Duration = Duration::from_secs(10);
 const MAX_ABOUT: u64 = 8 * 1024 * 1024;
-const SEARCHED: &str =
-    "the server has searched the web for the answer, and lmcheck does not see what it found";
+const SEARCHED: &str = "the server has searched the web for the answer, and culp does not see what it found";
 /// How often a waiting thread looks whether the answer is complete.
 const WATCH_INTERVAL: Duration = Duration::from_millis(200);
 
@@ -112,7 +111,7 @@ impl Recorded {
 }
 
 fn parse(body: &[u8]) -> Result<Value, String> {
-    serde_json::from_slice(body).map_err(|_| "it is not in a form that lmcheck can read".to_owned())
+    serde_json::from_slice(body).map_err(|_| "it is not in a form that culp can read".to_owned())
 }
 
 /// An answer of the relay itself, for a request that it cannot pass on.
@@ -184,7 +183,7 @@ impl Relay {
             && responses::chat_path(path).is_none()
             && OTHER_FORMS.iter().any(|form| path.ends_with(form))
         {
-            let reason = "lmcheck can only explain /v1/chat/completions, /v1/responses and /api/chat";
+            let reason = "culp can only explain /v1/chat/completions, /v1/responses and /api/chat";
             watch(RelayEvent::NotRecorded { path, reason });
         }
         let started = Instant::now();
@@ -317,7 +316,7 @@ fn json_of(reply: &[u8]) -> Option<Value> {
 impl Upstream {
     fn send(&self, head: &Head, body: &[u8]) -> Result<TcpStream, Rejection> {
         let failed = |error: &std::io::Error| {
-            let text = format!("lmcheck could not reach the server at {}:{}: {error}", self.host, self.port);
+            let text = format!("culp could not reach the server at {}:{}: {error}", self.host, self.port);
             Rejection("502 Bad Gateway", text)
         };
         let addresses = (self.host.as_str(), self.port).to_socket_addrs().map_err(|error| failed(&error))?;
@@ -365,11 +364,11 @@ impl Head {
 
 impl Rejection {
     fn bad_request(text: &str) -> Self {
-        Self("400 Bad Request", format!("lmcheck: {text}"))
+        Self("400 Bad Request", format!("culp: {text}"))
     }
 
     fn write(&self, mut app: &TcpStream) {
-        let body = json!({"error": {"message": self.1, "type": "lmcheck"}}).to_string();
+        let body = json!({"error": {"message": self.1, "type": "culp"}}).to_string();
         let head = format!(
             "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             self.0,
@@ -389,7 +388,7 @@ fn check_origin(head: &Head) -> Result<(), Rejection> {
     if ["127.0.0.1", "[::1]", "localhost", ""].contains(&name.to_ascii_lowercase().as_str()) {
         Ok(())
     } else {
-        Err(Rejection("403 Forbidden", "lmcheck accepts requests for this computer only".to_owned()))
+        Err(Rejection("403 Forbidden", "culp accepts requests for this computer only".to_owned()))
     }
 }
 
@@ -438,7 +437,7 @@ fn read_body(reader: &mut impl BufRead, mut app: &TcpStream, head: &Head) -> Res
     let length: u64 =
         length.parse().map_err(|_| Rejection::bad_request("the request has no valid length"))?;
     if length > MAX_BODY {
-        return Err(Rejection("413 Content Too Large", "lmcheck: the request is too large".to_owned()));
+        return Err(Rejection("413 Content Too Large", "culp: the request is too large".to_owned()));
     }
     let mut body = Vec::new();
     reader.take(length).read_to_end(&mut body).map_err(|_| broken())?;

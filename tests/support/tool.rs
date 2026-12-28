@@ -12,20 +12,20 @@ pub struct Outcome {
     pub stderr: String,
 }
 
-pub fn lmcheck(arguments: &[&str]) -> Outcome {
+pub fn culp(arguments: &[&str]) -> Outcome {
     run(arguments, None, "")
 }
 
 /// Keeps its files in a folder of its own, so that other tests do not replace them.
-pub fn lmcheck_in(folder: &str, arguments: &[&str]) -> Outcome {
+pub fn culp_in(folder: &str, arguments: &[&str]) -> Outcome {
     run_in(&format!("{}/{folder}", env!("CARGO_TARGET_TMPDIR")), arguments, None, "")
 }
 
-pub fn lmcheck_with_key(arguments: &[&str], key: Option<&str>) -> Outcome {
+pub fn culp_with_key(arguments: &[&str], key: Option<&str>) -> Outcome {
     run(arguments, key, "")
 }
 
-pub fn lmcheck_with_input(arguments: &[&str], input: &str) -> Outcome {
+pub fn culp_with_input(arguments: &[&str], input: &str) -> Outcome {
     run(arguments, None, input)
 }
 
@@ -34,14 +34,14 @@ fn run(arguments: &[&str], key: Option<&str>, input: &str) -> Outcome {
 }
 
 fn run_in(home: &str, arguments: &[&str], key: Option<&str>, input: &str) -> Outcome {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_lmcheck"));
-    command.args(arguments).env_remove("LMCHECK_API_KEY");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_culp"));
+    command.args(arguments).env_remove("CULP_API_KEY");
     // The last session of the person who runs the tests must stay as it is.
     for folder in ["XDG_STATE_HOME", "LOCALAPPDATA", "HOME"] {
         command.env(folder, home);
     }
     if let Some(key) = key {
-        command.env("LMCHECK_API_KEY", key);
+        command.env("CULP_API_KEY", key);
     }
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().unwrap();

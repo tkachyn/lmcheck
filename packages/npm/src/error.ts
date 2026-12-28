@@ -1,4 +1,4 @@
-export type LmcheckErrorCode =
+export type CulpErrorCode =
   /** There is no program for this operating system and processor, or it was not installed. */
   | "not-installed"
   /** An option is not usable. The message says which one. */
@@ -8,11 +8,11 @@ export type LmcheckErrorCode =
   /** The program could not be started, or ended without a report. */
   | "failed";
 
-export class LmcheckError extends Error {
-  override readonly name = "LmcheckError";
+export class CulpError extends Error {
+  override readonly name = "CulpError";
 
   constructor(
-    readonly code: LmcheckErrorCode,
+    readonly code: CulpErrorCode,
     message: string,
     options?: ErrorOptions,
   ) {

@@ -1,6 +1,6 @@
 # Drafts of bug reports
 
-Faults in other projects that were found while building lmcheck. These are drafts: nothing has been sent. Before sending
+Faults in other projects that were found while building culp. These are drafts: nothing has been sent. Before sending
 one, search the project's issues for the same report and try the steps again with the current version.
 
 | Draft | Project | Tried with |

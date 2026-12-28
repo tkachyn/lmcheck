@@ -29,14 +29,14 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo build --release --locked -p lmcheck --target ${{ matrix.target }}
+      - run: cargo build --release --locked -p culp --target ${{ matrix.target }}
       - run: |
-          program=target/${{ matrix.target }}/release/lmcheck
+          program=target/${{ matrix.target }}/release/culp
           if [ "$RUNNER_OS" = Windows ]; then program="$program.exe"; fi
           node packages/npm/scripts/platform-package.mjs ${{ matrix.platform }} "$program" platform
           cd platform && npm pack
       - if: matrix.platform != 'darwin-x64'
-        run: platform/bin/lmcheck --version
+        run: platform/bin/culp --version
       - uses: actions/upload-artifact@v4
         with:
           name: npm-${{ matrix.platform }}
@@ -45,7 +45,7 @@ jobs:
       - run: |
           mkdir archive
           cp platform/bin/* README.md LICENSE archive/
-          name=lmcheck-${{ matrix.platform }}
+          name=culp-${{ matrix.platform }}
           if [ "$RUNNER_OS" = Windows ]; then
             (cd archive && 7z a -bd "../$name.zip" .)
           else
@@ -54,5 +54,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: archive-${{ matrix.platform }}
-          path: lmcheck-*
+          path: culp-*
           if-no-files-found: error

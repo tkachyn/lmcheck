@@ -7,50 +7,50 @@ use std::time::Duration;
 use clap::builder::{NonEmptyStringValueParser, Styles};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
-use lmcheck_core::{EngineChoice, InvalidOption, Options, Question, clean};
+use culp_core::{EngineChoice, InvalidOption, Options, Question, clean};
 use serde_json::Value;
 
 use crate::app::in_shell;
 use crate::page::{FAULT, STRONG};
 use crate::text::is_this_computer;
 
-const API_KEY_VARIABLE: &str = "LMCHECK_API_KEY";
+const API_KEY_VARIABLE: &str = "CULP_API_KEY";
 const DEFAULT_RUNS: u32 = 5;
 const DEFAULT_MINUTES: u64 = 15;
 const MAX_TOOLS_FILE: u64 = 16 * 1024 * 1024;
 
 /// The three things to do, for the help and for someone who types only the name of the program.
 pub const OVERVIEW: &str =
-    "  \u{1b}[1mlmcheck record 11434 -- opencode\u{1b}[0m  start your app and write down its answers
-  \u{1b}[1mlmcheck why\u{1b}[0m                       find out why one of them was wrong
-  \u{1b}[1mlmcheck 11434 --model qwen3:4b\u{1b}[0m    check only the server, without an app
+    "  \u{1b}[1mculp record 11434 -- opencode\u{1b}[0m  start your app and write down its answers
+  \u{1b}[1mculp why\u{1b}[0m                       find out why one of them was wrong
+  \u{1b}[1mculp 11434 --model qwen3:4b\u{1b}[0m    check only the server, without an app
 
 11434 is the usual port of Ollama. llama-server uses 9931, older versions 8080.";
 
 /// Shown by the errors about an address.
-const EXAMPLES: &str = "  \u{1b}[1mlmcheck 9931\u{1b}[0m                    llama-server
-  \u{1b}[1mlmcheck 11434 --model qwen3:4b\u{1b}[0m  Ollama";
+const EXAMPLES: &str = "  \u{1b}[1mculp 9931\u{1b}[0m                    llama-server
+  \u{1b}[1mculp 11434 --model qwen3:4b\u{1b}[0m  Ollama";
 
 const HELP: &str = "{about}\n\n{before-help}{all-args}{after-help}";
 
 const COMMAND_HELP: &str = "{about}\n\n{usage-heading} {usage}\n\n{all-args}{after-help}";
 
 const RECORD_HELP: &str = "\
-Your app talks to lmcheck, and lmcheck passes everything on to the server and
+Your app talks to culp, and culp passes everything on to the server and
 back. It keeps the requests and answers in a file on this computer, but no keys.
 
-With an app after --, lmcheck starts it and replaces the address of the server
+With an app after --, culp starts it and replaces the address of the server
 for this run: in the settings of OpenCode and Codex, in the arguments of the app
 and in the variables it gets. Its files are not changed. The exit code is that
 of the app.
 
-Without an app, set the address that lmcheck shows in your app, and press
+Without an app, set the address that culp shows in your app, and press
 Ctrl-C here when you are done.
 
-  \u{1b}[1mlmcheck record 11434 -- opencode\u{1b}[0m
-  \u{1b}[1mlmcheck record 11434 -- codex --oss\u{1b}[0m
-  \u{1b}[1mlmcheck record 11434 -- ollama run qwen3:4b\u{1b}[0m
-  \u{1b}[1mlmcheck record 9931\u{1b}[0m";
+  \u{1b}[1mculp record 11434 -- opencode\u{1b}[0m
+  \u{1b}[1mculp record 11434 -- codex --oss\u{1b}[0m
+  \u{1b}[1mculp record 11434 -- ollama run qwen3:4b\u{1b}[0m
+  \u{1b}[1mculp record 9931\u{1b}[0m";
 
 const WHY_HELP: &str = "\
 It sends the same request to the server again to see how often the answer is
@@ -64,7 +64,7 @@ changed.
   3  bad arguments";
 
 const AFTER_HELP: &str = "\u{1b}[1mEnvironment:\u{1b}[0m
-  \u{1b}[1mLMCHECK_API_KEY\u{1b}[0m        Key for the server, sent as a bearer token
+  \u{1b}[1mCULP_API_KEY\u{1b}[0m        Key for the server, sent as a bearer token
 
 \u{1b}[1mExit codes:\u{1b}[0m
   0  no fault found
@@ -78,12 +78,12 @@ const STYLES: Styles =
 /// Finds out why a local AI model gives wrong answers.
 #[derive(Debug, Parser)]
 #[command(
-    name = "lmcheck",
-    bin_name = "lmcheck",
+    name = "culp",
+    bin_name = "culp",
     version,
     styles = STYLES,
     max_term_width = 79,
-    override_usage = "lmcheck <ADDRESS> [OPTIONS]",
+    override_usage = "culp <ADDRESS> [OPTIONS]",
     help_template = HELP,
     before_help = OVERVIEW,
     after_help = AFTER_HELP,
@@ -151,15 +151,15 @@ pub struct Arguments {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Write down what an app and its model server say to each other
-    #[command(override_usage = "lmcheck record <ADDRESS> [OPTIONS] [-- <APP>...]")]
+    #[command(override_usage = "culp record <ADDRESS> [OPTIONS] [-- <APP>...]")]
     #[command(help_template = COMMAND_HELP, after_help = RECORD_HELP)]
     Record(RecordArguments),
     /// Find out why the model gave a wrong answer, and try to correct it
-    #[command(override_usage = "lmcheck why [ANSWER] [SESSION] [OPTIONS]")]
+    #[command(override_usage = "culp why [ANSWER] [SESSION] [OPTIONS]")]
     #[command(help_template = COMMAND_HELP, after_help = WHY_HELP)]
     Why(WhyArguments),
-    /// Print the last result of lmcheck why as Markdown for a bug report, without the conversation
-    #[command(override_usage = "lmcheck report", help_template = COMMAND_HELP)]
+    /// Print the last result of culp why as Markdown for a bug report, without the conversation
+    #[command(override_usage = "culp report", help_template = COMMAND_HELP)]
     Report(ReportArguments),
 }
 
@@ -179,7 +179,7 @@ pub struct RecordArguments {
     #[arg(last = true, value_name = "APP")]
     pub app: Vec<OsString>,
 
-    /// Port for your app [default: 9940, or any free one if lmcheck starts the app]
+    /// Port for your app [default: 9940, or any free one if culp starts the app]
     #[arg(long, value_name = "PORT")]
     pub port: Option<u16>,
 
@@ -194,7 +194,7 @@ pub struct RecordArguments {
 
 #[derive(Debug, Args)]
 pub struct WhyArguments {
-    /// Number of the answer, as lmcheck record shows it [default: the first that is visibly wrong after your last question]
+    /// Number of the answer, as culp record shows it [default: the first that is visibly wrong after your last question]
     answer: Option<PathBuf>,
 
     /// A recorded session, or one chat request as JSON [default: the last session]
@@ -273,7 +273,7 @@ impl Arguments {
             (None, None) => Err(InvalidOption::new(format!(
                 "no address given\n\n{EXAMPLES}\n\nThese are the usual ports. Older versions of\n\
                  llama-server use 8080. Each server prints its address\n\
-                 when it starts. `ollama list` shows the models.\n\nMore: lmcheck --help"
+                 when it starts. `ollama list` shows the models.\n\nMore: culp --help"
             ))),
         }
     }
@@ -395,18 +395,18 @@ pub fn unknown_word(word: &str) -> InvalidOption {
     InvalidOption::new(format!("'{}' is neither a command nor an address\n\n{OVERVIEW}", clean(word, 60)))
 }
 
-/// The command with `--` in front of the app, if that is what is missing from a call of `lmcheck record`.
+/// The command with `--` in front of the app, if that is what is missing from a call of `culp record`.
 pub fn with_dashes(error: &clap::Error) -> Option<String> {
     let words: Vec<_> = std::env::args_os().skip(1).collect();
     if error.kind() != ErrorKind::UnknownArgument || words.first()? != "record" {
         return None;
     }
     let Some(ContextValue::String(unexpected)) = error.get(ContextKind::InvalidArg) else { return None };
-    // An option of the app comes after its name, so an option in this place is one that lmcheck does not have.
+    // An option of the app comes after its name, so an option in this place is one that culp does not have.
     let start = words.iter().position(|word| word == unexpected.as_str()).filter(|start| *start > 1)?;
     let (own, app) = words.split_at(start);
     let is_app = !unexpected.starts_with('-') && !own.iter().any(|word| word == "--");
-    is_app.then(|| format!("lmcheck {} -- {}", in_shell(own), in_shell(app)))
+    is_app.then(|| format!("culp {} -- {}", in_shell(own), in_shell(app)))
 }
 
 /// Whether the first word can be the start of a command line.

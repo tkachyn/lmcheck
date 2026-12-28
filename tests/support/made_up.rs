@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use lmcheck_core::{
+use culp_core::{
     Call, CauseKind, ErrorCode, Explanation, Failure, ModelAnswer, Options, Question, Reply, Request,
     Session, Transport, Turn, explain_with,
 };

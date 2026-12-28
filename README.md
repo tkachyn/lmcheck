@@ -1,4 +1,4 @@
-# lmcheck
+# culp
 
 Finds out why a local AI model gave a wrong answer. It sends the request again and again with parts of it left out, and
 narrows down what makes the difference.
@@ -16,14 +16,14 @@ Someone [reported a similar answer](https://github.com/anomalyco/opencode/issues
 report was closed before anybody found the reason. To look for it:
 
 ```sh
-lmcheck record 11434 -- opencode    # 11434 is the port of the model server
-lmcheck why                         # looks for the reason of a wrong answer
+culp record 11434 -- opencode    # 11434 is the port of the model server
+culp why                         # looks for the reason of a wrong answer
 ```
 
-<img src="docs/greeting.svg" alt="The output of lmcheck why. The model called write, but the call arrived as ordinary text. As the app sent the request, that happened 5 of 5 times. With a context of 16384 instead of 4096 tokens, 0 of 5 times. Sent unchanged once more, it goes wrong again. The reason: the system prompt and 4 of 10 tools never reached the model, because the server kept only the last 2,050 of about 6,500 tokens and did not tell the app. The fix: start Ollama with OLLAMA_CONTEXT_LENGTH=16384, which worked in the count.">
+<img src="docs/greeting.svg" alt="The output of culp why. The model called write, but the call arrived as ordinary text. As the app sent the request, that happened 5 of 5 times. With a context of 16384 instead of 4096 tokens, 0 of 5 times. Sent unchanged once more, it goes wrong again. The reason: the system prompt and 4 of 10 tools never reached the model, because the server kept only the last 2,050 of about 6,500 tokens and did not tell the app. The fix: start Ollama with OLLAMA_CONTEXT_LENGTH=16384, which worked in the count.">
 
 The model never saw its instructions. Ollama had cut them off, which only a line in its log says. With the setting that
-lmcheck suggests, the same model says hello, in OpenCode too. The search took about 6 minutes on 4 processor cores,
+culp suggests, the same model says hello, in OpenCode too. The search took about 6 minutes on 4 processor cores,
 without a graphics card. It repeats the request, but never runs the tools that the model asks for.
 
 ## If the reason is not a known one, it searches
@@ -31,22 +31,22 @@ without a graphics card. It repeats the request, but never runs the tools that t
 Ask Llama 3.1 8B for the capital of France in an app that also offers it two tools, one for the weather and one for web
 search. It calls one of them, although the system prompt says "Use a tool only if you need it to answer". People have
 [reported this since 2024](https://github.com/ollama/ollama/issues/6127). Such an answer does not look broken, so you
-tell lmcheck what should have been in it. Nothing was lost on the way, so it tries one change after another:
+tell culp what should have been in it. Nothing was lost on the way, so it tries one change after another:
 
-<img src="docs/capital.svg" alt="The output of lmcheck why. Everything that the app sent reached the model. As the app sent the request, the answer is wrong 5 of 5 times. Without the system prompt, without the descriptions of the tools and without either tool it stays wrong, and so it does with a few harmless words more. Without any tools it is good, and so it is with one more sentence in the chat template. Asked to call get_weather, the model still does. The likely reason: the chat template tells the model to call a tool, and not that it may also answer in words. The fix is a command that creates a model with the corrected template. It worked 5 of 5 times, and the unchanged request went wrong again after that.">
+<img src="docs/capital.svg" alt="The output of culp why. Everything that the app sent reached the model. As the app sent the request, the answer is wrong 5 of 5 times. Without the system prompt, without the descriptions of the tools and without either tool it stays wrong, and so it does with a few harmless words more. Without any tools it is good, and so it is with one more sentence in the chat template. Asked to call get_weather, the model still does. The likely reason: the chat template tells the model to call a tool, and not that it may also answer in words. The fix is a command that creates a model with the corrected template. It worked 5 of 5 times, and the unchanged request went wrong again after that.">
 
 The likely reason is a line that is neither in the app nor in its settings: the chat template of the model adds it to
 every question. Taking away that line alone does not help, and without all its lines about tools the model calls none at
-all. So lmcheck adds a sentence that allows an answer in words, checks that the model still calls a tool when asked to,
+all. So culp adds a sentence that allows an answer in words, checks that the model still calls a tool when asked to,
 and writes the corrected model file.
 
 To test that file, we asked both models [five questions](examples/README.md#a-question-that-becomes-a-web-search), five
 times each. The corrected one answered in words or called a tool, whichever was right, 25 of 25 times, the original 17
-of 25 times. lmcheck brings the sentence along, but it knows neither this model nor the line that needs it.
+of 25 times. culp brings the sentence along, but it knows neither this model nor the line that needs it.
 
 ## How often is it right?
 
-Less often than we want. 64 faults were planted without knowledge of the code, in six sets, and lmcheck was improved
+Less often than we want. 64 faults were planted without knowledge of the code, in six sets, and culp was improved
 after each set. At the first try it found 21 of them, found 9 more in part, named a wrong cause for 24 and could not
 tell for 10. It also blamed something in 1 of 28 healthy sessions. In the newest set, with 16 faults that users had
 reported, it found 7, found 2 in part, named a wrong cause for 3 and could not tell for 4.
@@ -60,28 +60,28 @@ method, all results, and what it cannot do](docs/how-it-works.md)
 There is no release yet, so for now it needs [Rust](https://rustup.rs) 1.88 or later:
 
 ```sh
-cargo install --locked --git https://github.com/tkachyn/lmcheck lmcheck
+cargo install --locked --git https://github.com/tkachyn/lmcheck culp
 ```
 
 It is one program without dependencies, for Linux, macOS and Windows.
 
 ## Use
 
-`lmcheck record 11434 -- opencode` starts the app with the address of lmcheck instead of the server, for this run only
+`culp record 11434 -- opencode` starts the app with the address of culp instead of the server, for this run only
 and without a change to its files. That works with OpenCode, Codex, `ollama run` and every app that takes the address as
-an argument or from a variable. For all others, `lmcheck record 11434` shows an address to set in the app. It understands
+an argument or from a variable. For all others, `culp record 11434` shows an address to set in the app. It understands
 `/v1/chat/completions`, `/v1/responses`, which Codex uses, and `/api/chat` of Ollama. [More about apps](docs/apps.md)
 
-`lmcheck why` asks what was wrong if it cannot see it. You can also say it at once:
+`culp why` asks what was wrong if it cannot see it. You can also say it at once:
 
 ```sh
-lmcheck why 3 --expected read       # answer 3 should have used the tool read
-lmcheck why 3 --wrong write         # answer 3 should not have used the tool write
+culp why 3 --expected read       # answer 3 should have used the tool read
+culp why 3 --wrong write         # answer 3 should not have used the tool write
 ```
 
-`lmcheck why --list` shows every answer of a long session with its number.
+`culp why --list` shows every answer of a long session with its number.
 
-`lmcheck report` prints the last result as Markdown for a bug report, without the conversation:
+`culp report` prints the last result as Markdown for a bug report, without the conversation:
 
 > **The model called write, but the call arrived as ordinary text**
 >
@@ -95,7 +95,7 @@ lmcheck why 3 --wrong write         # answer 3 should not have used the tool wri
 > | Server | ollama 0.40.26 |
 > | Context | 4,096 tokens |
 > | Settings of the app | max_tokens 32000 |
-> | lmcheck | 0.1.0 on linux x86_64 |
+> | culp | 0.1.0 on linux x86_64 |
 >
 > | Request | Wrong answers |
 > | --- | --- |
@@ -131,25 +131,25 @@ model wrote is correct. To compare models, use a benchmark.
 ## Before something goes wrong
 
 ```sh
-lmcheck 9931                              # llama-server
-lmcheck 11434 --model qwen3:4b --deep     # Ollama
+culp 9931                              # llama-server
+culp 11434 --model qwen3:4b --deep     # Ollama
 ```
 
-Without a recorded session, lmcheck looks for [19 known faults](docs/checks.md) of a server, such as a template that
+Without a recorded session, culp looks for [19 known faults](docs/checks.md) of a server, such as a template that
 loses your tools.
 
 ## In your own app
 
-An app can start lmcheck itself, for example when a person reports a wrong answer. It passes on the request that it sent,
+An app can start culp itself, for example when a person reports a wrong answer. It passes on the request that it sent,
 and gets the cause, the numbers and the fix as JSON, in a [format that stays the same](docs/integrate.md):
 
 ```sh
-lmcheck why request.json --server 11434 --expected Paris --format json
+culp why request.json --server 11434 --expected Paris --format json
 ```
 
 ## Your data
 
-lmcheck talks only to the server that you name, has no telemetry and never changes a setting. While it searches, no
+culp talks only to the server that you name, has no telemetry and never changes a setting. While it searches, no
 tool is run: it only looks at what the model wants to call. The last recorded session is kept in one file on your
 computer, without keys. On Linux and macOS, only your account can read it. [Where it
 is](docs/how-it-works.md#what-is-stored)

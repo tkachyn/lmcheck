@@ -4,7 +4,7 @@
 #[path = "support/made_up.rs"]
 mod made_up;
 
-use lmcheck_core::{CauseKind, Explanation, FixKind, Level, ModelAnswer, Question};
+use culp_core::{CauseKind, Explanation, FixKind, Level, ModelAnswer, Question};
 use made_up::{
     FakeServer, answer, call, cause, default_question, expected, explain, healthy, say, text, tool, turn,
     wrong,

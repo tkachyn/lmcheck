@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
-import { LmcheckError, check } from "../dist/index.js";
+import { CulpError, check } from "../dist/index.js";
 import { binaryPath, recording, serve } from "./support.mjs";
 
-const isError = (code) => (error) => error instanceof LmcheckError && error.code === code;
+const isError = (code) => (error) => error instanceof CulpError && error.code === code;
 
 test("all versions are the same", () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -53,8 +53,8 @@ test("passes every option on", async (context) => {
 test("does not send a key from the environment", async (context) => {
   const seen = [];
   const url = await serve(context, recording("ignores-tools", seen));
-  process.env.LMCHECK_API_KEY = "from-the-environment";
-  context.after(() => delete process.env.LMCHECK_API_KEY);
+  process.env.CULP_API_KEY = "from-the-environment";
+  context.after(() => delete process.env.CULP_API_KEY);
   await check({ url, binaryPath });
   assert.ok(seen.length > 0 && seen.every(({ headers }) => headers.authorization === undefined));
 });

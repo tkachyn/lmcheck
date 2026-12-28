@@ -1,5 +1,5 @@
 // Installs the packed packages in an empty folder and checks two live servers from there.
-// Needs `cargo build --release` and `tests/kit/setup.sh` to have run. LMCHECK_PROGRAM can name another program.
+// Needs `cargo build --release` and `tests/kit/setup.sh` to have run. CULP_PROGRAM can name another program.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const isWindows = process.platform === "win32";
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const kit = process.env.LMCHECK_KIT ?? join(root, ".kit");
-const program = process.env.LMCHECK_PROGRAM ?? join(root, "target/release", isWindows ? "lmcheck.exe" : "lmcheck");
-const folder = mkdtempSync(join(tmpdir(), "lmcheck-"));
+const kit = process.env.CULP_KIT ?? join(root, ".kit");
+const program = process.env.CULP_PROGRAM ?? join(root, "target/release", isWindows ? "culp.exe" : "culp");
+const folder = mkdtempSync(join(tmpdir(), "culp-"));
 const app = join(folder, "app");
 
 /** npm is a script on Windows, so it is started through Node instead of a shell. */
@@ -38,7 +38,7 @@ before(() => {
   npm(["install", "--ignore-scripts", "--no-audit", "--no-fund", ...packages], app);
   writeFileSync(
     join(app, "check.js"),
-    'import { check } from "lmcheck";\nconsole.log(JSON.stringify(await check({ url: process.argv[2] })));\n',
+    'import { check } from "culp";\nconsole.log(JSON.stringify(await check({ url: process.argv[2] })));\n',
   );
 });
 
@@ -91,6 +91,6 @@ test("finds nothing on a healthy server", async () => {
 });
 
 test("installs the command as well", () => {
-  const output = npm(["exec", "--offline", "--", "lmcheck", "--version"], app);
-  assert.match(output, /^lmcheck \d+\.\d+\.\d+/);
+  const output = npm(["exec", "--offline", "--", "culp", "--version"], app);
+  assert.match(output, /^culp \d+\.\d+\.\d+/);
 });

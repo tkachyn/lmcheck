@@ -118,7 +118,7 @@ impl HttpTransport {
             .max_redirects(0)
             .max_redirects_will_error(false)
             .http_status_as_error(false)
-            .user_agent(concat!("lmcheck/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("culp/", env!("CARGO_PKG_VERSION")))
             .build();
         Self {
             agent: config.new_agent(),

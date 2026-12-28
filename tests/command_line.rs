@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use fake::{reply, serve, serve_recording};
 use insta::assert_snapshot;
 use serde_json::{Value, json};
-use tool::{lmcheck, lmcheck_with_input};
+use tool::{culp, culp_with_input};
 
 fn temporary_file(name: &str, content: &[u8]) -> PathBuf {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -24,7 +24,7 @@ fn temporary_file(name: &str, content: &[u8]) -> PathBuf {
 #[test]
 fn faults_give_exit_code_1() {
     let url = serve_recording("ignores-tools");
-    let outcome = lmcheck(&["--url", &url]);
+    let outcome = culp(&["--url", &url]);
     assert_eq!(outcome.code, 1);
     let report = outcome.report();
     assert_eq!(report["findings"][0]["id"], "tools-not-rendered");
@@ -35,7 +35,7 @@ fn faults_give_exit_code_1() {
 #[test]
 fn healthy_server_gives_exit_code_0() {
     let url = serve_recording("no-cache");
-    let outcome = lmcheck(&["--url", &format!("{url}/v1")]);
+    let outcome = culp(&["--url", &format!("{url}/v1")]);
     assert_eq!(outcome.code, 0);
     assert_eq!(outcome.report()["findings"], json!([]));
 }
@@ -43,7 +43,7 @@ fn healthy_server_gives_exit_code_0() {
 #[test]
 fn deep_run_finds_what_a_quick_run_skips() {
     let url = serve_recording("no-cache");
-    let outcome = lmcheck(&["--url", &url, "--deep"]);
+    let outcome = culp(&["--url", &url, "--deep"]);
     assert_eq!(outcome.code, 1);
     assert_eq!(outcome.report()["findings"][0]["id"], "prompt-reread");
 }
@@ -56,13 +56,13 @@ fn app_tools_are_read_from_a_file_or_standard_input() {
     let url = serve_recording("first-tool-only");
     for (name, content) in [("plain.json", tools.clone()), ("bom.json", format!("\u{feff}{tools}"))] {
         let file = temporary_file(name, content.as_bytes());
-        let outcome = lmcheck(&["--url", &url, "--tools", file.to_str().unwrap()]);
+        let outcome = culp(&["--url", &url, "--tools", file.to_str().unwrap()]);
         assert_eq!(
             outcome.report()["findings"][0]["evidence"],
             json!({"tools_sent": 2, "tools_in_prompt": 1})
         );
     }
-    let outcome = lmcheck_with_input(&["--url", &url, "--tools", "-"], &tools);
+    let outcome = culp_with_input(&["--url", &url, "--tools", "-"], &tools);
     assert_eq!(outcome.report()["findings"][0]["evidence"], json!({"tools_sent": 2, "tools_in_prompt": 1}));
 }
 
@@ -90,7 +90,7 @@ fn bad_arguments_give_exit_code_3() {
         &["--url", url, "--tools", not_json.to_str().unwrap()],
         &["--url", url, "--tools", not_tools.to_str().unwrap()],
     ] {
-        let outcome = lmcheck(arguments);
+        let outcome = culp(arguments);
         assert_eq!(outcome.code, 3, "{arguments:?}");
         assert_eq!(outcome.stdout, "", "{arguments:?}");
         assert!(outcome.stderr.starts_with("error: "), "{arguments:?}: {}", outcome.stderr);
@@ -102,7 +102,7 @@ fn address_needs_no_option_and_a_port_is_enough() {
     let url = serve_recording("no-cache");
     let port = url.rsplit_once(':').unwrap().1;
     for address in [&url, port, url.trim_start_matches("http://")] {
-        let outcome = lmcheck(&[address]);
+        let outcome = culp(&[address]);
         assert_eq!(outcome.code, 0, "{address}: {}{}", outcome.stdout, outcome.stderr);
         assert_eq!(outcome.report()["model"], "tiny.gguf");
     }
@@ -110,36 +110,36 @@ fn address_needs_no_option_and_a_port_is_enough() {
 
 #[test]
 fn missing_address_shows_what_to_type() {
-    let outcome = lmcheck(&["--deep"]);
+    let outcome = culp(&["--deep"]);
     assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
     assert_snapshot!(outcome.stderr, @r"
     error: no address given
 
-      lmcheck 9931                    llama-server
-      lmcheck 11434 --model qwen3:4b  Ollama
+      culp 9931                    llama-server
+      culp 11434 --model qwen3:4b  Ollama
 
     These are the usual ports. Older versions of
     llama-server use 8080. Each server prints its address
     when it starts. `ollama list` shows the models.
 
-    More: lmcheck --help
+    More: culp --help
     ");
 }
 
 #[test]
 fn the_name_alone_shows_what_it_can_do() {
-    let outcome = lmcheck(&[]);
+    let outcome = culp(&[]);
     assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
     assert_snapshot!(outcome.stderr, @r"
     Finds out why a local AI model gives wrong answers.
 
-      lmcheck record 11434 -- opencode  start your app and write down its answers
-      lmcheck why                       find out why one of them was wrong
-      lmcheck 11434 --model qwen3:4b    check only the server, without an app
+      culp record 11434 -- opencode  start your app and write down its answers
+      culp why                       find out why one of them was wrong
+      culp 11434 --model qwen3:4b    check only the server, without an app
 
     11434 is the usual port of Ollama. llama-server uses 9931, older versions 8080.
 
-    More: lmcheck --help
+    More: culp --help
     ");
 }
 
@@ -151,10 +151,10 @@ fn mistakes_are_explained() {
         (&["8080", "--min-context", "32k"], "a whole number of tokens, such as 32768"),
         (&["8080", "--deeep"], "a similar argument exists: '--deep'"),
     ] {
-        let outcome = lmcheck(arguments);
+        let outcome = culp(arguments);
         assert!(outcome.stderr.contains(expected), "{}", outcome.stderr);
     }
-    let unknown = lmcheck(&["8080", "--ulr", "x"]).stderr;
+    let unknown = culp(&["8080", "--ulr", "x"]).stderr;
     assert!(!unknown.contains("-- --ulr"), "{unknown}");
 }
 
@@ -166,7 +166,7 @@ fn a_model_that_the_server_cannot_describe_is_not_called_missing() {
         "/api/show" => reply(stream, 500, &[], r#"{"error": "broken"}"#),
         _ => reply(stream, 404, &[], "{}"),
     });
-    let outcome = lmcheck(&[&url, "--model", "test"]);
+    let outcome = culp(&[&url, "--model", "test"]);
     assert_eq!(outcome.report()["error"]["message"], "Ollama could not describe the model (status 500)");
 }
 
@@ -186,7 +186,7 @@ fn serve_ollama(models: &'static [&'static str]) -> String {
 #[test]
 fn a_missing_or_unknown_model_gets_the_names_of_the_others() {
     let message = |arguments: &[&str]| {
-        let outcome = lmcheck(arguments);
+        let outcome = culp(arguments);
         assert_eq!(outcome.code, 2);
         outcome.report()["error"]["message"].as_str().unwrap().to_owned()
     };
@@ -209,7 +209,7 @@ fn a_missing_or_unknown_model_gets_the_names_of_the_others() {
 #[test]
 fn text_for_a_file_is_plain() {
     let url = serve_recording("ignores-tools");
-    let outcome = lmcheck(&[&url, "--format", "text"]);
+    let outcome = culp(&[&url, "--format", "text"]);
     assert!(outcome.stdout.is_ascii(), "{}", outcome.stdout);
     assert!(!outcome.stdout.contains('\u{1b}'));
     assert!(outcome.stdout.lines().all(|line| line.len() < 80), "{}", outcome.stdout);
@@ -218,7 +218,7 @@ fn text_for_a_file_is_plain() {
 #[test]
 fn a_run_that_checked_nothing_says_so() {
     let url = serve_recording("ollama-not-loaded");
-    let outcome = lmcheck(&[&url, "--engine", "ollama", "--model", "test", "--format", "text"]);
+    let outcome = culp(&[&url, "--engine", "ollama", "--model", "test", "--format", "text"]);
     assert_eq!(outcome.code, 0);
     assert!(
         outcome.stdout.starts_with("Nothing was checked: the model is not loaded.\n"),
@@ -244,7 +244,7 @@ fn checks_that_a_fault_blocked_are_for_the_next_run() {
             "tools, tool calls, tool results, system prompt, messages, start of reply, end of reply, reply speed",
         ),
     ] {
-        let outcome = lmcheck(&[&[&serve_recording(recording), "--format", "text"], options].concat());
+        let outcome = culp(&[&[&serve_recording(recording), "--format", "text"], options].concat());
         let words = outcome.stdout.split_whitespace().collect::<Vec<_>>().join(" ");
         let expected = format!("Skipped {topics}: run again after the fix");
         assert!(words.contains(&expected), "{recording}: {}", outcome.stdout);
@@ -253,11 +253,11 @@ fn checks_that_a_fault_blocked_are_for_the_next_run() {
 
 #[test]
 fn help_and_version_succeed() {
-    let help = lmcheck(&["--help"]);
+    let help = culp(&["--help"]);
     assert_eq!(help.code, 0);
-    assert!(help.stdout.contains("LMCHECK_API_KEY") && help.stdout.contains("Exit codes"));
-    let version = lmcheck(&["--version"]);
-    assert_eq!((version.code, version.stdout), (0, format!("lmcheck {}\n", env!("CARGO_PKG_VERSION"))));
+    assert!(help.stdout.contains("CULP_API_KEY") && help.stdout.contains("Exit codes"));
+    let version = culp(&["--version"]);
+    assert_eq!((version.code, version.stdout), (0, format!("culp {}\n", env!("CARGO_PKG_VERSION"))));
 }
 
 /// The test server gets another port in every run.
@@ -268,7 +268,7 @@ fn with_usual_port(text: &str, url: &str) -> String {
 #[test]
 fn text_output_with_faults() {
     let url = serve_recording("refuses-history");
-    let outcome = lmcheck(&["--url", &url, "--format", "text"]);
+    let outcome = culp(&["--url", &url, "--format", "text"]);
     assert_eq!(outcome.code, 1);
     assert_snapshot!(with_usual_port(&outcome.stdout, &url), @"
     2 faults found.
@@ -305,7 +305,7 @@ fn text_output_with_faults() {
 #[test]
 fn text_output_without_faults() {
     let url = serve_recording("no-cache");
-    let outcome = lmcheck(&["--url", &url, "--format", "text"]);
+    let outcome = culp(&["--url", &url, "--format", "text"]);
     assert_eq!(outcome.code, 0);
     assert_snapshot!(with_usual_port(&outcome.stdout, &url), @"
     No fault found in what was checked.
@@ -327,7 +327,7 @@ fn text_output_without_faults() {
 fn a_note_is_not_a_fault() {
     let url = serve_recording("ollama-healthy");
     let options = ["--engine", "ollama", "--model", "test", "--deep", "--format", "text"];
-    let outcome = lmcheck(&[&["--url", &url][..], &options].concat());
+    let outcome = culp(&[&["--url", &url][..], &options].concat());
     assert_eq!(outcome.code, 0, "{}", outcome.stdout);
     assert!(
         outcome.stdout.starts_with("No fault found in what was checked. 1 note.\n"),
@@ -343,7 +343,7 @@ fn documentation_lists_every_check() {
     let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/checks.md")).unwrap();
     let rows = page.lines().filter(|line| line.contains("| quick |") || line.contains("| deep |"));
     let rows: Vec<_> = rows.map(|row| row.replace('`', "")).collect();
-    let list: Value = serde_json::from_str(&lmcheck(&["--list-checks"]).stdout).unwrap();
+    let list: Value = serde_json::from_str(&culp(&["--list-checks"]).stdout).unwrap();
     let text = |check: &Value, key: &str| check[key].as_str().unwrap().to_owned();
     let checks = list.as_array().unwrap().iter();
     let expected: Vec<_> = checks
@@ -356,7 +356,7 @@ fn documentation_lists_every_check() {
 
 #[test]
 fn text_output_without_a_server() {
-    let outcome = lmcheck(&["9", "--format", "text"]);
+    let outcome = culp(&["9", "--format", "text"]);
     assert_eq!(outcome.code, 2);
     assert_snapshot!(outcome.stdout, @r"
     Could not check the server.
@@ -370,7 +370,7 @@ fn text_output_without_a_server() {
 
 #[test]
 fn check_list() {
-    let outcome = lmcheck(&["--list-checks", "--format", "text"]);
+    let outcome = culp(&["--list-checks", "--format", "text"]);
     assert_eq!(outcome.code, 0);
     assert_snapshot!(outcome.stdout, @"
     Every run
@@ -398,7 +398,7 @@ fn check_list() {
       prompt-unstable             The same conversation gives a different prompt a second later
       prompt-reread               A follow-up message makes the server read the whole conversation again
     ");
-    let list: Value = serde_json::from_str(&lmcheck(&["--list-checks"]).stdout).unwrap();
+    let list: Value = serde_json::from_str(&culp(&["--list-checks"]).stdout).unwrap();
     let lines = outcome.stdout.lines().filter(|line| line.starts_with("  "));
     assert_eq!(list.as_array().unwrap().len(), lines.count());
     assert_eq!(list[0]["id"], "tools-disabled");
@@ -407,13 +407,13 @@ fn check_list() {
 
 #[test]
 fn an_app_without_dashes_is_answered_with_the_right_command() {
-    let outcome = lmcheck(&["record", "11434", "python3", "my agent.py", "--fast"]);
+    let outcome = culp(&["record", "11434", "python3", "my agent.py", "--fast"]);
     assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
     let quote = if cfg!(windows) { '"' } else { '\'' };
     assert_snapshot!(outcome.stderr.replace(quote, "QUOTE"), @r"
     error: to start an app, put -- in front of it
 
-      lmcheck record 11434 -- python3 QUOTEmy agent.pyQUOTE --fast
+      culp record 11434 -- python3 QUOTEmy agent.pyQUOTE --fast
     ");
-    assert!(lmcheck(&["record", "11434", "--fast"]).stderr.contains("unexpected argument '--fast'"));
+    assert!(culp(&["record", "11434", "--fast"]).stderr.contains("unexpected argument '--fast'"));
 }

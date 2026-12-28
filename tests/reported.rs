@@ -6,7 +6,7 @@ mod made_up;
 
 use std::slice::from_ref;
 
-use lmcheck_core::{Call, CauseKind, Explanation, ModelAnswer, Pace, Question, Request, Transport, Turn};
+use culp_core::{Call, CauseKind, Explanation, ModelAnswer, Pace, Question, Request, Transport, Turn};
 use made_up::{FakeServer, call, default_question, expected, explain, say, text, tokens, wrong};
 use serde_json::{Value, json};
 

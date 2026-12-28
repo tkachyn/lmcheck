@@ -86,7 +86,7 @@ pub(super) fn chat_request(request: &Value, is_llama: bool) -> Result<Value, Str
 }
 
 fn unknown_tools(kind: &str) -> String {
-    format!("it has tools of the type \"{kind}\", and lmcheck does not know what this server does with them")
+    format!("it has tools of the type \"{kind}\", and culp does not know what this server does with them")
 }
 
 fn add_item(messages: &mut Vec<Value>, item: &Value, is_llama: bool) -> Result<(), String> {
@@ -645,7 +645,7 @@ mod tests {
         assert_eq!(chat["messages"][0]["tool_calls"][0]["function"]["name"], "read");
         assert_eq!(
             chat_request(&request, false).unwrap_err(),
-            "it has tools of the type \"namespace\", and lmcheck does not know what this server does with them"
+            "it has tools of the type \"namespace\", and culp does not know what this server does with them"
         );
         let request = json!({"input": "Hi", "tools": [shell, mail]});
         assert!(chat_request(&request, false).is_err());

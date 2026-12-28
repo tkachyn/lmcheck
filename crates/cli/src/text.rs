@@ -2,7 +2,7 @@
 
 use std::net::Ipv4Addr;
 
-use lmcheck_core::{ErrorCode, Evidence, Finding, Fix, FixKind, Level, Report, RunError, clean};
+use culp_core::{ErrorCode, Evidence, Finding, Fix, FixKind, Level, Report, RunError, clean};
 
 use crate::page::{FAULT, GOOD, LIKELY, NOTE, PLAIN, Page, QUIET, STRONG, Span};
 use crate::terminal::Terminal;
@@ -245,7 +245,7 @@ fn command_label(command: &str) -> &'static str {
 fn write_error(page: &mut Page, error: &RunError, url: &str) {
     page.labelled((PLAIN, "Reason"), INDENT, &[(PLAIN, &visible(&error.message))]);
     let advice = match error.code {
-        ErrorCode::Unauthorized => "Set the environment variable LMCHECK_API_KEY to the key of the server.",
+        ErrorCode::Unauthorized => "Set the environment variable CULP_API_KEY to the key of the server.",
         ErrorCode::Unreachable => match unreachable_advice(url) {
             Some(advice) => advice,
             None => return,
@@ -403,8 +403,8 @@ fn visible(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use culp_core::{Report, list_checks};
     use insta::assert_snapshot;
-    use lmcheck_core::{Report, list_checks};
     use serde_json::{Value, json};
 
     use super::{Asked, command_label, is_this_computer, port, report, unreachable_advice};

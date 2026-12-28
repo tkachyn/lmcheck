@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use server::{Server, kit_dir, upstream_template};
-use tool::lmcheck;
+use tool::culp;
 
 struct Case {
     name: &'static str,
@@ -41,7 +41,7 @@ fn check(name: &str, arguments: &[&str], min_context: Option<u64>, expected: &[&
     if let Some(tokens) = &min_context {
         arguments.extend(["--min-context", tokens]);
     }
-    let outcome = lmcheck(&arguments);
+    let outcome = culp(&arguments);
     server.stop();
     let report = outcome.report();
     let findings = report["findings"].as_array().unwrap();

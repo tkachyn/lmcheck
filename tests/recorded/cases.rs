@@ -1,7 +1,7 @@
 //! The runs that are recorded from a live server and replayed in tests.
 #![allow(dead_code, reason = "the replay does not start servers")]
 
-use lmcheck_core::Options;
+use culp_core::Options;
 use serde_json::{Value, json};
 
 pub struct Case {

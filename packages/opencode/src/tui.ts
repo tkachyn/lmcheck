@@ -1,6 +1,6 @@
 import { hostname } from "node:os";
 import type { Plugin } from "@opencode/plugin/tui";
-import { type CheckOptions, type ErrorCode, type Report, check } from "lmcheck";
+import { type CheckOptions, type ErrorCode, type Report, check } from "culp";
 import { createEffect } from "solid-js";
 import { isLocal } from "./address.js";
 
@@ -9,7 +9,7 @@ const WARNING_MS = 20_000;
 const ASSUMED_CONTEXT = 200_000;
 /** OpenCode 2.6.7 sends about 6000 tokens with the first message, which leaves too little room in a smaller context. */
 const SMALLEST_CONTEXT = 8192;
-/** Errors that mean that lmcheck does not know the server. */
+/** Errors that mean that culp does not know the server. */
 const OTHER_ENGINES: ErrorCode[] = ["unknown-engine", "unsupported-engine"];
 
 interface Target {
@@ -22,7 +22,7 @@ interface Target {
 type State = "running" | "checked" | "done";
 
 const plugin: Plugin.Definition = {
-  id: "lmcheck",
+  id: "culp",
   setup(context) {
     const states = new Map<string, State>();
     /** Models that replied while their check was running. */

@@ -1,9 +1,9 @@
-//! `lmcheck why`: explains one answer of a recorded session.
+//! `culp why`: explains one answer of a recorded session.
 
 use std::io::{IsTerminal, stderr};
 use std::path::{Path, PathBuf};
 
-use lmcheck_core::{
+use culp_core::{
     ErrorCode, Explanation, Fix, InvalidOption, Level, Question, RunError, Session, Trial, answer_to_explain,
     clean, visibly_wrong,
 };
@@ -64,7 +64,7 @@ pub fn explain(
     let shows_progress = stderr().is_terminal() && terminal.is_terminal;
     let number = answer_to_explain(&session, &question).unwrap_or(session.turns.len());
     let log = SearchLog::new(&session, number, arguments, terminal);
-    let explanation = lmcheck_core::explain(&options, &session, &question, &|progress| {
+    let explanation = culp_core::explain(&options, &session, &question, &|progress| {
         if shows_progress {
             log.add(progress);
         }
@@ -94,7 +94,7 @@ pub fn read(path: &Path, is_named: bool) -> Result<Session, InvalidOption> {
     let bytes = std::fs::read(path).map_err(|error| {
         if !is_named && error.kind() == std::io::ErrorKind::NotFound {
             InvalidOption::new(
-                "nothing has been recorded yet\n\n  lmcheck record 11434 -- opencode    start your app and write down its answers",
+                "nothing has been recorded yet\n\n  culp record 11434 -- opencode    start your app and write down its answers",
             )
         } else {
             InvalidOption::new(format!("cannot read {}: {error}", path.display()))
@@ -106,7 +106,7 @@ pub fn read(path: &Path, is_named: bool) -> Result<Session, InvalidOption> {
         Session::parse(&text).map_err(|error| InvalidOption::new(format!("{} {error}", path.display())))?;
     if session.turns.is_empty() {
         return Err(InvalidOption::new(
-            "the recorded session is empty: no chat request came through the address that lmcheck record showed",
+            "the recorded session is empty: no chat request came through the address that culp record showed",
         ));
     }
     Ok(session)
@@ -173,11 +173,11 @@ fn text(
         }
         page.gap();
     } else if report::is_helped(explanation) {
-        let text = "lmcheck did not find out why, but one change helps.";
+        let text = "culp did not find out why, but one change helps.";
         page.labelled((STRONG, "Unsure"), INDENT, &[(PLAIN, text)]);
         page.gap();
     } else if explanation.error.is_none() && explanation.mistake.is_some() {
-        let text = "lmcheck cannot tell. None of the changes that it tried made a clear difference. It can be the \
+        let text = "culp cannot tell. None of the changes that it tried made a clear difference. It can be the \
                     model, the wording of the question, or something that affects every request to this server. More \
                     attempts can show smaller differences: --runs 20";
         page.labelled((STRONG, "Why"), INDENT, &[(PLAIN, text)]);
@@ -241,7 +241,7 @@ fn write_fix(page: &mut Page, fix: &Fix, is_certain: bool, template: Option<&Pat
     }
     page.gap();
     if let Some(path) = path.filter(|_| !is_named) {
-        let advice = "Or correct it for every app: start the server with this chat template, which lmcheck has \
+        let advice = "Or correct it for every app: start the server with this chat template, which culp has \
                       written for you.";
         page.labelled((PLAIN, ""), INDENT, &[(PLAIN, advice)]);
         page.gap();
@@ -335,7 +335,7 @@ fn write_trials(page: &mut Page, trials: &[Trial]) {
 mod tests {
     use std::path::Path;
 
-    use lmcheck_core::{Fix, FixKind};
+    use culp_core::{Fix, FixKind};
 
     use super::{to_type, write_fix};
     use crate::page::Page;

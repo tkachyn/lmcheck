@@ -1,5 +1,5 @@
 [package]
-name = "lmcheck"
+name = "culp"
 description = "Finds out why a local AI model gives wrong answers"
 version.workspace = true
 edition.workspace = true
@@ -12,7 +12,7 @@ anstream.workspace = true
 anstyle.workspace = true
 clap.workspace = true
 ctrlc.workspace = true
-lmcheck-core = { path = "../core" }
+culp-core = { path = "../core" }
 serde.workspace = true
 serde_json.workspace = true
 terminal_size.workspace = true

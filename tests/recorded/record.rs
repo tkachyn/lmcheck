@@ -1,7 +1,7 @@
 //! Records the replies of a live server into `tests/recorded/`. Needs every script
 //! `tests/kit/setup*.sh` to have run.
 //!
-//! Usage: `cargo run -p lmcheck-core --example record [-- <case>...]`
+//! Usage: `cargo run -p culp-core --example record [-- <case>...]`
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod cases;
@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use cases::{CASES, Case};
-use lmcheck_core::{Failure, HttpTransport, Method, Reply, Request, Transport, run_with};
+use culp_core::{Failure, HttpTransport, Method, Reply, Request, Transport, run_with};
 use ollama::{Model, Ollama};
 use serde_json::{Value, json};
 use server::{Server, kit_dir, repo_root};

@@ -77,7 +77,7 @@ impl Session {
     /// The first line of a file. Every turn is one more line, so that a session can be read while it is recorded.
     #[must_use]
     pub fn file_header(server: &str) -> String {
-        json!({"lmcheck_session": FILE_VERSION, "server": server}).to_string()
+        json!({"culp_session": FILE_VERSION, "server": server}).to_string()
     }
 
     /// Reads a recorded session, or a single request as an app sends it.
@@ -88,9 +88,9 @@ impl Session {
         let invalid = |reason: &str| InvalidSession(reason.to_owned());
         let mut lines = text.lines().filter(|line| !line.trim().is_empty());
         let header: Option<Value> = lines.next().and_then(|line| serde_json::from_str(line).ok());
-        if let Some(version) = header.as_ref().and_then(|header| header.get("lmcheck_session")) {
+        if let Some(version) = header.as_ref().and_then(|header| header.get("culp_session")) {
             if version.as_u64() != Some(FILE_VERSION) {
-                return Err(invalid("was recorded by a newer version of lmcheck"));
+                return Err(invalid("was recorded by a newer version of culp"));
             }
             let mut turns = Vec::new();
             for (index, line) in lines.enumerate() {
@@ -228,7 +228,7 @@ mod tests {
         assert_eq!(session.turns[0].question().as_deref(), Some("Hi"));
         assert!(Session::parse("{}").is_err());
         assert!(Session::parse("").is_err());
-        assert!(Session::parse("{\"lmcheck_session\": 2}").is_err());
+        assert!(Session::parse("{\"culp_session\": 2}").is_err());
     }
 
     #[test]

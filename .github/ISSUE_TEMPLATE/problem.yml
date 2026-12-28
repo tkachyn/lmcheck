@@ -12,4 +12,4 @@ body:
     id: setup
     attributes:
       label: Setup
-      placeholder: lmcheck 0.1.0, Ollama 0.40.26, qwen3:4b, OpenCode 1.19.6, Windows 11
+      placeholder: culp 0.1.0, Ollama 0.40.26, qwen3:4b, OpenCode 1.19.6, Windows 11

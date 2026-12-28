@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 const extension = process.platform === "win32" ? ".exe" : "";
-export const binaryPath = fileURLToPath(new URL(`../../../target/debug/lmcheck${extension}`, import.meta.url));
+export const binaryPath = fileURLToPath(new URL(`../../../target/debug/culp${extension}`, import.meta.url));
 assert.ok(existsSync(binaryPath), "run cargo build first");
 
 /** Starts a server for one test and returns its address. */

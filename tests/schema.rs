@@ -10,8 +10,8 @@ use validator::{committed_schema, violations};
 fn committed_schema_matches_the_types() {
     assert_eq!(
         committed_schema("report"),
-        lmcheck_core::report_schema(),
-        "run: cargo run -p lmcheck-core --example schema > schema/report.v1.json"
+        culp_core::report_schema(),
+        "run: cargo run -p culp-core --example schema > schema/report.v1.json"
     );
 }
 
@@ -19,8 +19,8 @@ fn committed_schema_matches_the_types() {
 fn committed_schema_of_explanations_matches_the_types() {
     assert_eq!(
         committed_schema("why"),
-        lmcheck_core::explanation_schema(),
-        "run: cargo run -p lmcheck-core --example schema why > schema/why.v1.json"
+        culp_core::explanation_schema(),
+        "run: cargo run -p culp-core --example schema why > schema/why.v1.json"
     );
 }
 

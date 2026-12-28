@@ -1,6 +1,6 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { findBinary } from "./binary.js";
-import { LmcheckError } from "./error.js";
+import { CulpError } from "./error.js";
 import type { Report } from "./report.js";
 
 const BAD_ARGUMENTS = 3;
@@ -17,14 +17,14 @@ interface Run {
   binaryPath: string | undefined;
 }
 
-export function runLmcheck(run: Run): Promise<Report> {
+export function runCulp(run: Run): Promise<Report> {
   return new Promise((resolve, reject) => {
     const { signal } = run;
     signal?.throwIfAborted();
 
     // Only a key that the caller passed on purpose may reach the server.
-    const { LMCHECK_API_KEY: _, ...env } = process.env;
-    if (run.apiKey !== undefined) env["LMCHECK_API_KEY"] = run.apiKey;
+    const { CULP_API_KEY: _, ...env } = process.env;
+    if (run.apiKey !== undefined) env["CULP_API_KEY"] = run.apiKey;
     const child = start(run.binaryPath ?? findBinary(), run.args, env);
 
     const end = (settle: () => void) => {
@@ -36,7 +36,7 @@ export function runLmcheck(run: Run): Promise<Report> {
     const fail = (error: unknown) => end(() => reject(error));
     const onAbort = () => fail(signal?.reason);
     const timer = setTimeout(
-      () => fail(new LmcheckError("timeout", `lmcheck did not finish within ${run.totalTimeoutMs} ms`)),
+      () => fail(new CulpError("timeout", `culp did not finish within ${run.totalTimeoutMs} ms`)),
       Math.min(run.totalTimeoutMs, MAX_TIMER_MS),
     );
     signal?.addEventListener("abort", onAbort, { once: true });
@@ -46,26 +46,26 @@ export function runLmcheck(run: Run): Promise<Report> {
     for (const name of ["stdout", "stderr"] as const) {
       child[name].on("data", (chunk: Buffer) => {
         size += chunk.length;
-        if (size > MAX_OUTPUT_BYTES) return fail(new LmcheckError("failed", "lmcheck wrote too much output"));
+        if (size > MAX_OUTPUT_BYTES) return fail(new CulpError("failed", "culp wrote too much output"));
         output[name].push(chunk);
       });
     }
     child.on("error", (cause) => {
-      fail(new LmcheckError("failed", `lmcheck could not be started: ${cause.message}`, { cause }));
+      fail(new CulpError("failed", `culp could not be started: ${cause.message}`, { cause }));
     });
     child.on("close", (code, killedBy) => {
       const [stdout, stderr] = [output.stdout, output.stderr].map((chunks) => Buffer.concat(chunks).toString("utf8"));
       end(() => {
         const message = stderr?.trim();
         if (code === BAD_ARGUMENTS) {
-          return reject(new LmcheckError("bad-options", optionError(message)));
+          return reject(new CulpError("bad-options", optionError(message)));
         }
         try {
           resolve(JSON.parse(stdout ?? "") as Report);
         } catch (cause) {
           const ending = killedBy ?? `exit code ${code}`;
           const detail = message ? `: ${message}` : "";
-          reject(new LmcheckError("failed", `lmcheck ended without a report (${ending})${detail}`, { cause }));
+          reject(new CulpError("failed", `culp ended without a report (${ending})${detail}`, { cause }));
         }
       });
     });
@@ -82,8 +82,8 @@ function start(program: string, args: string[], env: NodeJS.ProcessEnv): ChildPr
     // Node refuses some arguments itself, for example text with a null character.
     const message = cause instanceof Error ? cause.message : String(cause);
     const isArgument = String((cause as NodeJS.ErrnoException).code).startsWith("ERR_INVALID_ARG");
-    if (isArgument) throw new LmcheckError("bad-options", message, { cause });
-    throw new LmcheckError("failed", `lmcheck could not be started: ${message}`, { cause });
+    if (isArgument) throw new CulpError("bad-options", message, { cause });
+    throw new CulpError("failed", `culp could not be started: ${message}`, { cause });
   }
 }
 

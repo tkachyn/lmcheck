@@ -1,12 +1,12 @@
 # Checking a server
 
-`lmcheck 9931` asks a running llama-server or Ollama what it really does, and names the faults. It needs no session of an
+`culp 9931` asks a running llama-server or Ollama what it really does, and names the faults. It needs no session of an
 app and usually takes a few milliseconds.
 
 ```sh
-lmcheck 9931                              # llama-server on this computer: its port is enough
-lmcheck 11434 --model qwen3:4b --deep     # Ollama: also name the model, as `ollama list` shows it
-lmcheck http://192.168.1.20:8080          # a server somewhere else
+culp 9931                              # llama-server on this computer: its port is enough
+culp 11434 --model qwen3:4b --deep     # Ollama: also name the model, as `ollama list` shows it
+culp http://192.168.1.20:8080          # a server somewhere else
 ```
 
 The first line of the result is the verdict. If something stops on its way to the model, the next line shows where:
@@ -34,8 +34,8 @@ Useful options:
 | `--min-context 32768` | Checks that every conversation gets this many tokens |
 | `--tools tools.json` | Also checks the tool definitions of your app: a JSON array in the format of the chat completions API |
 
-If the server needs a key, set `LMCHECK_API_KEY`. The key is sent only to that server and is never printed.
-`lmcheck --help` lists everything else. Colours are left out if `NO_COLOR` is set.
+If the server needs a key, set `CULP_API_KEY`. The key is sent only to that server and is never printed.
+`culp --help` lists everything else. Colours are left out if `NO_COLOR` is set.
 
 ## The checks
 
@@ -83,7 +83,7 @@ agree on every one of them.
 ## Limits
 
 - The checks show whether the setup works, not whether the model is good.
-- lmcheck never changes anything. It only suggests fixes.
+- culp never changes anything. It only suggests fixes.
 - It talks to one server and one model at a time. For a llama-server that manages several models, name one that is
   already loaded with `--model`.
 - With more than one slot, llama-server does not reveal whether the context is divided between them, so `context-split`

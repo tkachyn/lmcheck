@@ -1,6 +1,6 @@
 # Examples to try
 
-Nothing that the model answers is carried out. lmcheck only looks at what it wants to call.
+Nothing that the model answers is carried out. culp only looks at what it wants to call.
 
 ## A greeting that becomes a file
 
@@ -11,7 +11,7 @@ With [Ollama](https://ollama.com) running and 6 GB for the model:
 
 ```sh
 ollama pull qwen2.5-coder:7b
-lmcheck why examples/greeting.jsonl
+culp why examples/greeting.jsonl
 ```
 
 It takes about 6 minutes on 4 processor cores without a graphics card, and less with one.
@@ -26,7 +26,7 @@ The reason is the same, but here it costs a file. With 2 GB for the model:
 
 ```sh
 ollama pull qwen2.5:3b
-lmcheck why 3 examples/overwritten-config.jsonl --wrong write
+culp why 3 examples/overwritten-config.jsonl --wrong write
 ```
 
 It takes 2 to 3 minutes on 4 processor cores without a graphics card, and less with one.
@@ -47,10 +47,10 @@ With Ollama running and 6 GB for the model:
 
 ```sh
 ollama pull llama3.1:8b
-lmcheck why examples/capital.json --server 11434 --expected Paris
+culp why examples/capital.json --server 11434 --expected Paris
 ```
 
-It takes 4 to 5 minutes on 4 processor cores without a graphics card, and less with one. lmcheck then prints the command
+It takes 4 to 5 minutes on 4 processor cores without a graphics card, and less with one. culp then prints the command
 that creates a corrected model next to the original one. With the same two tools, both models were then asked these
 questions, five times each with different random numbers:
 
@@ -73,5 +73,5 @@ With `llama-server` from [llama.cpp](https://github.com/ggml-org/llama.cpp) and 
 
 ```sh
 llama-server -hf Qwen/Qwen2.5-3B-Instruct-GGUF:Q4_K_M --jinja -c 8192 --port 9931
-lmcheck why examples/zip-code.json --server 9931 --expected 02139
+culp why examples/zip-code.json --server 9931 --expected 02139
 ```

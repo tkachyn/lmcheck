@@ -1,11 +1,11 @@
-//! `lmcheck report`: the last result of a search in a form for bug reports. It has names of tools and
+//! `culp report`: the last result of a search in a form for bug reports. It has names of tools and
 //! arguments, but nothing that was said, and not the words that the person looked for.
 
 use std::env::consts::{ARCH, OS};
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 
-use lmcheck_core::{CauseKind, Explanation, InvalidOption, Level, clean, group};
+use culp_core::{CauseKind, Explanation, InvalidOption, Level, clean, group};
 
 use crate::output;
 use crate::page::{PLAIN, Page, QUIET};
@@ -40,7 +40,7 @@ fn place() -> Result<PathBuf, InvalidOption> {
 pub fn invitation(terminal: Terminal) -> String {
     let mut page = Page::new(terminal.width);
     page.gap();
-    page.text(&[(QUIET, "For a bug report, without the conversation:"), (PLAIN, "lmcheck report")]);
+    page.text(&[(QUIET, "For a bug report, without the conversation:"), (PLAIN, "culp report")]);
     "\n".to_owned() + &page.finish()
 }
 
@@ -48,13 +48,13 @@ pub fn last() -> Result<String, InvalidOption> {
     let path = place()?;
     let text = std::fs::read_to_string(&path).map_err(|error| {
         InvalidOption::new(if error.kind() == ErrorKind::NotFound {
-            "there is no result yet; lmcheck why looks for the reason of a wrong answer".to_owned()
+            "there is no result yet; culp why looks for the reason of a wrong answer".to_owned()
         } else {
             format!("cannot read {}: {error}", path.display())
         })
     })?;
     let explanation = serde_json::from_str(&text).map_err(|_| {
-        InvalidOption::new(format!("{} is not a result of this version of lmcheck", path.display()))
+        InvalidOption::new(format!("{} is not a result of this version of culp", path.display()))
     })?;
     if unfinished()?.exists() {
         say("note: the last search ended without a result, so this is the result of an earlier one\n\n");
@@ -100,7 +100,7 @@ fn markdown(explanation: &Explanation) -> String {
         let settings = explanation.settings.iter().map(|(name, value)| format!("{name} {value}"));
         row("Settings of the app", &settings.collect::<Vec<_>>().join(", "));
     }
-    row("lmcheck", &format!("{} on {} {}", explanation.tool_version, OS, ARCH));
+    row("culp", &format!("{} on {} {}", explanation.tool_version, OS, ARCH));
     if let Some(error) = &explanation.error {
         row("Stopped early", &error.message);
     }

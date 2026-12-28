@@ -3,7 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use lmcheck_core::{Progress, Session, Turn, clean};
+use culp_core::{Progress, Session, Turn, clean};
 
 use crate::arguments::WhyArguments;
 use crate::page::{FAULT, GOOD, PLAIN, Page, QUIET, STRONG};

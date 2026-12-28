@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::time::Duration;
 
-use lmcheck_core::{
+use culp_core::{
     ErrorCode, Failure, Method, Options, Question, Reply, Request, Session, Transport, explain_with,
     list_checks, run_with,
 };

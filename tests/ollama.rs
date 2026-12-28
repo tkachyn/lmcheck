@@ -13,14 +13,14 @@ mod tool;
 use ollama::{HEALTHY, Model, Ollama, Template};
 use serde_json::{Value, json};
 use server::get;
-use tool::lmcheck;
+use tool::culp;
 
 /// Runs the program and expects exactly these faults, in this order.
 fn expect(server: &Ollama, model: &str, extra: &[&str], expected: &[&str]) -> Value {
     let url = server.url();
     let mut arguments = vec!["--url", &url, "--model", model, "--format", "json"];
     arguments.extend(extra);
-    let outcome = lmcheck(&arguments);
+    let outcome = culp(&arguments);
     let report = outcome.report();
     let found: Vec<_> = report["findings"]
         .as_array()
@@ -158,7 +158,7 @@ fn unknown_and_missing_models() {
         (&[], "model-required"),
     ] {
         let url = server.url();
-        let outcome = lmcheck(&[&["--url", &url][..], extra].concat());
+        let outcome = culp(&[&["--url", &url][..], extra].concat());
         assert_eq!(outcome.code, 2);
         assert_eq!(outcome.report()["error"]["code"], code);
     }

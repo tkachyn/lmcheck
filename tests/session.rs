@@ -1,4 +1,4 @@
-//! `lmcheck record` and `lmcheck why` together, the way a person uses them.
+//! `culp record` and `culp why` together, the way a person uses them.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 #[path = "support/fake.rs"]
@@ -18,7 +18,7 @@ use fake::{Asked, llama, serve};
 use insta::assert_snapshot;
 use recorder::Recorder;
 use serde_json::{Value, json};
-use tool::{lmcheck, lmcheck_in};
+use tool::{culp, culp_in};
 
 /// A server that leaves out the system prompt and the tools as soon as there is a system prompt, and a model that uses
 /// a tool only if it has one.
@@ -81,7 +81,7 @@ fn records_an_app_and_explains_its_wrong_answer() {
     let text = std::fs::read_to_string(&file).unwrap();
     assert_eq!(text.lines().count(), 2);
     assert!(!text.contains("secret-key"));
-    let outcome = lmcheck(&["why", file.to_str().unwrap()]);
+    let outcome = culp(&["why", file.to_str().unwrap()]);
     assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
     let explanation: Value = serde_json::from_str(&outcome.stdout).unwrap();
     assert_eq!(schema::violations_of("why", &explanation), Vec::<String>::new());
@@ -177,7 +177,7 @@ fn ollama_with(output: Value, limit: Option<u32>, written: u32) -> String {
     })
 }
 
-/// Sends requests to `/v1/responses` through lmcheck and returns what is in the file.
+/// Sends requests to `/v1/responses` through culp and returns what is in the file.
 fn recorded_responses(server: &str, name: &str, requests: &[Value]) -> (PathBuf, Vec<Value>) {
     let mut recorder = Recorder::start(server, name);
     for (request, number) in requests.iter().zip(1..) {
@@ -228,7 +228,7 @@ fn records_the_mcp_tools_of_codex_as_ollama_gives_them_to_the_model() {
     assert_eq!(turns[1]["request"]["messages"], json!(messages));
 
     // Neither the first call nor the tool is wrong. The second call only repeats the first.
-    let list = lmcheck(&["why", file.to_str().unwrap(), "--list"]).stdout;
+    let list = culp(&["why", file.to_str().unwrap(), "--list"]).stdout;
     assert!(list.contains("calls mail.read 7") && !list.contains("not one of the tools"), "{list}");
 }
 
@@ -259,10 +259,10 @@ fn says_why_a_request_is_not_recorded() {
     let request = json!({"model": "small", "input": "Weather?", "tools": [{"type": "web_search"}]});
     assert!(send_to("/v1/responses", recorder.port(), &request).contains("It rains."));
     let line = recorder.wait_for("not recorded");
-    assert_snapshot!(line.trim(), @"not recorded: /v1/responses, because the server has searched the web for the answer, and lmcheck does not see what it found");
+    assert_snapshot!(line.trim(), @"not recorded: /v1/responses, because the server has searched the web for the answer, and culp does not see what it found");
     send_to("/v1/messages", recorder.port(), &json!({}));
     let line = recorder.wait_for("not recorded");
-    assert_snapshot!(line.trim(), @"not recorded: /v1/messages, because lmcheck can only explain /v1/chat/completions, /v1/responses and /api/chat");
+    assert_snapshot!(line.trim(), @"not recorded: /v1/messages, because culp can only explain /v1/chat/completions, /v1/responses and /api/chat");
 
     // What another server does with these tools is not known.
     let server = serve(|_, stream| fake::reply(stream, 200, &[], r#"{"output": []}"#));
@@ -270,13 +270,13 @@ fn says_why_a_request_is_not_recorded() {
     let request = json!({"model": "small", "input": "Hi", "tools": [mail_tools()]});
     assert!(send_to("/v1/responses", recorder.port(), &request).ends_with(r#"{"output": []}"#));
     let line = recorder.wait_for("not recorded");
-    assert_snapshot!(line.trim(), @r#"not recorded: /v1/responses, because it has tools of the type "namespace", and lmcheck does not know what this server does with them"#);
+    assert_snapshot!(line.trim(), @r#"not recorded: /v1/responses, because it has tools of the type "namespace", and culp does not know what this server does with them"#);
     // Nothing else is given as the reason.
     #[cfg(unix)]
     assert_snapshot!(recorder.interrupt(), @r#"
 
     Not recorded: /v1/responses, because it has tools of the type "namespace", and
-    lmcheck does not know what this server does with them.
+    culp does not know what this server does with them.
 
     No answer was recorded.
     "#);
@@ -335,7 +335,7 @@ fn only_the_owner_can_read_a_session() {
 #[test]
 fn explains_in_words() {
     let file = recorded("in-words");
-    let outcome = lmcheck_in("in-words", &["why", file.to_str().unwrap(), "--format", "text"]);
+    let outcome = culp_in("in-words", &["why", file.to_str().unwrap(), "--format", "text"]);
     let path = outcome.stdout.split('"').nth(1).unwrap().to_owned();
     assert!(std::fs::read_to_string(&path).unwrap().ends_with("{{ messages }}"));
     assert_snapshot!(outcome.stdout.replace(&path, "PATH"), @r#"
@@ -355,23 +355,23 @@ fn explains_in_words() {
            the chat template. Worked in the count above.
 
            Or correct it for every app: start the server with this chat template,
-           which lmcheck has written for you.
+           which culp has written for you.
 
            --jinja --chat-template-file "PATH"
 
-    For a bug report, without the conversation: lmcheck report
+    For a bug report, without the conversation: culp report
     "#);
 }
 
 #[test]
 fn a_result_can_go_into_a_bug_report() {
     let _ = std::fs::remove_dir_all(Path::new(env!("CARGO_TARGET_TMPDIR")).join("bug-report"));
-    let lmcheck = |arguments: &[&str]| lmcheck_in("bug-report", arguments);
-    let outcome = lmcheck(&["report"]);
+    let culp = |arguments: &[&str]| culp_in("bug-report", arguments);
+    let outcome = culp(&["report"]);
     assert_eq!(outcome.code, 3);
-    assert_snapshot!(outcome.stderr, @"error: there is no result yet; lmcheck why looks for the reason of a wrong answer");
-    assert_eq!(lmcheck(&["why", recorded("bug-report").to_str().unwrap()]).code, 0);
-    let outcome = lmcheck(&["report"]);
+    assert_snapshot!(outcome.stderr, @"error: there is no result yet; culp why looks for the reason of a wrong answer");
+    assert_eq!(culp(&["why", recorded("bug-report").to_str().unwrap()]).code, 0);
+    let outcome = culp(&["report"]);
     assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
     let system = format!(" on {} {}", std::env::consts::OS, std::env::consts::ARCH);
     let text = outcome.stdout.replace(env!("CARGO_PKG_VERSION"), "VERSION").replace(&system, " on SYSTEM");
@@ -387,7 +387,7 @@ fn a_result_can_go_into_a_bug_report() {
     | Model | small |
     | Server | llama-server b1 |
     | Context | 8,192 tokens |
-    | lmcheck | VERSION on SYSTEM |
+    | culp | VERSION on SYSTEM |
 
     | Request | Wrong answers |
     | --- | --- |
@@ -399,10 +399,10 @@ fn a_result_can_go_into_a_bug_report() {
     let nowhere = recorded("bug-report-nowhere");
     let text = std::fs::read_to_string(&nowhere).unwrap();
     let (_, turns) = text.split_once('\n').unwrap();
-    let header = "{\"lmcheck_session\": 1, \"server\": \"http://127.0.0.1:1\"}";
+    let header = "{\"culp_session\": 1, \"server\": \"http://127.0.0.1:1\"}";
     std::fs::write(&nowhere, format!("{header}\n{turns}")).unwrap();
-    assert_eq!(lmcheck(&["why", nowhere.to_str().unwrap()]).code, 2);
-    let outcome = lmcheck(&["report"]);
+    assert_eq!(culp(&["why", nowhere.to_str().unwrap()]).code, 2);
+    let outcome = culp(&["report"]);
     assert!(outcome.stdout.contains("| Looked at | answer 1 of 1 |"), "{}", outcome.stdout);
     assert_snapshot!(outcome.stderr, @"note: the last search ended without a result, so this is the result of an earlier one");
 }
@@ -417,14 +417,14 @@ fn shows_the_answers_of_a_long_session() {
         }
         json!({"path": "/v1/chat/completions", "request": request, "answer": answer(text), "duration_ms": 1})
     };
-    let mut lines = vec![json!({"lmcheck_session": 1, "server": "http://127.0.0.1:1"})];
+    let mut lines = vec![json!({"culp_session": 1, "server": "http://127.0.0.1:1"})];
     lines.push(turn(false, "A title"));
     lines.extend((2..=15).map(|number| turn(true, &format!("Answer {number}"))));
     let text = lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n");
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("long.jsonl");
     std::fs::write(&file, text).unwrap();
     let file = file.to_str().unwrap();
-    let outcome = lmcheck(&["why", file, "--list"]);
+    let outcome = culp(&["why", file, "--list"]);
     assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
     let lines: Vec<_> = outcome.stdout.lines().collect();
     assert_eq!(lines.len(), 18, "{}", outcome.stdout);
@@ -433,12 +433,12 @@ fn shows_the_answers_of_a_long_session() {
     assert_eq!((lines[2], lines[3]), ("", "You  \"What is in a.txt?\""));
     assert!(lines[4].starts_with("  2  \"Answer 2\" ("), "{}", lines[4]);
     assert!(lines[17].starts_with(" 15  \"Answer 15\" ("), "{}", lines[17]);
-    let outcome = lmcheck(&["why", "15", file, "--expected", "Answer", "--format", "text"]);
+    let outcome = culp(&["why", "15", file, "--expected", "Answer", "--format", "text"]);
     assert_eq!(outcome.code, 2);
     assert_snapshot!(outcome.stdout, @"Error  the answer already has the words that you expected.");
 
     // An agent that repeats itself fills one line, and a path says more than the content of a file.
-    let mut lines = vec![json!({"lmcheck_session": 1, "server": "http://127.0.0.1:1"})];
+    let mut lines = vec![json!({"culp_session": 1, "server": "http://127.0.0.1:1"})];
     let arguments = json!({"notes": "long ".repeat(100), "path": "src/a.txt"}).to_string();
     let mut call = turn(true, "");
     call["answer"]["calls"] = json!([{"name": "read_file", "arguments": arguments}]);
@@ -446,13 +446,13 @@ fn shows_the_answers_of_a_long_session() {
     lines.push(turn(true, "Done."));
     let text = lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n");
     std::fs::write(file, text).unwrap();
-    let outcome = lmcheck(&["why", file, "--list"]);
+    let outcome = culp(&["why", file, "--list"]);
     let lines: Vec<_> = outcome.stdout.lines().collect();
     assert_eq!(lines.len(), 4, "{}", outcome.stdout);
     assert!(lines[1].starts_with("  1  calls read_file src/a.txt long"), "{}", lines[1]);
     assert_eq!(lines[2], "  2 to 20 the same answer again and again");
     assert!(lines[3].starts_with(" 21  \"Done.\" ("), "{}", lines[3]);
-    let outcome = lmcheck(&["why", "0", file]);
+    let outcome = culp(&["why", "0", file]);
     assert_eq!(outcome.code, 3);
     assert_snapshot!(outcome.stderr, @"error: there is no answer 0; the first one is answer 1");
 }
@@ -463,47 +463,47 @@ fn starts_an_app_and_lists_its_answers() {
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("with app.jsonl");
     let file = file.to_str().unwrap();
     // The program itself is an app that talks to the server. Its exit code says that it found a fault.
-    let app = env!("CARGO_BIN_EXE_lmcheck");
-    let outcome = lmcheck(&["record", &url, "--save", file, "--", app, "--deep", "--url", &url]);
+    let app = env!("CARGO_BIN_EXE_culp");
+    let outcome = culp(&["record", &url, "--save", file, "--", app, "--deep", "--url", &url]);
     assert_eq!(outcome.code, 1, "{}", outcome.stderr);
     assert!(outcome.stdout.contains("\"system-prompt-not-rendered\""));
     let text = outcome.stderr;
-    assert!(text.starts_with("For this run, the address in its arguments leads to lmcheck."), "{text}");
+    assert!(text.starts_with("For this run, the address in its arguments leads to culp."), "{text}");
     assert!(text.contains("\n\n  1  \"It probably says hello.\" ("), "{text}");
     let quote = if cfg!(windows) { '"' } else { '\'' };
-    assert!(text.ends_with(&format!("\nNext: lmcheck why {quote}{file}{quote}\n")), "{text}");
+    assert!(text.ends_with(&format!("\nNext: culp why {quote}{file}{quote}\n")), "{text}");
     assert!(Path::new(file).exists());
 }
 
 #[test]
 fn an_app_that_cannot_be_recorded_is_not_started() {
-    let app = env!("CARGO_BIN_EXE_lmcheck");
+    let app = env!("CARGO_BIN_EXE_culp");
     let url = "http://127.0.0.1:1";
-    let outcome = lmcheck(&["record", url, "--", app, "--version"]);
+    let outcome = culp(&["record", url, "--", app, "--version"]);
     assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
-    let on_windows = "$env:OPENAI_BASE_URL = \"http://127.0.0.1:1/v1\"\n  lmcheck record";
-    let elsewhere = "OPENAI_BASE_URL=http://127.0.0.1:1/v1 \\\n    lmcheck record";
+    let on_windows = "$env:OPENAI_BASE_URL = \"http://127.0.0.1:1/v1\"\n  culp record";
+    let elsewhere = "OPENAI_BASE_URL=http://127.0.0.1:1/v1 \\\n    culp record";
     assert!(
         outcome.stderr.contains(if cfg!(windows) { on_windows } else { elsewhere }),
         "{}",
         outcome.stderr
     );
-    let text = outcome.stderr.replace(app, "lmcheck").replace(&format!("\"{app}\""), "lmcheck");
+    let text = outcome.stderr.replace(app, "culp").replace(&format!("\"{app}\""), "culp");
     assert_snapshot!(text.replace(on_windows, elsewhere), @r"
-    error: nothing was started, because lmcheck does not see where lmcheck gets the
+    error: nothing was started, because culp does not see where culp gets the
     address of the server from
 
-    If lmcheck takes it as an argument or from a variable, set it as usual.
-    lmcheck replaces it for this run:
+    If culp takes it as an argument or from a variable, set it as usual.
+    culp replaces it for this run:
 
       OPENAI_BASE_URL=http://127.0.0.1:1/v1 \
-        lmcheck record http://127.0.0.1:1 -- lmcheck --version
+        culp record http://127.0.0.1:1 -- culp --version
 
-    Otherwise run this, and set the address it shows in lmcheck:
+    Otherwise run this, and set the address it shows in culp:
 
-      lmcheck record http://127.0.0.1:1
+      culp record http://127.0.0.1:1
     ");
-    let outcome = lmcheck(&["record", url, "--", "no-such-program", url]);
+    let outcome = culp(&["record", url, "--", "no-such-program", url]);
     assert_eq!(outcome.code, 3);
     assert!(
         outcome.stderr.contains("error: there is no program 'no-such-program' to start"),
@@ -513,7 +513,7 @@ fn an_app_that_cannot_be_recorded_is_not_started() {
 }
 
 /// A program that shows its settings if it is asked for them with the word `asked`, and otherwise what it gets from
-/// lmcheck: its arguments and one variable.
+/// culp: its arguments and one variable.
 fn fake_app(folder: &str, name: &str, asked: &str, settings: &Value, variable: &str) -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder);
     std::fs::create_dir_all(&folder).unwrap();
@@ -539,16 +539,16 @@ fn fake_app(folder: &str, name: &str, asked: &str, settings: &Value, variable: &
 }
 
 #[test]
-fn leads_only_the_right_provider_of_opencode_to_lmcheck() {
+fn leads_only_the_right_provider_of_opencode_to_culp() {
     let settings = json!({"provider": {
         "cloud": {"options": {"baseURL": "https://example.com/v1", "apiKey": "secret-key"}},
         "local": {"options": {"baseURL": "http://localhost:4567/v1"}}}});
     let program = fake_app("opencode-settings", "opencode", "debug", &settings, "OPENCODE_CONFIG_CONTENT");
     let program = program.to_str().unwrap();
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("opencode.jsonl");
-    let earlier = "{\"lmcheck_session\":1,\"server\":\"http://127.0.0.1:1\"}\n";
+    let earlier = "{\"culp_session\":1,\"server\":\"http://127.0.0.1:1\"}\n";
     std::fs::write(&file, earlier).unwrap();
-    let outcome = lmcheck(&["record", "4567", "--save", file.to_str().unwrap(), "--", program]);
+    let outcome = culp(&["record", "4567", "--save", file.to_str().unwrap(), "--", program]);
     assert_eq!(outcome.code, 0, "{}", outcome.stderr);
     let given = outcome.stdout.trim().trim_start_matches("OPENCODE_CONFIG_CONTENT=");
     let given: Value = serde_json::from_str(given).unwrap();
@@ -558,7 +558,7 @@ fn leads_only_the_right_provider_of_opencode_to_lmcheck() {
     assert!(outcome.stderr.contains("No answer was recorded."), "{}", outcome.stderr);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), earlier, "an empty recording replaced another one");
 
-    let outcome = lmcheck(&["record", "4568", "--", program]);
+    let outcome = culp(&["record", "4568", "--", program]);
     assert_eq!(outcome.code, 3);
     assert_snapshot!(outcome.stderr, @r"
     error: nothing was started, because OpenCode has no provider with the address
@@ -572,7 +572,7 @@ fn leads_only_the_right_provider_of_opencode_to_lmcheck() {
 }
 
 #[test]
-fn leads_only_the_right_provider_of_codex_to_lmcheck() {
+fn leads_only_the_right_provider_of_codex_to_culp() {
     let settings = json!({"id": 1, "result": {"config": {"model_provider": "my.box", "model_providers": {
         "cloud": {"base_url": "https://example.com/v1", "experimental_bearer_token": "secret-key"},
         "my.box": {"base_url": "http://localhost:4567/v1"}}}}});
@@ -580,7 +580,7 @@ fn leads_only_the_right_provider_of_codex_to_lmcheck() {
     let program = program.to_str().unwrap();
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("codex.jsonl");
     let record = |port: &str, arguments: &[&str]| {
-        lmcheck(&[&["record", port, "--save", file.to_str().unwrap(), "--", program], arguments].concat())
+        culp(&[&["record", port, "--save", file.to_str().unwrap(), "--", program], arguments].concat())
     };
     let outcome = record("4567", &["exec", "Hi"]);
     assert_eq!(outcome.code, 0, "{}", outcome.stderr);
@@ -591,7 +591,7 @@ fn leads_only_the_right_provider_of_codex_to_lmcheck() {
     assert!(port.parse::<u16>().is_ok() && port != "4567", "{given}");
     assert_eq!(rest.trim(), "v1'}} exec Hi");
     assert!(
-        outcome.stderr.starts_with("For this run, its provider \"my.box\" leads to lmcheck."),
+        outcome.stderr.starts_with("For this run, its provider \"my.box\" leads to culp."),
         "{}",
         outcome.stderr
     );
@@ -647,7 +647,7 @@ fn an_address_in_a_prompt_for_codex_stays() {
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("codex-prompt.jsonl");
     let record = |arguments: &[&str]| {
         let program = program.to_str().unwrap();
-        lmcheck(&[&["record", "4567", "--save", file.to_str().unwrap(), "--", program], arguments].concat())
+        culp(&[&["record", "4567", "--save", file.to_str().unwrap(), "--", program], arguments].concat())
     };
     let outcome = record(&["exec", "-c", "x.url=http://localhost:4567", "Ask http://localhost:4567/v1"]);
     let given = outcome.stdout.lines().next().unwrap().replace('"', "");
@@ -669,7 +669,7 @@ fn an_address_in_a_prompt_for_codex_stays() {
 fn does_not_start_codex_with_another_provider_or_a_visible_key() {
     let refuse = |folder: &str, provider: &str, address: &str, port: &str, arguments: &[&str]| {
         let program = codex_with(folder, provider, address);
-        let outcome = lmcheck(&[&["record", port, "--", program.to_str().unwrap()], arguments].concat());
+        let outcome = culp(&[&["record", port, "--", program.to_str().unwrap()], arguments].concat());
         assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""), "{arguments:?}");
         assert!(!outcome.stderr.contains("secret"), "{}", outcome.stderr);
         outcome.stderr
@@ -681,15 +681,15 @@ fn does_not_start_codex_with_another_provider_or_a_visible_key() {
 
     Choose that one for this run, with its name in place of NAME:
 
-      lmcheck record http://127.0.0.1:4567 -- codex -c model_provider=NAME
+      culp record http://127.0.0.1:4567 -- codex -c model_provider=NAME
     "#);
     assert_snapshot!(refuse("codex-profile", "box", address, "4567", &["--profile", "work"]), @"
-    error: nothing was started, because lmcheck does not see which provider a
+    error: nothing was started, because culp does not see which provider a
     profile of Codex uses
 
     Name the provider in the command too:
 
-      lmcheck record http://127.0.0.1:4567 -- codex -c model_provider=NAME --profile ...
+      culp record http://127.0.0.1:4567 -- codex -c model_provider=NAME --profile ...
     ");
     let address = "http://me:secret-key@localhost:4567/v1";
     assert_snapshot!(refuse("codex-key", "box", address, "4567", &[]), @r#"
@@ -698,7 +698,7 @@ fn does_not_start_codex_with_another_provider_or_a_visible_key() {
 
     Run this, and set the address it shows in Codex:
 
-      lmcheck record http://127.0.0.1:4567
+      culp record http://127.0.0.1:4567
     "#);
     assert_snapshot!(refuse("codex-address", "box", address, "4568", &[]), @r"
     error: nothing was started, because Codex has no provider with the address
@@ -728,7 +728,7 @@ fn asks_codex_with_the_provider_from_the_arguments() {
     {
         let program = program.to_str().unwrap();
         let start = ["record", "4567", "--save", file.to_str().unwrap(), "--", program];
-        let outcome = lmcheck(&[&start, arguments].concat());
+        let outcome = culp(&[&start, arguments].concat());
         assert_eq!(outcome.code, 0, "{}", outcome.stderr);
         assert!(outcome.stdout.contains("model_providers={'box'={base_url="), "{}", outcome.stdout);
     }
@@ -739,10 +739,10 @@ fn explains_a_single_request() {
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("request.json");
     std::fs::write(&file, question().to_string()).unwrap();
     let file = file.to_str().unwrap();
-    let outcome = lmcheck(&["why", file]);
+    let outcome = culp(&["why", file]);
     assert_eq!(outcome.code, 3);
     assert_snapshot!(outcome.stderr, @"error: the file does not say which server it was for; add --server and its address");
-    let outcome = lmcheck(&["why", file, "--server", &forgetful_server()]);
+    let outcome = culp(&["why", file, "--server", &forgetful_server()]);
     assert_eq!(outcome.code, 0, "{}", outcome.stderr);
     assert!(outcome.stdout.contains("never-arrived"));
 }
@@ -753,7 +753,7 @@ fn says_what_is_wrong_with_a_file() {
     let why = |name: &str, content: &str, more: &[&str]| {
         let file = folder.join(name);
         std::fs::write(&file, content).unwrap();
-        let outcome = lmcheck(&[&["why", file.to_str().unwrap()][..], more].concat());
+        let outcome = culp(&[&["why", file.to_str().unwrap()][..], more].concat());
         assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
         outcome.stderr.replace(file.to_str().unwrap(), "FILE")
     };
@@ -761,15 +761,15 @@ fn says_what_is_wrong_with_a_file() {
     assert_snapshot!(why("other.json", "{}", &[]), @"error: FILE is neither a recorded session nor a chat request with messages");
     assert_snapshot!(why("nothing.json", "\n", &[]), @"error: FILE is empty");
     assert_snapshot!(why("silent.json", "{\"messages\": []}", &[]), @"error: FILE is a chat request without a message");
-    let empty = "{\"lmcheck_session\": 1, \"server\": \"http://127.0.0.1:1\"}";
-    assert_snapshot!(why("empty.jsonl", empty, &[]), @"error: the recorded session is empty: no chat request came through the address that lmcheck record showed");
+    let empty = "{\"culp_session\": 1, \"server\": \"http://127.0.0.1:1\"}";
+    assert_snapshot!(why("empty.jsonl", empty, &[]), @"error: the recorded session is empty: no chat request came through the address that culp record showed");
     let one = format!(
         "{empty}\n{}",
         json!({"path": "/v1/chat/completions", "request": question(), "answer": null, "duration_ms": 1})
     );
     assert_snapshot!(why("one.jsonl", &one, &["2"]), @"error: there is no answer 2; the session has 1");
     let file = folder.join("one.jsonl");
-    let outcome = lmcheck(&["why", file.to_str().unwrap(), "--format", "text"]);
+    let outcome = culp(&["why", file.to_str().unwrap(), "--format", "text"]);
     assert_eq!(outcome.code, 2);
     assert_snapshot!(outcome.stdout, @"
     Could not look at the session.
@@ -787,7 +787,7 @@ fn reads_files_that_powershell_has_written() {
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("powershell.json");
     for bytes in [marked.clone().into_bytes(), units(u16::to_le_bytes), units(u16::to_be_bytes)] {
         std::fs::write(&file, bytes).unwrap();
-        let outcome = lmcheck(&["why", file.to_str().unwrap()]);
+        let outcome = culp(&["why", file.to_str().unwrap()]);
         assert_eq!(outcome.code, 3);
         assert!(outcome.stderr.contains("does not say which server"), "{}", outcome.stderr);
     }
@@ -795,7 +795,7 @@ fn reads_files_that_powershell_has_written() {
     half.pop();
     for bytes in [half, b"\x80\x81".to_vec()] {
         std::fs::write(&file, bytes).unwrap();
-        let outcome = lmcheck(&["why", file.to_str().unwrap()]);
+        let outcome = culp(&["why", file.to_str().unwrap()]);
         assert_eq!(outcome.code, 3);
         assert!(outcome.stderr.contains("is not a text file in UTF-8"), "{}", outcome.stderr);
     }
@@ -807,11 +807,11 @@ fn a_recording_replaces_nothing_but_recordings() {
     std::fs::create_dir_all(&folder).unwrap();
     let notes = folder.join("notes.txt");
     std::fs::write(&notes, "important").unwrap();
-    let app = env!("CARGO_BIN_EXE_lmcheck");
+    let app = env!("CARGO_BIN_EXE_culp");
     let url = "http://127.0.0.1:1";
     for path in [&notes, &folder] {
         let path = path.to_str().unwrap();
-        let outcome = lmcheck(&["record", url, "--save", path, "--", app, "--url", url]);
+        let outcome = culp(&["record", url, "--save", path, "--", app, "--url", url]);
         assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
         let expected = format!("error: {path} is not a recorded session, so it is not replaced");
         assert!(outcome.stderr.starts_with(&expected), "{}", outcome.stderr);

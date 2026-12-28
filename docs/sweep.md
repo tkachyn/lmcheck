@@ -18,7 +18,7 @@ random model. A finding describes the template, not the model: many models were 
 | Model not told that it is its turn | 1 |
 | Time for all quick checks | median 25 ms, slowest 67 ms |
 
-Generated with `cargo run --release -p lmcheck-core --example sweep`.
+Generated with `cargo run --release -p culp-core --example sweep`.
 
 | Template | Findings |
 | --- | --- |

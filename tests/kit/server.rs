@@ -16,7 +16,7 @@ pub fn repo_root() -> PathBuf {
 
 /// The folder that `tests/kit/setup.sh` fills.
 pub fn kit_dir() -> PathBuf {
-    std::env::var_os("LMCHECK_KIT").map_or_else(|| repo_root().join(".kit"), PathBuf::from)
+    std::env::var_os("CULP_KIT").map_or_else(|| repo_root().join(".kit"), PathBuf::from)
 }
 
 /// A chat template from the llama.cpp checkout.

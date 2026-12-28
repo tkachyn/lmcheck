@@ -1,5 +1,5 @@
 [package]
-name = "lmcheck-core"
+name = "culp-core"
 description = "Finds faults in a local model server setup"
 version.workspace = true
 edition.workspace = true

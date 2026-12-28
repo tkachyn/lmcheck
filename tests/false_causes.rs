@@ -7,7 +7,7 @@ mod made_up;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use lmcheck_core::{
+use culp_core::{
     CauseKind, FixKind, ModelAnswer, Options, Question, Session, Turn, explain_with, visible_mistake,
 };
 use made_up::{

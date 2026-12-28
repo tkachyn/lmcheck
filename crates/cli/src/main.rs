@@ -1,4 +1,4 @@
-//! Command line of lmcheck.
+//! Command line of culp.
 
 mod app;
 mod arguments;
@@ -18,7 +18,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use clap::error::ContextKind;
-use lmcheck_core::{InvalidOption, Level, Report};
+use culp_core::{InvalidOption, Level, Report};
 
 use arguments::{Arguments, Command, Format, OVERVIEW};
 use page::{FAULT, STRONG};
@@ -36,7 +36,7 @@ const BAD_ARGUMENTS: u8 = 3;
 fn main() -> ExitCode {
     if std::env::args_os().len() == 1 {
         let text = format!(
-            "Finds out why a local AI model gives wrong answers.\n\n{OVERVIEW}\n\nMore: lmcheck --help\n"
+            "Finds out why a local AI model gives wrong answers.\n\n{OVERVIEW}\n\nMore: culp --help\n"
         );
         print(anstream::stderr(), &text);
         // An app that forgot the address must notice.
@@ -97,7 +97,7 @@ fn start(arguments: &Arguments) -> Result<ExitCode, InvalidOption> {
         let notice = "Running the checks that use the model. This can take up to 30 seconds.\n\n";
         print(stderr(), notice);
     }
-    let report = lmcheck_core::run(&options);
+    let report = culp_core::run(&options);
     match format {
         Format::Json => print(stdout(), &output::json(&report)),
         Format::Text => {

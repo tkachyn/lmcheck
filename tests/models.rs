@@ -16,7 +16,7 @@ use std::sync::{Mutex, PoisonError};
 use ollama::{Model, Ollama};
 use serde_json::Value;
 use server::{Server, kit_dir, upstream_template};
-use tool::lmcheck;
+use tool::culp;
 
 /// Two models at a time would be too slow for the time limit of a run.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -30,7 +30,7 @@ fn check(model: &str, server: &[&str], expected: &[&str]) -> Value {
     assert!(file.is_file(), "no {}; run tests/kit/setup-models.sh", file.display());
     let arguments = [&["--jinja", "-m", file.to_str().unwrap()][..], server].concat();
     let server = Server::start(model, &arguments);
-    let outcome = lmcheck(&["--url", &server.url(), "--deep", "--min-context", "8192"]);
+    let outcome = culp(&["--url", &server.url(), "--deep", "--min-context", "8192"]);
     let report = outcome.report();
     assert_eq!(report["error"], Value::Null, "{model}: {report:#}");
     let found: Vec<_> = report["findings"].as_array().unwrap().iter().map(|finding| &finding["id"]).collect();
@@ -61,7 +61,7 @@ fn healthy_models_in_ollama() {
     let server = Ollama::start("real", &[("OLLAMA_CONTEXT_LENGTH", "8192")], &models);
     for model in MODELS {
         let options = ["--model", model, "--deep", "--min-context", "8192"];
-        let report = lmcheck(&[&["--url", &server.url()][..], &options].concat()).report();
+        let report = culp(&[&["--url", &server.url()][..], &options].concat()).report();
         // Where the model is depends on the computer that runs the test.
         let mut findings = report["findings"].as_array().unwrap().iter();
         assert!(findings.all(|finding| finding["id"] == "cpu-offload"), "{model}: {report:#}");

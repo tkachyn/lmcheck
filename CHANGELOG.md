@@ -2,22 +2,22 @@
 
 ## Unreleased
 
-- `lmcheck record` writes down the answers of a model while an app is used. With `-- opencode` or another command at the
-  end, it starts the app and leads it through lmcheck, without a change to the settings of the app.
-- `lmcheck record` also understands `/v1/responses`, and starts Codex: `lmcheck record 11434 -- codex --oss`. With Ollama,
+- `culp record` writes down the answers of a model while an app is used. With `-- opencode` or another command at the
+  end, it starts the app and leads it through culp, without a change to the settings of the app.
+- `culp record` also understands `/v1/responses`, and starts Codex: `culp record 11434 -- codex --oss`. With Ollama,
   that includes the tools of MCP servers. A request that it cannot write down exactly is not recorded, and it says why.
-- `lmcheck why` finds the cause of a wrong answer in a recorded session: it repeats the request, compares it with what the
+- `culp why` finds the cause of a wrong answer in a recorded session: it repeats the request, compares it with what the
   model received, leaves out parts until the mistake goes away, and tries a fix. On a terminal it shows every answer of
   the search. The result is also available as JSON with a schema.
-- `lmcheck report` prints the last result as Markdown for a bug report, without the conversation.
-- `lmcheck why` also reads files that PowerShell has saved as UTF-16 or with a byte order mark.
-- `lmcheck record --save` replaces only recordings, never another file, and stops recording when the disk is full.
-- `lmcheck why --list` shows every answer of a long session, and marks side requests of the app, such as for a title.
-- `lmcheck why` finds the line of a chat template that makes a model call a tool for every question, and corrects it. If that
+- `culp report` prints the last result as Markdown for a bug report, without the conversation.
+- `culp why` also reads files that PowerShell has saved as UTF-16 or with a byte order mark.
+- `culp record --save` replaces only recordings, never another file, and stops recording when the disk is full.
+- `culp why --list` shows every answer of a long session, and marks side requests of the app, such as for a title.
+- `culp why` finds the line of a chat template that makes a model call a tool for every question, and corrects it. If that
   does not help, it still notices a model that gives the right answer only while the app offers no tools.
-- `lmcheck why` writes a corrected template for llama-server, or a Modelfile for Ollama, and prints the command that uses it.
-- `lmcheck report` says whether a cause was seen or is a conclusion.
-- `lmcheck report` says so if the last search ended without a result.
+- `culp why` writes a corrected template for llama-server, or a Modelfile for Ollama, and prints the command that uses it.
+- `culp report` says whether a cause was seen or is a conclusion.
+- `culp report` says so if the last search ended without a result.
 - Commands to copy are quoted for the shell of the system.
 - A check for models that a setting has damaged, so that they cannot repeat a list that they have just read.
 - Installers for Linux, macOS and Windows that compare checksums.
@@ -29,7 +29,7 @@
 - Two checks that let the model answer: tool calls that arrive as text, and marks of the chat template in answers.
 - Text output with the verdict first, one fix for faults that share it, what to add for the checks that were skipped, and a
   line that shows where a request stops between the app and the model. It fits the window and uses colour on a terminal.
-- The address needs no option, and a port is enough for a server on the same computer: `lmcheck 9931`. An address with an
+- The address needs no option, and a port is enough for a server on the same computer: `culp 9931`. An address with an
   invalid port is a bad argument, with exit code 3.
 - A missing or unknown Ollama model is answered with the names of the models that the server has.
 - The context that each conversation gets is part of every report.

@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use cases::CASES;
-use lmcheck_core::{
+use culp_core::{
     ErrorCode, Evidence, Failure, Finding, FixKind, Level, Method, Reply, Report, Request, Transport,
     list_checks, run_with,
 };

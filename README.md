@@ -77,7 +77,7 @@ lmcheck why 3 --wrong write         # answer 3 should not have used the tool wri
 | Where | Examples |
 | --- | --- |
 | On the way to the model | A chat template that leaves out your tools or the system prompt. A conversation that no longer fits. A gateway in between that changes requests |
-| In what your app sends | One line of a long system prompt, one tool of many, a wrong type in the definition of a tool, a setting |
+| In what your app sends | One line of a long system prompt, one tool of many, a wrong type in the definition of a tool, two descriptions that were mixed up, a setting |
 | In the server | A tool call that arrives as ordinary text. An old answer from a cache. An option that ruins some models, such as `--cache-type-k q4_0` |
 | In the model | It makes the mistake whatever else is changed, or only now and then |
 

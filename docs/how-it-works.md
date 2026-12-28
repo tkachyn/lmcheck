@@ -86,11 +86,13 @@ checks do not catch them. These are the results of the first try, before anythin
 | 4 | 3 of 8, and 3 more in part | 2 | 0 | 1 of 4 |
 | 5 | 4 of 16, and 4 more in part | 4 | 4 | 0 of 6 |
 | 6 | 7 of 16, and 2 more in part | 3 | 4 | 0 of 6 |
+| 7 | 7 of 16, and 3 more in part | 1 | 5 | 1 of 6 |
 
 In 11 of the 15 wrong results of the first three sets, culp blamed the model because nothing else had helped. It does
 not do that any more: it says that it cannot tell. culp was extended after each set, so only a new set can be a test.
-Sets 5 and 6 also had two sessions each without a fault in which the model was too weak for the task. culp named a
-wrong cause in one of these four. The faults of set 6 are rebuilt from reports of users. The sets are small, and no sample of what goes wrong in practice.
+Sets 5 to 7 also had two sessions each without a fault in which the model was too weak for the task. culp named a wrong
+cause in two of these six. The faults of sets 6 and 7 are rebuilt from reports of users. The sets are small, and no
+sample of what goes wrong in practice.
 
 ## Time
 

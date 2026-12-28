@@ -11,6 +11,8 @@
 - `lmcheck why` also reads files that PowerShell has saved as UTF-16 or with a byte order mark.
 - `lmcheck record --save` replaces only recordings, never another file, and stops recording when the disk is full.
 - `lmcheck why --list` shows every answer of a long session, and marks side requests of the app, such as for a title.
+- `lmcheck why` notices a model that gives the right answer only while the app offers no tools.
+- `lmcheck report` says whether a cause was seen or is a conclusion.
 - `lmcheck report` says so if the last search ended without a result.
 - Commands to copy are quoted for the shell of the system.
 - A check for models that a setting has damaged, so that they cannot repeat a list that they have just read.

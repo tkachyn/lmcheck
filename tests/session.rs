@@ -161,18 +161,21 @@ fn a_result_can_go_into_a_bug_report() {
     assert_eq!(lmcheck(&["why", recorded("bug-report").to_str().unwrap()]).code, 0);
     let outcome = lmcheck(&["report"]);
     assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
-    assert_snapshot!(outcome.stdout.replace(env!("CARGO_PKG_VERSION"), "VERSION"), @r"
+    let system = format!(" on {} {}", std::env::consts::OS, std::env::consts::ARCH);
+    let text = outcome.stdout.replace(env!("CARGO_PKG_VERSION"), "VERSION").replace(&system, " on SYSTEM");
+    assert_snapshot!(text, @r"
     **The model answered without using a tool**
 
     | | |
     | --- | --- |
     | Cause | Your system prompt and the tool never reached the model. The server accepted the request and left this out without a warning. |
+    | How it is known | Seen in what the server gave to the model. Whether it matters was tried, see below |
     | Advice | In the app, put the text of the system prompt at the start of the first user message. If you cannot change the app, use another model or correct the chat template. Worked in the count below. |
-    | Answer | 1 of 1 |
+    | Looked at | answer 1 of 1 |
     | Model | small |
     | Server | llama-server b1 |
     | Context | 8,192 tokens |
-    | lmcheck | VERSION |
+    | lmcheck | VERSION on SYSTEM |
 
     | Request | Wrong answers |
     | --- | --- |
@@ -186,7 +189,7 @@ fn a_result_can_go_into_a_bug_report() {
     std::fs::write(&nowhere, format!("{header}\n{turns}")).unwrap();
     assert_eq!(lmcheck(&["why", nowhere.to_str().unwrap()]).code, 2);
     let outcome = lmcheck(&["report"]);
-    assert!(outcome.stdout.contains("| Answer | 1 of 1 |"), "{}", outcome.stdout);
+    assert!(outcome.stdout.contains("| Looked at | answer 1 of 1 |"), "{}", outcome.stdout);
     assert_snapshot!(outcome.stderr, @"note: the last search ended without a result, so this is the result of an earlier one");
 }
 

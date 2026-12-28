@@ -148,6 +148,7 @@ impl<'a> Investigation<'a> {
             // Before the tools themselves: a tool that is described wrongly should be corrected, not switched off.
             || self.search_descriptions()?
             || self.search_tools()?
+            || self.leave_out_all_tools()?
             || self.search_last_message()?
             || self.say_it_elsewhere()?
             || self.search_system_prompt()?

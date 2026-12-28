@@ -273,8 +273,8 @@ impl<'a> Losses<'a> {
         };
         let details = self.details.iter().filter(is_partial).count();
         if details > 0 {
-            let of = if details == 1 { "detail" } else { "details" };
-            names.push(format!("{details} {of} of the tools"));
+            let of = if details == 1 { "part" } else { "parts" };
+            names.push(format!("{details} {of} of the tool definitions"));
         }
         let mut text = joined(&names);
         if let Some(first) = text.get(..1).map(str::to_uppercase) {

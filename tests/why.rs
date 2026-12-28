@@ -117,6 +117,25 @@ fn one_of_many_tools_can_be_the_cause() {
 }
 
 #[test]
+fn a_model_can_be_too_busy_with_its_tools() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let has_tools = prompt.contains("search") || prompt.contains("weather");
+        if has_tools { call("search", "{\"path\": \"France\"}") } else { text("Paris.") }
+    });
+    let request = json!({"messages": [{"role": "user", "content": "What is the capital of France?"}],
+        "tools": [tool("search"), tool("weather")]});
+    let question = Question { expected: Some("Paris".to_owned()), ..default_question() };
+    let explanation = ask(&server, request.clone(), &question);
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
+    assert!(summary.starts_with("The model gives a good answer if your app offers no tools."), "{summary}");
+    assert_eq!(explanation.trials.last().unwrap().change, "Without any tools");
+    // Without tools, no answer can have the call that was expected.
+    let question = Question { expected: Some("weather".to_owned()), ..default_question() };
+    assert_eq!(ask(&server, request, &question).cause, None);
+}
+
+#[test]
 fn blames_the_model_only_if_nothing_else_matters() {
     let server = FakeServer::llama_server(healthy, |_, _| text("I cannot do that."));
     let request = json!({"messages": [{"role": "system", "content": "Be careful."}, {"role": "user", "content": "Go"}],

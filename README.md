@@ -17,7 +17,7 @@ was closed before anybody found the reason. To look for it:
 
 ```sh
 lmcheck record 11434 -- opencode    # 11434 is the port of the model server
-lmcheck why                         # asks which answer was wrong if it cannot see it
+lmcheck why                         # looks for the reason of a wrong answer
 ```
 
 <img src="docs/greeting.svg" alt="The output of lmcheck why. The model called write, but the call arrived as ordinary text. As the app sent the request, that happened 5 of 5 times. With a context of 16384 instead of 4096 tokens, 0 of 5 times. The reason: the system prompt and 4 of 10 tools never reached the model, because the server kept only the last 2,050 of about 6,500 tokens, without a warning. The fix: OLLAMA_CONTEXT_LENGTH=16384, which worked in the count.">
@@ -26,11 +26,11 @@ The model never saw its instructions. Ollama had cut them off, and nothing in th
 lmcheck suggests, the same model says hello, in OpenCode too. The search took 5 minutes on 4 processor cores, without
 a graphics card. It repeats the request, but never runs the tools that the model asks for.
 
-## It searches, instead of going through a list
+## If the reason is not a known one, it searches
 
-This request was made up to show the search. An assistant for a shop is told "My ZIP code is 02139", and looks for
-shops near ZIP code 0. Everything arrives at the model, so lmcheck leaves out parts of the request, half of them first
-and then fewer, until the answer is right:
+This request was made up to show the search. An assistant for a shop is told "My ZIP code is 02139", and then calls
+its tool with the ZIP code 0. The model gets the whole request, so lmcheck leaves out parts of the request, half of
+them first and then fewer, until the answer is right:
 
 <img src="docs/zip-code.svg" alt="The output of lmcheck why. As the app sent the request, the answer is wrong 5 of 5 times. Without the temperature it is still wrong. Without the rules for all 6 arguments of the tools it is good. Then lmcheck tries the rules for some of them, and ends at one: the app says that zip_code of find_shop is an integer. Without that rule the answer is wrong 0 of 5 times.">
 
@@ -103,9 +103,10 @@ chat template that loses the system prompt, it writes a corrected one.
 4. It counts the best change once more, and shows only this count. 5 of 5 wrong answers against 0 of 5 is enough for a
    verdict, 5 of 5 against 3 of 10 is not.
 
-In the last blind test, with faults hidden by someone who had not seen the code, it found 4 of 8 at the first try and
-named a wrong cause for the other 4. It blamed nothing in the 4 healthy sessions. It now says that it cannot tell if
-no change clearly helps. [The method, all results, and what it cannot do](docs/how-it-works.md)
+How often is it right? In four blind tests, people who had not seen the code hid 8 faults each. lmcheck found 2, 1, 4
+and 3 of them at the first try, and often named a wrong cause for the others. It also blamed something in 1 of 16
+healthy sessions. So read the numbers next to a cause: they show what was tried and what it changed. [The method, all
+results, and what it cannot do](docs/how-it-works.md)
 
 "Good" means that the mistake is gone, not that the answer is the best one. It cannot judge whether a program that the
 model wrote is correct. To compare models, use a benchmark.

@@ -51,8 +51,9 @@ anything was changed because of them:
 | 1 | 2 of 8 | 4 | 2 | 0 of 4 |
 | 2 | 1 of 8 | 7 | 0 | 0 of 4 |
 | 3 | 4 of 8, one of them only the place | 4 | 0 | 0 of 4 |
+| 4 | 3 of 8, and 3 more in part | 2 | 0 | 1 of 4 |
 
-In 11 of the 15 wrong results, lmcheck blamed the model because nothing else had helped. It does not do that any more:
+In 11 of the 15 wrong results of the first three sets, lmcheck blamed the model because nothing else had helped. It does not do that any more:
 it says that it cannot tell. lmcheck was extended after each set, so only a new set can be a test. The sets are small,
 and no sample of what goes wrong in practice.
 

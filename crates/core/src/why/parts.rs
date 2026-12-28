@@ -635,8 +635,8 @@ pub(crate) fn brief_names(chat: &Chat, units: &[Unit]) -> String {
     let rules = count(|unit| matches!(unit, Unit::Rules(..)));
     if rules > 0 {
         names.push(match arguments_of_rules(chat, units).as_slice() {
-            some if some.len() <= NAMED => format!("the rules for {}", joined(some)),
-            _ => format!("the rules for {rules} arguments of tools"),
+            some if some.len() <= NAMED => format!("the types and limits of {}", joined(some)),
+            _ => format!("the types and limits of {rules} tool arguments"),
         });
     }
     let descriptions = count(|unit| matches!(unit, Unit::Descriptions(_)));

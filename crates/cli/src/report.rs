@@ -1,10 +1,11 @@
 //! `lmcheck report`: the last result of a search in a form for bug reports. It has names of tools and
 //! arguments, but nothing that was said, and not the words that the person looked for.
 
+use std::env::consts::{ARCH, OS};
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 
-use lmcheck_core::{Explanation, InvalidOption, clean, group};
+use lmcheck_core::{CauseKind, Explanation, InvalidOption, clean, group};
 
 use crate::output;
 use crate::page::{PLAIN, Page, QUIET};
@@ -68,6 +69,7 @@ fn markdown(explanation: &Explanation) -> String {
     let mut row = |name: &str, value: &str| text += &format!("| {name} | {} |\n", cell(value));
     if let Some(cause) = &explanation.cause {
         row("Cause", &cause.summary);
+        row("How it is known", how_it_is_known(cause.kind));
     } else {
         row("Cause", "Not found");
     }
@@ -78,7 +80,7 @@ fn markdown(explanation: &Explanation) -> String {
         row(name, &format!("{}{tried}{command}", fix.summary));
     }
     if let Some(turn) = explanation.turn {
-        row("Answer", &format!("{turn} of {}", explanation.turns));
+        row("Looked at", &format!("answer {turn} of {}", explanation.turns));
     }
     if let Some(model) = &explanation.model {
         row("Model", model);
@@ -89,7 +91,7 @@ fn markdown(explanation: &Explanation) -> String {
     if let Some(context) = explanation.context {
         row("Context", &format!("{} tokens", group(context)));
     }
-    row("lmcheck", &explanation.tool_version);
+    row("lmcheck", &format!("{} on {} {}", explanation.tool_version, OS, ARCH));
     if let Some(error) = &explanation.error {
         row("Stopped early", &error.message);
     }
@@ -109,4 +111,16 @@ fn markdown(explanation: &Explanation) -> String {
         text += &format!("\n- {}\n", notes.join("\n- "));
     }
     text
+}
+
+/// Whoever reads a report was not there, and has to know what was seen and what is only a conclusion.
+fn how_it_is_known(kind: CauseKind) -> &'static str {
+    match kind {
+        CauseKind::NeverArrived | CauseKind::ContextFull => {
+            "Seen in what the server gave to the model. Whether it matters was tried, see below"
+        }
+        CauseKind::Refused => "Seen in the answer of the server",
+        CauseKind::Chance => "The same request was sent again, see below",
+        _ => "A conclusion from what was tried, see below. There can be other reasons",
+    }
 }

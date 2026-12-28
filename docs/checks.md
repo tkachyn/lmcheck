@@ -76,7 +76,7 @@ the model is and always keeps it loaded.
 
 False alarms are treated as bugs. The quick checks were run on [every chat template in the llama.cpp
 repository](sweep.md): 85 templates loaded, 12 of them had a finding, and each finding was confirmed by hand. All
-quick checks together took 6 ms in the median. A test also compares the checks for lost parts with an independent count on
+quick checks together took 25 ms in the median. A test also compares the checks for lost parts with an independent count on
 150 other templates from Hugging Face, which were not used to write the checks. Both agree on every one of them.
 
 ## Limits

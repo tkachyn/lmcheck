@@ -8,6 +8,7 @@ use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Rule, RuleKind, Unit};
 use super::search::minimise;
 use super::{CauseKind, added, formats};
+use crate::Progress;
 use crate::account::with_other_texts;
 use crate::checks::contains_call;
 use crate::engine::{Chat, Remedy};
@@ -362,23 +363,66 @@ impl Investigation<'_> {
         Ok(!written.is_ok_and(|text| is_fine(without_thoughts(prompt, &text))))
     }
 
+    /// The prompt, and which of its lines come from the chat template itself. Nothing if there are none.
+    fn added_lines(&self) -> Result<Option<(String, Vec<usize>)>, Failure> {
+        let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(None) };
+        // Servers can refuse other names, but not other texts.
+        let mut other = self.engine.render(&with_other_texts(&self.chat, false))?;
+        if other.is_err() {
+            other = self.engine.render(&with_other_texts(&self.chat, true))?;
+        }
+        let Ok(other) = other else { return Ok(None) };
+        let added = added::lines(&prompt, &other, &self.chat);
+        Ok((!added.is_empty()).then_some((prompt, added)))
+    }
+
+    /// Some models use a tool for every question once they have any. Only for words that the person expects: a model
+    /// without tools calls none, but it cannot write the right words by accident.
+    pub(super) fn leave_out_all_tools(&mut self) -> Result<bool, Failure> {
+        let is_about_words =
+            matches!(&self.lab.mistake, Mistake::Lacks(words) if !is_tool(&self.chat, words));
+        if !is_about_words || self.chat.tools.is_empty() {
+            return Ok(false);
+        }
+        let chat = Chat { tools: Vec::new(), ..self.chat.clone() };
+        let change = "Without any tools";
+        if !self.lab.may_help(&chat, change)? {
+            self.stays_without("any tools");
+            return Ok(false);
+        }
+        self.say(Progress::Step("counting once more, to be sure"));
+        let counts = self.lab.count(&chat, change)?;
+        if !self.judge(change.to_owned(), counts) {
+            return Ok(false);
+        }
+        let mut summary =
+            "The model gives a good answer if your app offers no tools. With any of them, it is so busy \
+                           with the tools that it gets this wrong."
+                .to_owned();
+        let is_about_tools = |text: &&str| {
+            let text = text.to_lowercase();
+            text.contains("function") || text.contains("tool")
+        };
+        if let Some((prompt, added)) = self.added_lines()? {
+            let texts = added::texts(&prompt, &added);
+            if let Some(told) = texts.into_iter().filter(is_about_tools).max_by_key(|text| text.len()) {
+                summary += " The chat template on the server also tells it what to do with them, which your app never sees:";
+                self.result.quote = Some(clean(told, 160));
+            }
+        }
+        let text = "Let the app offer tools only where a question needs them, or choose a model that can decide by \
+                    itself whether it needs one.";
+        self.conclude(CauseKind::Tools, summary, advice(FixKind::Request, text, true));
+        Ok(true)
+    }
+
     /// Leaves out what the chat template says by itself.
     pub(super) fn search_added_text(&mut self) -> Result<bool, Failure> {
         let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
         if self.engine.cannot_render(&self.chat).is_some() {
             return Ok(false);
         }
-        let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
-        // Servers can refuse other names, but not other texts.
-        let mut other = self.engine.render(&with_other_texts(&self.chat, false))?;
-        if other.is_err() {
-            other = self.engine.render(&with_other_texts(&self.chat, true))?;
-        }
-        let Ok(other) = other else { return Ok(false) };
-        let added = added::lines(&prompt, &other, &self.chat);
-        if added.is_empty() {
-            return Ok(false);
-        }
+        let Some((prompt, added)) = self.added_lines()? else { return Ok(false) };
         let fails =
             |lines: &[usize], seed: u32| self.writes_badly(&added::without(&prompt, lines), seed, &is_fine);
         let is_gone = |lines: &[usize]| {

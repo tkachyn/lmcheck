@@ -82,7 +82,8 @@ pub fn explain(
             let is_last = last_session().is_ok_and(|last| last == path);
             let mut text = text(&explanation, template.as_deref(), (!is_last).then_some(path), terminal);
             if can_report {
-                text += &report::invitation(terminal);
+                let is_open = explanation.cause.is_none() && explanation.error.is_none();
+                text += &report::invitation(is_open, terminal);
             }
             text
         }

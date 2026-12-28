@@ -36,10 +36,16 @@ fn place() -> Result<PathBuf, InvalidOption> {
     Ok(last_session()?.with_file_name("last-result.json"))
 }
 
-/// The last line below a result.
-pub fn invitation(terminal: Terminal) -> String {
+/// The last lines below a result. `is_open` tells whether the search ended without a cause.
+pub fn invitation(is_open: bool, terminal: Terminal) -> String {
     let mut page = Page::new(terminal.width);
     page.gap();
+    if is_open {
+        page.text(&[
+            (QUIET, "To test an idea, your own or your coding agent's:"),
+            (PLAIN, "culp try --help"),
+        ]);
+    }
     page.text(&[(QUIET, "For a bug report, without the conversation:"), (PLAIN, "culp report")]);
     "\n".to_owned() + &page.finish()
 }
@@ -139,5 +145,19 @@ fn place_seen(kind: CauseKind) -> Option<&'static str> {
         }
         CauseKind::Chance => Some("The same request was sent again"),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::invitation;
+    use crate::terminal::Terminal;
+
+    #[test]
+    fn a_search_without_a_cause_shows_how_to_go_on() {
+        let terminal = Terminal { width: 80, unicode: false, is_terminal: false };
+        let lines = |is_open| invitation(is_open, terminal).trim().lines().count();
+        assert_eq!((lines(false), lines(true)), (1, 2));
+        assert!(invitation(true, terminal).contains("culp try --help"));
     }
 }

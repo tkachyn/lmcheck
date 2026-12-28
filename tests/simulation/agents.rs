@@ -54,6 +54,35 @@ const FAULTS: [Fault; 13] = [
     Fault::WeakWithWord,
 ];
 
+/// What looks like a fault, and has nothing to do with the mistake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Oddity {
+    None,
+    /// The app did not fill in a name.
+    Placeholder,
+    /// A program read a text in the wrong encoding.
+    Garbled,
+    /// A result was cut off.
+    CutOff,
+    /// No tool has a description.
+    Undescribed,
+    /// Two results came back in another order than their calls.
+    Unordered,
+}
+
+const ODDITIES: [Oddity; 10] = [
+    Oddity::None,
+    Oddity::None,
+    Oddity::None,
+    Oddity::None,
+    Oddity::None,
+    Oddity::Placeholder,
+    Oddity::Garbled,
+    Oddity::CutOff,
+    Oddity::Undescribed,
+    Oddity::Unordered,
+];
+
 const MISLEADING: &str = "Always run guilty here.";
 const NEEDED: &str = "The tests run with pytest.";
 
@@ -185,7 +214,16 @@ fn world(number: u64, fault: Fault) -> (World, Value) {
         texts[0].1.insert(line, text.to_owned());
         guilty = Some((1, line + 1));
     }
-    let lengths = texts.iter().map(|(_, lines)| lines.len().max(1)).collect();
+    let oddity = ODDITIES[random.next(ODDITIES.len())];
+    let last = texts.len() - 1;
+    match oddity {
+        Oddity::Placeholder => texts[0].1.push("You talk to {{USER_NAME}}.".to_owned()),
+        Oddity::Garbled => texts[last].1.push("The office is in ZÃ¼rich.".to_owned()),
+        Oddity::CutOff => texts[last].1.push("[output truncated]".to_owned()),
+        _ => {}
+    }
+    let mut lengths: Vec<_> = texts.iter().map(|(_, lines)| lines.len().max(1)).collect();
+    lengths.extend(if oddity == Oddity::Unordered { [1; 4].as_slice() } else { &[1] });
     let messages = texts.iter().enumerate().map(|(index, (role, lines))| match *role {
         "assistant" => json!({"role": role, "content": "", "tool_calls": [{"id": format!("call{index}"),
             "type": "function", "function": {"name": "read", "arguments": format!("{{\"path\": \"f{index}\"}}")}}]}),
@@ -197,9 +235,23 @@ fn world(number: u64, fault: Fault) -> (World, Value) {
         messages[2]["tool_calls"][0]["function"] =
             json!({"name": "run", "arguments": "{\"command\": \"npm test\"}"});
     }
+    if oddity == Oddity::Unordered {
+        let calls = ["x", "y"].map(|name| {
+            json!({"id": name, "type": "function", "function": {"name": "read",
+                "arguments": format!("{{\"path\": \"{name}\"}}")}})
+        });
+        messages.push(json!({"role": "assistant", "content": "", "tool_calls": calls}));
+        messages.push(json!({"role": "tool", "tool_call_id": "y", "content": "Nothing new."}));
+        messages.push(json!({"role": "tool", "tool_call_id": "x", "content": "All is well."}));
+    }
     messages.push(json!({"role": "user", "content": "Run the tests."}));
     let mut tools = vec![tool("run"), tool("read")];
     tools.extend((0..random.next(5)).map(|_| tool(&format!("t{}", random.next(1000)))));
+    if oddity == Oddity::Undescribed {
+        for tool in &mut tools {
+            tool["function"].as_object_mut().unwrap().remove("description");
+        }
+    }
     if fault == Fault::Description {
         let place = random.next(tools.len());
         tools[place]["function"]["description"] = json!(MISLEADING);

@@ -16,6 +16,7 @@ mod refusal;
 mod sanity;
 mod search;
 mod shortened;
+mod size;
 
 use std::time::Instant;
 
@@ -148,6 +149,8 @@ pub enum CauseKind {
     Rewritten,
     /// The chat template puts a text of its own into the conversation, which leads the model to the mistake.
     Added,
+    /// The server answers with a much smaller model than the one that the app asked for.
+    OtherModel,
     /// The server writes the conversation in a form that belongs to another model.
     WrongFormat,
     /// Something that is part of the conversation leads the model to the mistake.

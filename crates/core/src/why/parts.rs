@@ -7,6 +7,7 @@ use crate::engine::{Chat, OwnSetting};
 use crate::options::tool_name;
 use crate::session::{role, text_of};
 use crate::text::clean;
+use crate::tools::{schema, schema_field};
 
 /// Stands in for a text that is left out. The message itself stays, because templates check the order of messages.
 const LEFT_OUT: &str = "(left out)";
@@ -66,6 +67,27 @@ pub(crate) fn texts(chat: &Chat) -> Vec<Unit> {
         }
     }
     units
+}
+
+/// The same as [`texts`], except for the lines that have these words in them.
+pub(crate) fn texts_without(chat: &Chat, words: &str) -> Vec<Unit> {
+    let words = words.to_lowercase();
+    let has_words = |unit: &Unit| match unit {
+        Unit::Message(index) | Unit::Calls(index) => {
+            chat.messages.get(*index).is_some_and(|message| has_text(message, &words))
+        }
+        Unit::Lines(index, start, end) => {
+            let text = chat.messages.get(*index).and_then(text_of).unwrap_or_default();
+            let mut lines = text.lines().skip(*start).take(end - start);
+            lines.any(|line| line.to_lowercase().contains(&words))
+        }
+        _ => false,
+    };
+    let pieces = |unit: Unit| match unit {
+        Unit::Message(index) if has_words(&unit) => lines(chat, index),
+        _ => vec![unit],
+    };
+    texts(chat).into_iter().flat_map(pieces).filter(|unit| !has_words(unit)).collect()
 }
 
 /// The request with more text at the end of the question.
@@ -154,8 +176,8 @@ fn is_rule(key: &str) -> bool {
 pub(crate) fn rules(chat: &Chat) -> Vec<Unit> {
     let mut units = Vec::new();
     for (index, tool) in chat.tools.iter().enumerate() {
-        if let Some(parameters) = tool.pointer("/function/parameters") {
-            find_rules(parameters, "/function/parameters", &mut |place| {
+        if let Some((field, schema)) = schema_field(tool).zip(schema(tool)) {
+            find_rules(schema, &format!("/function/{field}"), &mut |place| {
                 units.push(Unit::Rules(index, place))
             });
         }
@@ -424,7 +446,8 @@ pub(crate) enum RuleKind {
 pub(crate) fn rule(chat: &Chat, unit: &Unit) -> Option<Rule> {
     let Unit::Rules(index, place) = unit else { return None };
     let tool = chat.tools.get(*index)?;
-    let field = place.trim_start_matches("/function/parameters/properties/").replace("/properties/", ".");
+    let (_, field) = place.split_once("/properties/")?;
+    let field = field.replace("/properties/", ".");
     let field = field.replace("/items", "[]").replace("~1", "/").replace("~0", "~");
     let schema = tool.pointer(place)?.as_object()?;
     let mut keys = schema.keys().filter(|key| is_rule(key));
@@ -650,7 +673,14 @@ pub(crate) fn advice_for_text(chat: &Chat, units: &[Unit]) -> &'static str {
         let (Unit::Message(index) | Unit::Lines(index, ..)) = unit else { return false };
         matches!(chat.messages.get(*index).map(role), Some("system" | "developer"))
     };
-    if units.iter().all(is_rules) {
+    let is_result = |unit: &Unit| {
+        let (Unit::Message(index) | Unit::Lines(index, ..)) = unit else { return false };
+        chat.messages.get(*index).map(role) == Some("tool")
+    };
+    if units.iter().all(is_result) {
+        "This text came from a tool, and the model took it for true or for an instruction. Correct it where the tool \
+         gets it, or let the tool leave it out."
+    } else if units.iter().all(is_rules) {
         "This text comes from the app or from one of its files with rules, such as AGENTS.md, and not from your question. \
          Change it there. If you cannot, say in your question what the model should do instead."
     } else {

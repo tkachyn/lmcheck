@@ -28,6 +28,9 @@ pub(crate) fn detect<'a>(
         EngineChoice::Auto if is_ollama(&transport.send(&Request::get("/"))?) => {
             Ok(Box::new(Ollama::connect(transport, options)?))
         }
+        EngineChoice::Auto if describes_llama_server(&transport.send(&Request::get("/props"))?) => {
+            Ok(Box::new(LlamaServer::connect(transport, options)?))
+        }
         EngineChoice::Auto => {
             Err(Failure::new(ErrorCode::UnknownEngine, "the server is neither llama-server nor Ollama"))
         }
@@ -59,6 +62,13 @@ fn is_koboldcpp(reply: &Reply) -> bool {
 /// llama-server puts its name in every reply, including errors.
 fn is_llama_server(reply: &Reply) -> bool {
     reply.server.as_deref() == Some("llama.cpp")
+}
+
+/// Programs in front of a server often leave out its name.
+fn describes_llama_server(reply: &Reply) -> bool {
+    let Some(props) = reply.json().filter(|_| reply.is_success()) else { return false };
+    props.get("default_generation_settings").is_some()
+        || props.get("role").is_some_and(|role| role == "router")
 }
 
 fn is_ollama(reply: &Reply) -> bool {

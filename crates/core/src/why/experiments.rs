@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 use super::investigation::{Investigation, MAX_SEARCH, advice};
-use super::losses::{Losses, into_last_message};
+use super::losses::{Delivery, Losses, into_last_message};
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Rule, RuleKind, Unit};
 use super::search::minimise;
@@ -16,6 +16,7 @@ use crate::report::{Fix, FixKind};
 use crate::session::history::{Original, first_new_text, only_earlier, original, similar_word};
 use crate::session::role;
 use crate::text::{clean, without_thoughts};
+use crate::tools::unusual_field;
 
 /// Tells whether what the model wrote, without its thoughts, is free of the mistake.
 type IsFine = Box<dyn Fn(&str) -> bool>;
@@ -69,6 +70,17 @@ impl Investigation<'_> {
         }
         self.result.also.push(summary);
         Ok(false)
+    }
+
+    /// For servers that do not show what the model gets from the definitions of the tools.
+    pub(super) fn try_usual_field(&mut self) -> Result<bool, Failure> {
+        let Some(field) = unusual_field(&self.chat) else { return Ok(false) };
+        let delivery = Delivery::in_usual_field(&self.chat, field);
+        if !self.try_change(&delivery.chat, delivery.change)? {
+            return Ok(false);
+        }
+        self.conclude(delivery.kind, delivery.summary.unwrap_or_default(), delivery.fix);
+        Ok(true)
     }
 
     fn blame_app_for_history(&mut self, summary: String) {

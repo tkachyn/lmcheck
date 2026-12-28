@@ -15,7 +15,8 @@ use crate::engine::{Answer, Chat, Engine, Overflow, Remedy};
 use crate::http::{Failure, Transport};
 use crate::report::{Fix, FixKind};
 use crate::session::{Turn, role, text_of};
-use crate::text::group;
+use crate::text::{clean, group};
+use crate::tools::{unusual_field, with_usual_field};
 
 /// How to find out what the model receives.
 pub(crate) enum Sight<'a> {
@@ -143,6 +144,34 @@ pub(crate) struct Delivery {
     pub fix: Fix,
     /// A chat template that does the same for every app.
     pub template: Option<String>,
+    /// Says more than the list of what is missing.
+    pub summary: Option<String>,
+}
+
+impl Delivery {
+    /// For an app that sends the arguments of its tools as `field`.
+    pub fn in_usual_field(chat: &Chat, field: &str) -> Self {
+        Self {
+            chat: with_usual_field(chat),
+            change: "With the arguments of the tools where the server looks for them".to_owned(),
+            kind: CauseKind::NeverArrived,
+            fix: Fix {
+                kind: FixKind::Request,
+                summary: "In the app, send the arguments of each tool as \"parameters\". If you cannot change it, look \
+                          in its settings for another kind of API."
+                    .to_owned(),
+                command: None,
+                needs_restart: false,
+                tried: true,
+            },
+            template: None,
+            summary: Some(format!(
+                "The model never learned which arguments the tools take. Your app sends them as \"{}\", which belongs \
+                 to another API, and the server ignores that without a warning.",
+                clean(field, 60)
+            )),
+        }
+    }
 }
 
 /// Goes in front of a chat template that loses the system prompt.
@@ -317,7 +346,13 @@ impl<'a> Losses<'a> {
                     "If you cannot change the app, use another model or correct the chat template.",
                 ),
                 template,
+                summary: None,
             }));
+        }
+        if let Some(field) = unusual_field(chat)
+            && works(&with_usual_field)?
+        {
+            return Ok(Some(Delivery::in_usual_field(chat, field)));
         }
         let details = |chat: &Chat| repeat_in_tool_descriptions(chat, &self.details);
         if !self.details.is_empty() && works(&details)? {
@@ -327,6 +362,7 @@ impl<'a> Losses<'a> {
                 kind: CauseKind::NeverArrived,
                 fix: request("In the app, repeat the missing details in the description of each tool.", ""),
                 template: None,
+                summary: None,
             }));
         }
         let Ok(context) = engine.context() else { return Ok(None) };
@@ -348,6 +384,7 @@ impl<'a> Losses<'a> {
                     kind: CauseKind::ContextFull,
                     fix,
                     template: None,
+                    summary: None,
                 }));
             }
             if needed >= limit || needed > estimated_tokens(chat) * 4 {

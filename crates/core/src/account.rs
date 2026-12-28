@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::engine::{Answer, Chat};
 use crate::http::Failure;
+use crate::tools::{schema, schema_field};
 
 type Render<'a> = &'a dyn Fn(&Chat) -> Result<Answer<String>, Failure>;
 
@@ -385,8 +386,8 @@ impl Request {
             if tool.pointer("/function/description").is_some_and(is_text) {
                 fields.add(Role::ToolDescription, "", Place::Text(format!("{at}/description")));
             }
-            if let Some(schema) = tool.pointer("/function/parameters") {
-                fields.add_schema(&format!("{at}/parameters"), schema, "", 0);
+            if let Some((field, schema)) = schema_field(tool).zip(schema(tool)) {
+                fields.add_schema(&format!("{at}/{}", escape(field)), schema, "", 0);
             }
         }
         parts

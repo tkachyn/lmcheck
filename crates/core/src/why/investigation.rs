@@ -7,6 +7,7 @@ use super::parts::{self, Unit};
 use super::refusal::explain_refusal;
 use super::sanity::{knows_simple_things, remembers_long_text};
 use super::search::{is_fewer, minimise};
+use super::size::{billions, size_in_name};
 use super::{Cause, CauseKind, Explanation, MistakeInfo, Progress, Question, Trial};
 use crate::checks::into_first_user_message;
 use crate::engine::{Chat, Engine, Remedy};
@@ -14,7 +15,7 @@ use crate::http::{Failure, Transport};
 use crate::options::tool_name;
 use crate::report::{ErrorCode, Fix, FixKind};
 use crate::session::{ModelAnswer, Turn, role};
-use crate::text::without_thoughts;
+use crate::text::{clean, without_thoughts};
 
 /// Attempts for one search. Enough to find one message among a hundred.
 pub(super) const MAX_SEARCH: usize = 40;
@@ -98,6 +99,7 @@ impl<'a> Investigation<'a> {
             _ => {}
         }
         if (is_replaced && self.explain_replaced()?)
+            || self.try_usual_field()?
             || self.restore_history()?
             || self.search_settings()?
             || self.search_own_settings()?
@@ -133,24 +135,53 @@ impl<'a> Investigation<'a> {
             }
             _ => "",
         };
+        if self.is_smaller_model() {
+            return Ok(());
+        }
         self.result.cause = Some(Cause {
             kind: CauseKind::Model,
             summary: format!(
-                "The model itself cannot do this step reliably. Everything that your app sent arrived, and the mistake \
-                 stays whatever else is left out.{hint}"
+                "Nothing that was tried makes a difference, so the most likely reason is the model itself: this step is \
+                 too hard for it.{hint}"
             ),
         });
         // Not a judgement about a model of this size in general, only the most likely way out.
-        let size = self.engine.parameters().filter(|count| *count < SMALL).map(|count| {
-            let billions = count / 100_000_000;
-            format!(" This one is small, with {}.{} billion parameters.", billions / 10, billions % 10)
-        });
+        let size = self
+            .engine
+            .parameters()
+            .filter(|count| *count < SMALL)
+            .map(|count| format!(" This one is small, with {} billion parameters.", billions(count)));
         let text = format!(
             "Ask for one small step at a time and say exactly what to do, or use a larger model.{}",
             size.unwrap_or_default()
         );
         self.result.fix = Some(advice(FixKind::Model, &text, false));
         Ok(())
+    }
+
+    /// Whether the server answers with a much smaller model than the app asks for by name. Servers with one model take
+    /// every name.
+    fn is_smaller_model(&mut self) -> bool {
+        let asked = self.turn.model().and_then(|name| Some((clean(name, 100), size_in_name(name)?)));
+        let Some(((name, wanted), actual)) = asked.zip(self.engine.parameters()) else { return false };
+        // Names round the size, and some count only a part of the model.
+        if actual >= wanted / 2 {
+            return false;
+        }
+        self.conclude(
+            CauseKind::OtherModel,
+            format!(
+                "Your app asks for {name}, but the server answers with a much smaller model, which has {} billion \
+                 parameters. Nothing else that was tried makes a difference.",
+                billions(actual)
+            ),
+            advice(
+                FixKind::Model,
+                "Start the server with the model that the app asks for. A server with one model takes every name.",
+                false,
+            ),
+        );
+        true
     }
 
     fn blame_server(&mut self, summary: &str) {
@@ -199,7 +230,9 @@ impl<'a> Investigation<'a> {
         let delivery = losses.delivery(self.engine, &self.chat)?;
         let kind = delivery.as_ref().map_or(losses.kind(), |delivery| delivery.kind);
         self.result.also.clear();
-        self.result.cause = Some(Cause { kind, summary: losses.describe(&self.chat) });
+        let summary = delivery.as_ref().and_then(|delivery| delivery.summary.clone());
+        let summary = summary.unwrap_or_else(|| losses.describe(&self.chat));
+        self.result.cause = Some(Cause { kind, summary });
         self.result.fix = Some(match delivery {
             Some(delivery) => {
                 self.result.corrected_template = delivery.template;
@@ -390,7 +423,8 @@ impl<'a> Investigation<'a> {
                 .push(format!("{} Bringing it back made no clear difference.", losses.describe(&self.chat)));
             return Ok(false);
         }
-        self.conclude(delivery.kind, losses.describe(&self.chat), delivery.fix);
+        let summary = delivery.summary.unwrap_or_else(|| losses.describe(&self.chat));
+        self.conclude(delivery.kind, summary, delivery.fix);
         self.result.corrected_template = delivery.template;
         Ok(true)
     }
@@ -548,7 +582,17 @@ impl<'a> Investigation<'a> {
         if texts.is_empty() {
             return Ok(false);
         }
-        if self.may_help(&texts)? {
+        let mut searched = texts;
+        let mut is_led = self.may_help(&searched)?;
+        if !is_led && let Mistake::Lacks(words) = &self.lab.mistake {
+            // Without the words themselves no answer can be good, whatever else is wrong.
+            let others = parts::texts_without(&self.chat, words);
+            if !others.is_empty() && others != searched && self.may_help(&others)? {
+                (searched, is_led) = (others, true);
+            }
+        }
+        let texts = searched;
+        if is_led {
             let mut found = minimise(texts.clone(), MAX_SEARCH, |some| self.seems_gone(some))?;
             if let [Unit::Message(index)] = found.as_slice() {
                 let lines = parts::lines(&self.chat, *index);

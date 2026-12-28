@@ -191,8 +191,12 @@ fn write_turn(page: &mut Page, earlier: &[Turn], turn: &Turn, number: usize, sho
             if text.is_empty() { "empty answer".to_owned() } else { format!("\"{text}\"") }
         }
         Some(answer) => {
-            let names: Vec<_> = answer.calls.iter().map(|call| clean(&call.name, 40)).collect();
-            format!("calls {}", names.join(", "))
+            let calls = answer.calls.iter().map(|call| {
+                let arguments = clean(&call.arguments, 40);
+                let is_plain = arguments.is_empty() || arguments == "{}";
+                clean(&call.name, 40) + &if is_plain { String::new() } else { format!(" {arguments}") }
+            });
+            format!("calls {}", calls.collect::<Vec<_>>().join(", "))
         }
     };
     let size = format!("({}, {})", size(&turn.request), seconds(turn.duration_ms));

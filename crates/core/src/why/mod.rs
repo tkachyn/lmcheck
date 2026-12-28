@@ -24,6 +24,7 @@ mod rendering;
 mod sanity;
 mod search;
 mod searches;
+mod short;
 mod shortened;
 pub(crate) mod size;
 mod suspects;

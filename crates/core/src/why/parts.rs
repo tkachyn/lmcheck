@@ -12,7 +12,7 @@ use crate::text::{clean, mentions};
 use crate::tools::{schema, schema_field};
 
 /// Stands in for a text that is left out. The message itself stays, because templates check the order of messages.
-const LEFT_OUT: &str = "(left out)";
+pub(super) const LEFT_OUT: &str = "(left out)";
 /// More pieces than this would take too many answers.
 const MAX_PIECES: usize = 64;
 

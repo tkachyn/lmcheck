@@ -146,7 +146,12 @@ impl<'a> Investigation<'a> {
     }
 
     /// Explains the answer that was asked about.
-    pub fn run(mut self) -> Result<(), Failure> {
+    pub fn run(self) -> Result<(), Failure> {
+        self.run_and_tell().map(|_| ())
+    }
+
+    /// The same, and returns the last request that made the mistake rarer.
+    pub fn run_and_tell(mut self) -> Result<Option<Chat>, Failure> {
         self.find_cause()?;
         self.mind_own_context();
         self.note_contradiction();
@@ -163,7 +168,7 @@ impl<'a> Investigation<'a> {
         if self.lab.mistake == Mistake::NoTool && self.result.cause.is_none() {
             self.leave_to_person();
         }
-        Ok(())
+        Ok(self.lab.helped.take())
     }
 
     /// Not every question needs a tool. If nothing on the way to the model or back went wrong, only the person can say
@@ -380,6 +385,15 @@ impl<'a> Investigation<'a> {
         }
         if self.lab.mistake == Mistake::NoTool {
             _ = self.is_call_lost()? || self.is_known_already();
+            return Ok(());
+        }
+        if self.has_lost_data()
+            || self.has_cut_result()
+            || self.restore_letters()?
+            || self.fill_placeholder()?
+            || self.has_empty_part()?
+            || self.search_short_copy()?
+        {
             return Ok(());
         }
         let is_found = match self.find_area()? {

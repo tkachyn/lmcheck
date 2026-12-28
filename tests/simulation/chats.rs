@@ -117,8 +117,8 @@ fn template(body: &Value) -> Result<String, &'static str> {
     Ok(prompt)
 }
 
-/// A conversation of a random length with this fault in a random place.
-fn world(number: u64, fault: Fault) -> (World, Value) {
+/// A conversation of a random length with this fault in a random place. `more` lines have nothing to do with it.
+fn world(number: u64, fault: Fault, more: usize) -> (World, Value) {
     let mut random = Random(number * 1000);
     let mut texts = vec![("system", random.lines(3))];
     let rules = random.next(16);
@@ -129,6 +129,12 @@ fn world(number: u64, fault: Fault) -> (World, Value) {
         texts.push(("user", random.lines(1)));
         let count = 1 + random.next(6);
         texts.push(("assistant", random.lines(count)));
+    }
+    for _ in 0..more {
+        let place = random.next(texts.len());
+        let line = 1 + random.next(texts[place].1.len());
+        let new = random.lines(1);
+        texts[place].1.splice(line..line, new);
     }
     let mut guilty = Vec::new();
     let count = match fault {
@@ -228,8 +234,12 @@ fn judge(world: &World, explanation: &Explanation) -> Verdict {
 }
 
 fn run(number: u64, fault: Fault) -> (Explanation, Verdict) {
+    run_with(number, fault, 0)
+}
+
+fn run_with(number: u64, fault: Fault, more: usize) -> (Explanation, Verdict) {
     let options = Options::new("http://127.0.0.1:1").unwrap();
-    let (world, request) = world(number, fault);
+    let (world, request) = world(number, fault, more);
     WORLD.set(Some(world.clone()));
     let marks = if world.is_known { MARKS } else { &[] };
     let quirk = if fault == Fault::HiddenSetting { QUIRK } else { "" };
@@ -249,4 +259,9 @@ fn a_wrong_cause_is_rare_in_a_chat() {
         Fault::Weak | Fault::Forgetful | Fault::Undecided => 0,
         _ => 90,
     });
+}
+
+#[test]
+fn a_wrong_cause_is_rare_in_a_long_chat() {
+    check(&FAULTS, |number, fault| run_with(number, fault, 400), |_| 0);
 }

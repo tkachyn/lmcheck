@@ -23,7 +23,7 @@ pub(super) const MOST_TOKENS: u64 = 8192;
 const FRESH_SEEDS: u32 = 1000;
 
 pub(crate) struct Lab<'a> {
-    transport: &'a dyn Transport,
+    pub transport: &'a dyn Transport,
     path: String,
     dialect: Dialect,
     /// Tokens for one answer if the app sets no limit. Some models never stop when they are led astray.
@@ -65,6 +65,8 @@ pub(crate) struct Lab<'a> {
     pub unreadable: Cell<u32>,
     /// The answer to a request that the server refuses now, although it once answered it.
     pub refused: RefCell<Option<ModelAnswer>>,
+    /// The last request that was counted and had the mistake less often.
+    pub helped: RefCell<Option<Chat>>,
     pub progress: &'a dyn Fn(Progress),
 }
 
@@ -99,6 +101,7 @@ impl<'a> Lab<'a> {
             refusals: Cell::default(),
             unreadable: Cell::default(),
             refused: RefCell::default(),
+            helped: RefCell::default(),
             progress,
         }
     }
@@ -344,16 +347,26 @@ impl<'a> Lab<'a> {
     /// Counts the wrong answers with a variation. Stops as soon as it cannot be better than the request as it was, and
     /// takes twice as many answers if the mistake has only become rarer.
     pub fn count(&self, chat: &Chat, what: &str) -> Result<(u32, u32), Failure> {
-        self.count_with(what, |seed| self.fails(chat, seed))
+        let counts = self.count_with(what, |seed| self.fails(chat, seed))?;
+        self.remember(chat, counts);
+        Ok(counts)
+    }
+
+    fn remember(&self, chat: &Chat, counts: (u32, u32)) {
+        if is_fewer(self.before, counts) {
+            _ = self.helped.replace(Some(chat.clone()));
+        }
     }
 
     /// The same for a variation that leaves nothing out and only makes sure that everything arrives.
     pub fn count_delivered(&self, chat: &Chat, what: &str) -> Result<(u32, u32), Failure> {
-        self.count_with(what, |seed| {
+        let counts = self.count_with(what, |seed| {
             let answer = self.accepted_answer(chat, seed)?;
             // Now the model gets what the app sent, so an answer in another form is what the app would get.
             Ok(!self.mistake.is_corrected_by_delivery(&answer, chat))
-        })
+        })?;
+        self.remember(chat, counts);
+        Ok(counts)
     }
 
     /// How many answers the last look at a variation takes. A mistake that is not made every time needs more of them.

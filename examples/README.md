@@ -14,7 +14,7 @@ ollama pull qwen2.5-coder:7b
 lmcheck why examples/greeting.jsonl
 ```
 
-It takes 5 to 6 minutes on 4 processor cores without a graphics card, and less with one.
+It takes about 6 minutes on 4 processor cores without a graphics card, and less with one.
 
 ## A config file that is overwritten
 

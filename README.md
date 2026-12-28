@@ -12,8 +12,8 @@ Say "hi" to [OpenCode](https://opencode.ai) with qwen2.5-coder 7B on Ollama, and
 {"name": "write", "arguments": {"content": "Hello, how can I assist you today?", "filePath": "/path/to/assistant/greeting.txt"}}
 ```
 
-Someone [reported the same](https://github.com/anomalyco/opencode/issues/6223) for the 14B model, and the report was closed
-before anybody found the reason. To look for it:
+Someone [reported a similar answer](https://github.com/anomalyco/opencode/issues/6223) from the 14B model, and the report
+was closed before anybody found the reason. To look for it:
 
 ```sh
 lmcheck record 11434 -- opencode    # 11434 is the port of the model server
@@ -35,8 +35,7 @@ and then fewer, until the answer is right:
 <img src="docs/zip-code.svg" alt="The output of lmcheck why. As the app sent the request, the answer is wrong 5 of 5 times. Without the temperature it is still wrong. Without the rules for all 6 arguments of the tools it is good. Then lmcheck tries the rules for some of them, and ends at one: the app says that zip_code of find_shop is an integer. Without that rule the answer is wrong 0 of 5 times.">
 
 The tool says that a ZIP code is a number, so the model cannot write the 0 in front. lmcheck has no check for that. It
-found the rule by leaving it out, in about 2 minutes with the same model. [Try both examples
-yourself](examples/README.md)
+found the rule by leaving it out, in about 2 minutes with Qwen2.5 3B. [Try the examples yourself](examples/README.md)
 
 ## Install
 

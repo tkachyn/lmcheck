@@ -16,7 +16,8 @@ pub(crate) fn minimise<T: Clone + PartialEq, E>(
         let count = items.len().div_ceil(size);
         // One piece alone, or everything except for one piece. For two pieces, these are the same.
         for keeps_piece in [true, false] {
-            for index in 0..count {
+            // A server has to read again everything behind the first change, so the last piece is the quickest to try.
+            for index in (0..count).rev() {
                 if count == 2 && !keeps_piece {
                     break;
                 }

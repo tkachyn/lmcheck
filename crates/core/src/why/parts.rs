@@ -572,7 +572,14 @@ pub(crate) fn contains(part: &Unit, piece: &Unit) -> bool {
 
 /// How many letters a part of the conversation has.
 pub(crate) fn letters(chat: &Chat, units: &[Unit]) -> usize {
-    units.iter().filter_map(|unit| text_of_unit(chat, unit)).map(|text| text.chars().count()).sum()
+    let count =
+        |index: usize| chat.messages.get(index).and_then(text_of).map_or(0, |text| text.chars().count());
+    let of_unit = |unit: &Unit| match unit {
+        Unit::Message(index) => count(*index),
+        Unit::Exchange(index) => count(*index) + count(index + 1),
+        _ => text_of_unit(chat, unit).map_or(0, |text| text.chars().count()),
+    };
+    units.iter().map(of_unit).sum()
 }
 
 /// The same lines, each of them alone.

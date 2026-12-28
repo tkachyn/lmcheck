@@ -14,6 +14,8 @@ use crate::report::FixKind;
 
 /// Letters of a conversation that a small model could find too long.
 const LONG: usize = 1000;
+/// Letters of a conversation that cannot distract any model by its length.
+const SHORT: usize = 300;
 /// How many more answers of one kind than of the other say which one is usual, and after how many answers to give up.
 const LEAD: u32 = 2;
 const MOST: usize = 7;
@@ -89,9 +91,10 @@ impl Investigation<'_> {
         } else {
             None
         };
-        let is_long = parts::letters(&self.chat, &parts::texts(&self.chat)) >= LONG;
+        let letters = parts::letters(&self.chat, &parts::texts(&self.chat));
+        let is_long = letters >= LONG;
         match (is_any_enough, is_filler_enough) {
-            (Some(true), Some(false)) => self.blame_length(is_long),
+            (Some(true), Some(false)) if letters >= SHORT => self.blame_length(is_long),
             (None, Some(false)) if is_long => self.blame_length(true),
             (Some(true), _) => self.blame_doubt("leaving out any small part of the conversation"),
             (_, Some(true)) => return Ok(Reason::Content),

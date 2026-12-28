@@ -288,7 +288,11 @@ impl<'a> Lab<'a> {
             (true, true) => 0.0,
             (true, false) => usual.max(LEAST_TEMPERATURE),
         };
-        Writing { seed, temperature, max_tokens: self.enough }
+        // The search for settings has already shown that a limit of the app is not to blame.
+        let limits = ["max_tokens", "max_completion_tokens", "num_predict"];
+        let limits = limits.iter().filter_map(|name| self.setting(chat, name)).filter(|limit| *limit >= 1.0);
+        let max_tokens = limits.map(|limit| limit as u64).fold(self.enough, u64::min);
+        Writing { seed, temperature, max_tokens }
     }
 
     /// Counts the wrong answers with a variation. Stops as soon as it cannot be better than the request as it was, and
@@ -473,7 +477,7 @@ fn enough_for(answer: &ModelAnswer) -> u64 {
     // A token has about four letters if the server does not say how many it wrote.
     let written = answer.pace.map_or(letters as u64 / 4, |pace| pace.written_tokens);
     if answer.is_cut_off {
-        return (written * 8).clamp(2048, MOST_TOKENS);
+        return (written * 4).clamp(2048, MOST_TOKENS);
     }
     (written * 2).clamp(512, MOST_TOKENS)
 }

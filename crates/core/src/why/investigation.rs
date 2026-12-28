@@ -206,6 +206,8 @@ impl<'a> Investigation<'a> {
             || self.restore_history()?
             || self.search_settings()?
             || self.search_own_settings()?
+            // A model that keeps so little of its numbers is under suspicion, and everything else would take long with it.
+            || (self.is_very_small() && self.is_damaged()?)
             // Few answers, and often most of the prompt stays the same, which matters if a prompt takes a minute.
             || self.try_suspects()?
             || self.swap_words()?
@@ -216,7 +218,7 @@ impl<'a> Investigation<'a> {
             || (self.lab.mistake != Mistake::Marks && self.try_other_format()?)
             || self.search_added_text()?
             || self.offer_missing_tool()?
-            || self.is_damaged()?
+            || (!self.is_very_small() && self.is_damaged()?)
             || self.name_results()?
             // Every shorter request is easier for a model that is too small. So this comes before the searches that only
             // leave something out.
@@ -243,8 +245,8 @@ impl<'a> Investigation<'a> {
         }
         if knows == Some(false) {
             self.blame_server(
-                "The model cannot answer even the simplest questions on this server, so the file of the model is \
-                 damaged, or the server runs it with settings that do not suit it.",
+                "The model cannot answer even the simplest questions on this server.",
+                "The file of the model is damaged, or the server runs it with settings that do not suit it.",
             );
             return Ok(());
         }
@@ -348,15 +350,25 @@ impl<'a> Investigation<'a> {
         true
     }
 
-    fn blame_server(&mut self, summary: &str) {
-        let mut summary = summary.to_owned();
-        if let Some(name) = self.engine.quantization().filter(|name| is_very_small(name)) {
-            summary = format!(
-                "{summary} Its numbers are stored as {}, which keeps very little of them. That alone can be the reason.",
-                crate::text::clean(name, 20)
-            );
-        }
-        self.conclude(CauseKind::Broken, summary, self.engine.fix(&Remedy::RestoreModel));
+    /// Blames the server or the file for a model that fails at what every model can do. `sign` says at what, and `reason`
+    /// what is usually behind it.
+    fn blame_server(&mut self, sign: &str, reason: &str) {
+        let (reason, fix) = match self.engine.quantization().filter(|name| is_very_small(name)) {
+            Some(name) => {
+                let reason = format!(
+                    "Its numbers are stored as {}, which keeps very little of them. That is probably the reason.",
+                    crate::text::clean(name, 20)
+                );
+                let fix = "Use the same model with its numbers stored more exactly, such as Q4_K_M.";
+                (reason, advice(FixKind::Model, fix, false))
+            }
+            None => (reason.to_owned(), self.engine.fix(&Remedy::RestoreModel)),
+        };
+        self.conclude(CauseKind::Broken, format!("{sign} {reason}"), fix);
+    }
+
+    fn is_very_small(&self) -> bool {
+        self.engine.quantization().is_some_and(is_very_small)
     }
 
     /// Whether the model loses track of what it reads. Then every shorter request looks like a correction.
@@ -365,8 +377,8 @@ impl<'a> Investigation<'a> {
         match remembers {
             Some(false) => self.blame_server(
                 "The model loses track of longer texts on this server: it failed twice to repeat a long list of \
-                 words, which healthy models can do even when they are very small. The server probably runs it with a \
-                 setting that damages it.",
+                 words, which healthy models can do even when they are very small.",
+                "The server probably runs it with a setting that damages it.",
             ),
             Some(true) => self.rule_out("The model can use long texts on this server: it repeats a long list."),
             None => {}

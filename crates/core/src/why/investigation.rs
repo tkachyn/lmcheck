@@ -1,8 +1,8 @@
 //! The experiments, from the quickest and most certain to those that take many answers.
 
 use std::cell::Cell;
+use std::rc::Rc;
 
-use super::facts::When;
 use super::lab::Lab;
 use super::losses::{Arrival, Losses, Sight, added_tokens, into_last_message};
 use super::mistake::{Mistake, is_tool};
@@ -12,7 +12,7 @@ use super::sanity::{knows_simple_things, remembers_long_text};
 use super::search::is_fewer;
 use super::size::{billions, size_in_name};
 use super::suspects::lines_of_data;
-use super::{Cause, CauseKind, Explanation, MistakeInfo, Progress, Question, Trial};
+use super::{Cause, CauseKind, Explanation, Level, MistakeInfo, Progress, Question, Trial};
 use crate::checks::into_first_user_message;
 use crate::engine::{Chat, Engine, Remedy};
 use crate::http::{Failure, Transport};
@@ -60,6 +60,8 @@ pub(crate) struct Investigation<'a> {
     /// Whether the model also makes the mistake if it gets the prompt without a chat API.
     pub(super) has_mistake_in_prompt: Cell<bool>,
     question: &'a Question,
+    /// Whether the model wrote a call in a form that cannot be compared with what the app got.
+    pub(super) is_unread: Rc<Cell<bool>>,
     /// Whether it was tried if the model needs more room for its answers than the recorded one had.
     has_room: bool,
     /// Whether the mistake went away without a part, but not with a text that says nothing in its place.
@@ -108,6 +110,7 @@ impl<'a> Investigation<'a> {
             spare: Vec::new(),
             may_be_too_long: false,
             has_room: false,
+            is_unread: Rc::default(),
             sight,
             chat,
             turn,
@@ -134,6 +137,14 @@ impl<'a> Investigation<'a> {
                 billions(actual)
             ));
         }
+        let is_by_request =
+            self.result.cause.as_ref().is_none_or(|cause| cause.kind == CauseKind::Conversation);
+        if self.lab.mistake == Mistake::NoTool && is_by_request {
+            self.result.also.push(
+                "Not every question needs a tool. If an answer in words is right here, nothing is wrong."
+                    .to_owned(),
+            );
+        }
         Ok(())
     }
 
@@ -156,7 +167,7 @@ impl<'a> Investigation<'a> {
         self.has_arrived = matches!(arrival, Some(Arrival::All));
         let losses = if let Some(Arrival::Lost(losses)) = arrival { Some(losses) } else { None };
         if let (Some(losses), Mistake::Lacks(words)) = (&losses, &self.lab.mistake) {
-            is_replaced &= !losses.has_words(&self.chat, words);
+            is_replaced &= parts::has_words(&self.chat, words) && !losses.has_words(&self.chat, words);
         }
         if let Some(losses) = &losses {
             self.say(Progress::Found(&losses.describe(&self.chat)));
@@ -206,7 +217,7 @@ impl<'a> Investigation<'a> {
         // shorter can hide a fault of the server. A search that leaves out a whole part comes after those that only
         // correct it, and the longest search comes last.
         if (is_replaced && self.explain_replaced()?)
-            || self.has_no_data(When::First)
+            || self.has_lost_data()
             || self.is_spoiled_in_pieces()?
             // If a program in between changes the request, everything else that helps may only do so by accident.
             || (is_changed && self.compare_with_written()?)
@@ -242,7 +253,7 @@ impl<'a> Investigation<'a> {
             || self.search_system_prompt()?
             || self.search_whole_request()?
             || self.allow_an_answer()?
-            || self.has_no_data(When::Last)
+            || self.search_other_forms()?
         {
             return Ok(());
         }
@@ -265,6 +276,7 @@ impl<'a> Investigation<'a> {
         }
         // This is the result unless a larger model shows more. If that one fails or takes too long, nothing is lost.
         self.say_what_is_left();
+        self.has_empty_result();
         _ = self.try_larger_model();
         Ok(())
     }
@@ -357,6 +369,10 @@ impl<'a> Investigation<'a> {
                 false,
             ),
         );
+        // The other model was not tried.
+        if let Some(cause) = &mut self.result.cause {
+            cause.level = Level::Likely;
+        }
         true
     }
 
@@ -792,6 +808,7 @@ impl<'a> Investigation<'a> {
     /// Gives the model what it never got. Returns whether that was the cause.
     fn deliver(&mut self, losses: &Losses) -> Result<bool, Failure> {
         self.say(Progress::Step("looking for a way to deliver what is missing"));
+        let trials = self.result.trials.len();
         // A text that got lost from the middle of a message has another reason than a system prompt that is left out.
         if let Some(pieces) = losses.of_pieces() {
             let others = losses.except(&pieces);
@@ -808,6 +825,10 @@ impl<'a> Investigation<'a> {
             return Ok(true);
         }
         if self.is_expected_in(losses) {
+            // The text is missing, but no experiment has shown that this is the reason.
+            if let Some(cause) = self.result.cause.as_mut().filter(|_| self.result.trials.len() > trials) {
+                cause.level = Level::Likely;
+            }
             self.result.also.push(
                 "With the missing text in another place, there was no clear difference. So something else can be wrong \
                  as well."
@@ -816,7 +837,9 @@ impl<'a> Investigation<'a> {
             return Ok(true);
         }
         let what = losses.describe(&self.chat);
-        self.result.also.push(format!("{what} Bringing it back made no clear difference."));
+        let was_tried = self.result.trials.len() > trials;
+        let effect = if was_tried { " Bringing it back made no clear difference." } else { "" };
+        self.result.also.push(format!("{what}{effect}"));
         Ok(false)
     }
 
@@ -894,7 +917,7 @@ impl<'a> Investigation<'a> {
 
     /// Reads what the model writes before the server turns it into an answer.
     fn compare_with_written(&mut self) -> Result<bool, Failure> {
-        let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
+        let Some(is_fine) = self.judge_of_text().or_else(|| self.judge_of_calls()) else { return Ok(false) };
         let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
         let added = added_tokens(self.engine, &self.lab, &self.chat)?;
         // A server does not put words into an answer, but a program in between can put them into the request.
@@ -903,6 +926,9 @@ impl<'a> Investigation<'a> {
         }
         let change = "What the model wrote, before the server read it";
         let counts = self.lab.count_with(change, |seed| self.writes_badly(&prompt, seed, &is_fine))?;
+        if self.is_unread.get() {
+            return Ok(false);
+        }
         if !is_fewer(self.lab.before, counts) {
             self.rule_out("The model itself wrote it like this, so the server did not change the answer.");
             return Ok(false);
@@ -936,6 +962,17 @@ impl<'a> Investigation<'a> {
             (
                 "The model wrote a tool call, but the server did not recognise it, so your app did not receive one.",
                 self.engine.fix(&Remedy::RecogniseToolCalls),
+            )
+        } else if matches!(self.lab.mistake, Mistake::BadArguments { .. } | Mistake::UnknownTool(_)) {
+            (
+                "The model wrote this call right, but your app received another one. The server, or a program between it \
+                 and your app, changes the calls of the model.",
+                advice(
+                    FixKind::Option,
+                    "Look at the options that the server was started with, such as the parser for tool calls, and at any \
+                     program between it and your app.",
+                    false,
+                ),
             )
         } else if self.is_rounded() {
             (

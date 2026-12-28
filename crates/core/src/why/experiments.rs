@@ -1,6 +1,7 @@
 //! Experiments that change more than one part of a request, or something that is not in the request at all.
 
 use std::cmp::Reverse;
+use std::rc::Rc;
 
 use serde_json::{Value, json};
 
@@ -12,13 +13,13 @@ use super::search::minimise;
 use super::{CauseKind, added, formats};
 use crate::Progress;
 use crate::account::with_other_texts;
-use crate::checks::contains_call;
+use crate::checks::{calls_in, contains_call};
 use crate::engine::{Chat, Remedy, Writing};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
 use crate::session::history::{Original, first_new_text, only_earlier, original, similar_word};
-use crate::session::{has_images, is_rules, role, text_of};
+use crate::session::{ModelAnswer, has_images, is_rules, role, text_of};
 use crate::text::{clean, mentions, without_thoughts};
 use crate::tools::unusual_field;
 
@@ -26,6 +27,10 @@ use crate::tools::unusual_field;
 const MAX_ORDERS: usize = 3;
 /// Letters of a text from the template that are shown.
 const QUOTE: usize = 200;
+
+/// What the calls of models begin with.
+const CALL_MARKS: [&str; 7] =
+    ["<tool_call", "<|tool_call", "[TOOL_CALLS]", "<function", "<invoke", "<|python_tag|>", "<|channel|>"];
 
 /// Tells whether what the model wrote, without its thoughts, is free of the mistake.
 type IsFine = Box<dyn Fn(&str) -> bool>;
@@ -460,6 +465,23 @@ impl Investigation<'_> {
             }
             _ => return None,
         })
+    }
+
+    /// The same for a call that is wrong in itself. Not every form in which models write calls can be read, so this is only
+    /// good for a comparison that stops when one was not understood.
+    pub(super) fn judge_of_calls(&self) -> Option<IsFine> {
+        let mistake = self.lab.mistake.clone();
+        if !matches!(mistake, Mistake::BadArguments { .. } | Mistake::UnknownTool(_)) {
+            return None;
+        }
+        let (chat, is_unread) = (self.chat.clone(), Rc::clone(&self.is_unread));
+        Some(Box::new(move |text| {
+            let calls = calls_in(text);
+            if calls.is_empty() && CALL_MARKS.iter().any(|mark| text.contains(mark)) {
+                is_unread.set(true);
+            }
+            mistake.is_corrected_by(&ModelAnswer { calls, ..ModelAnswer::default() }, &chat)
+        }))
     }
 
     /// Writes the conversation in the form that the model was trained with, if the server uses another one.

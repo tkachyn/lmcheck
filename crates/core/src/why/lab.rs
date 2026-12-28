@@ -18,7 +18,7 @@ const LEAST_TEMPERATURE: f64 = 0.4;
 /// Settings that can make every answer the same, and the least value that does not.
 const STEADY: [(&str, f64); 3] = [("temperature", LEAST_TEMPERATURE), ("top_k", 2.0), ("top_p", 0.3)];
 /// The most that an attempt may write if nothing is known about the answer.
-const MOST_TOKENS: u64 = 8192;
+pub(super) const MOST_TOKENS: u64 = 8192;
 /// Seeds from here on are used only to count.
 const FRESH_SEEDS: u32 = 1000;
 

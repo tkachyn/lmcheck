@@ -2,6 +2,7 @@
 
 use super::controls::Reason;
 use super::investigation::{Investigation, MAX_SEARCH, advice};
+use super::lab::MOST_TOKENS;
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, RuleKind, Unit};
 use super::search::{isolate, minimise};
@@ -106,6 +107,14 @@ impl Investigation<'_> {
                         again with --expected and the right answer, and lmcheck can look for what helps.";
             return self.confirm_as(found, kind, summary, advice(FixKind::Request, text, false));
         }
+        if self.lab.takes_any_form {
+            let summary = format!(
+                "The mistake comes up only together with {names}. Without that, the model gives another kind of answer."
+            );
+            let text = "Look whether this text is right, and correct it if it is not. If you do not want the other kind of \
+                        answer, ask again with --expected and the right one.";
+            return self.confirm_as(found, kind, summary, advice(FixKind::Request, text, false));
+        }
         let summary = format!("The model is led to the mistake by {names}.");
         self.confirm_as(found, kind, summary, advice(FixKind::Request, advice_text, true))
     }
@@ -150,20 +159,18 @@ impl Investigation<'_> {
             return Ok(false);
         }
         let all = parts::names(&self.chat, &settings);
-        if self.may_help(&settings)? {
+        let cut_off = self.lab.cut_off.get();
+        let helps = self.may_help(&settings)?;
+        let limits =
+            settings.iter().filter(|unit| parts::limit(&self.chat, std::slice::from_ref(unit)).is_some());
+        let limits: Vec<_> = limits.cloned().collect();
+        if !helps && !limits.is_empty() && self.lab.cut_off.get() > cut_off {
+            return self.raise_limit(&limits);
+        }
+        if helps {
             let found = minimise(settings, MAX_SEARCH, |some| self.seems_gone(some))?;
-            if let Some(limit) = parts::limit(&self.chat, &found) {
-                let summary =
-                    format!("The answer was cut off at {limit} tokens, the limit that the app sets.");
-                let fix = "Raise the limit for the length of an answer in the settings of the app.";
-                if self.confirm_as(
-                    &found,
-                    CauseKind::Settings,
-                    summary,
-                    advice(FixKind::Request, fix, true),
-                )? {
-                    return Ok(true);
-                }
+            if self.blame_limit(&found)? {
+                return Ok(true);
             }
             let found = self.find_entry(found)?;
             if self.forbids_only_a_token(&found)? || self.limits_the_answer(&found)? {
@@ -173,6 +180,27 @@ impl Investigation<'_> {
             return self.confirm(&found, CauseKind::Settings, advice);
         }
         self.stays_without(&all);
+        Ok(false)
+    }
+
+    fn blame_limit(&mut self, found: &[Unit]) -> Result<bool, Failure> {
+        let Some(limit) = parts::limit(&self.chat, found) else { return Ok(false) };
+        let summary = format!("The answer was cut off at {limit} tokens, the limit that the app sets.");
+        let fix = "Raise the limit for the length of an answer in the settings of the app.";
+        self.confirm_as(found, CauseKind::Settings, summary, advice(FixKind::Request, fix, true))
+    }
+
+    /// Without the limit of the app, the model reached the one of the attempts. So nothing is known about it yet.
+    fn raise_limit(&mut self, limits: &[Unit]) -> Result<bool, Failure> {
+        let before = self.lab.allow(MOST_TOKENS);
+        if self.may_help(limits)? && self.blame_limit(limits)? {
+            return Ok(true);
+        }
+        self.lab.allow(before);
+        self.result.also.push(format!(
+            "The app limits the length of an answer. That is not all: the model did not get to a good answer with \
+             {MOST_TOKENS} tokens either."
+        ));
         Ok(false)
     }
 
@@ -251,6 +279,9 @@ impl Investigation<'_> {
                 let found = self.narrow(found)?;
                 if found == last || found == texts {
                     break;
+                }
+                if self.is_only_mixed_up(&found) {
+                    return Ok(false);
                 }
                 let advice = parts::advice_for_text(&self.chat, &found);
                 if self.confirm(&found, CauseKind::Conversation, advice)? {
@@ -457,6 +488,26 @@ impl Investigation<'_> {
         }
         self.stays_without("what the app says about its tools");
         Ok(false)
+    }
+
+    /// Searches once more for words that should not be there, now with every answer that does not have them. Before, one of
+    /// another kind did not count, because it can also mean that the model no longer knows its task.
+    pub(super) fn search_other_forms(&mut self) -> Result<bool, Failure> {
+        if !matches!(self.lab.mistake, Mistake::Contains(_)) {
+            return Ok(false);
+        }
+        self.lab.takes_any_form = true;
+        self.spare.clear();
+        let ruled_out = self.result.ruled_out.clone();
+        let is_found =
+            self.search_conversation()? || self.search_system_prompt()? || self.search_last_message()?;
+        self.lab.takes_any_form = false;
+        self.result.ruled_out = ruled_out;
+        if is_found {
+            // It only stayed in the answers of the same kind.
+            self.result.ruled_out.retain(|text| !text.starts_with("The mistake stays without"));
+        }
+        Ok(is_found)
     }
 
     /// Apps add files and reminders to what the user said.

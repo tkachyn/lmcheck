@@ -1,10 +1,11 @@
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::probes::{Probes, TOOL_MARKER, user};
 use super::{Check, CheckInfo, CheckKind, Fault, Outcome};
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::report::Level;
+use crate::session::Call;
 
 pub(super) const CHECK: Check = Check {
     info: CheckInfo {
@@ -109,9 +110,40 @@ pub(crate) fn contains_call(text: &str, tool: &str) -> bool {
         .any(|call| text.contains(call))
 }
 
+/// The calls that a model wrote as JSON, with their arguments as text.
+pub(crate) fn calls_in(text: &str) -> Vec<Call> {
+    let mut calls = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('{') {
+        rest = rest.get(start..).unwrap_or_default();
+        let mut values = serde_json::Deserializer::from_str(rest).into_iter::<Value>();
+        let value = values.next().and_then(Result::ok);
+        let end = if value.is_some() { values.byte_offset() } else { 1 };
+        rest = rest.get(end.max(1)..).unwrap_or_default();
+        let call = value.and_then(|value| {
+            let name = value.get("name")?.as_str()?.to_owned();
+            let arguments = value.get("arguments").or_else(|| value.get("parameters"))?;
+            let arguments = arguments.as_str().map_or_else(|| arguments.to_string(), str::to_owned);
+            Some(Call { name, arguments })
+        });
+        calls.extend(call);
+    }
+    calls
+}
+
 #[cfg(test)]
 mod tests {
-    use super::contains_call;
+    use super::{calls_in, contains_call};
+
+    #[test]
+    fn reads_calls_in_json() {
+        let text = "I read {both}.<tool_call>{\"name\": \"read\", \"arguments\": {\"line\": 12}}</tool_call>\n\
+                    [{\"name\": \"list\", \"parameters\": \"{}\"}]";
+        let calls: Vec<_> = calls_in(text).into_iter().map(|call| (call.name, call.arguments)).collect();
+        let expected = [("read", "{\"line\":12}"), ("list", "{}")];
+        assert_eq!(calls, expected.map(|(name, arguments)| (name.to_owned(), arguments.to_owned())));
+        assert!(calls_in("<function=read><parameter=line>12</parameter></function>").is_empty());
+    }
 
     #[test]
     fn recognises_the_usual_forms() {

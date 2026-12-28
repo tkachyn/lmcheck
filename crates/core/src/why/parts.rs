@@ -619,8 +619,10 @@ pub(crate) fn limit(chat: &Chat, units: &[Unit]) -> Option<u64> {
 
 /// The lines of a message, in pieces. Nothing for a short text.
 pub(crate) fn lines(chat: &Chat, message: usize) -> Vec<Unit> {
+    // Apps add their own line to a question of one line.
+    let least = if question(chat) == Some(message) { 2 } else { 3 };
     let count = chat.messages.get(message).and_then(text_of).map_or(0, |text| text.lines().count());
-    if count < 3 {
+    if count < least {
         return Vec::new();
     }
     let size = count.div_ceil(MAX_PIECES);
@@ -792,6 +794,7 @@ pub(crate) fn without(chat: &Chat, units: &[Unit]) -> Chat {
 fn hide_texts(value: &mut Value) {
     match value {
         Value::String(text) => LEFT_OUT.clone_into(text),
+        Value::Number(number) => *number = 0.into(),
         Value::Array(items) => items.iter_mut().for_each(hide_texts),
         Value::Object(fields) => fields.values_mut().for_each(hide_texts),
         _ => {}
@@ -1302,7 +1305,7 @@ mod tests {
         let less = without(&chat, &[Unit::Message(2), Unit::Calls(2)]);
         assert_eq!(less.messages[2].get("reasoning_content"), None);
         let arguments = &less.messages[2]["tool_calls"][0]["function"]["arguments"];
-        assert_eq!(arguments, "{\"path\":\"(left out)\",\"line\":3}");
+        assert_eq!(arguments, "{\"path\":\"(left out)\",\"line\":0}");
     }
 
     #[test]

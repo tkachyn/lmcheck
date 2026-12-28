@@ -7,9 +7,11 @@ use super::parts;
 use crate::report::FixKind;
 use crate::session::{role, text_of};
 
-/// What programs write if they turn data into text without saying how.
+/// What JavaScript makes of an object.
+const OBJECT: &str = "[object Object]";
+/// What programs write if they turn data into text without saying how, or if there is none.
 const NO_DATA: [&str; 8] =
-    ["[object Object]", "[object Promise]", "[object Response]", "undefined", "null", "None", "NaN", "<nil>"];
+    [OBJECT, "[object Promise]", "[object Response]", "undefined", "null", "None", "NaN", "<nil>"];
 
 enum Gap {
     /// The result is only this, which says nothing.
@@ -19,66 +21,80 @@ enum Gap {
     CutOff,
 }
 
-impl Gap {
-    /// Whether nobody could want this. A tool that only does something has nothing to say, and one that reads a file often
-    /// shows only a part of it.
-    fn is_certain(&self) -> bool {
-        matches!(self, Self::Placeholder(_) | Self::Object)
-    }
-}
-
-/// Before the experiments, only what is certain counts. After them, nothing else explains the mistake.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum When {
-    First,
-    Last,
-}
-
 impl Investigation<'_> {
-    /// Whether the tools that were asked last gave nothing that the answer could come from.
-    pub(super) fn has_no_data(&mut self, when: When) -> bool {
-        let Mistake::Lacks(words) = &self.lab.mistake else { return false };
-        if is_tool(&self.chat, words) || parts::has_words(&self.chat, words) {
-            return false;
-        }
-        let steps = self.chat.messages.iter().enumerate().rev();
-        let mut results = steps.take_while(|(_, message)| role(message) == "tool");
-        let found = results.find_map(|(index, message)| Some((index, gap(&text_of(message)?)?)));
-        let Some((index, gap)) = found.filter(|(_, gap)| when == When::Last || gap.is_certain()) else {
-            return false;
+    /// Whether the last results are what a program makes of data that it cannot turn into text. Nobody wants that, so this
+    /// needs no experiment.
+    pub(super) fn has_lost_data(&mut self) -> bool {
+        let is_about_data = match &self.lab.mistake {
+            Mistake::Lacks(words) => !is_tool(&self.chat, words) && !parts::has_words(&self.chat, words),
+            Mistake::Repeated(_) => true,
+            _ => false,
         };
+        let Some((index, gap)) = self.last_gap().filter(|_| is_about_data) else { return false };
         let name = parts::name_of_message(&self.chat, index);
-        let nowhere = "What you expected is nowhere in the request, so the model could not know it.";
+        let effect = if matches!(self.lab.mistake, Mistake::Repeated(_)) {
+            "So the model asked for it once more."
+        } else {
+            "What you expected is nowhere in the request."
+        };
         let (summary, text) = match gap {
-            Gap::Placeholder("[object Object]") => (
+            Gap::Placeholder(OBJECT) => (
                 format!(
-                    "In {name}, there is only \"[object Object]\". The data got lost when the app or the tool turned it \
-                     into text. {nowhere}"
+                    "In {name}, there is only \"{OBJECT}\". The data got lost when the app or the tool turned it into \
+                     text. {effect}"
                 ),
                 "Turn the result of the tool into JSON before it goes into the conversation. In JavaScript, that is \
                  JSON.stringify.",
             ),
-            Gap::Placeholder(only) => (
-                format!("In {name}, there is only \"{only}\" and no data. {nowhere}"),
-                "Look why the tool returned nothing, and let it say so in words.",
-            ),
             Gap::Object => (
                 format!(
-                    "In {name}, there is only the name of an object of a program, and not its data. {nowhere}"
+                    "In {name}, there is only the name of an object of a program, and not its data. {effect}"
                 ),
                 "Turn the result of the tool into text or JSON before it goes into the conversation.",
             ),
-            Gap::Empty => (
-                format!("There is nothing in {name}. {nowhere}"),
-                "Look why the tool returned nothing, and let it say so in words.",
-            ),
-            Gap::CutOff => (
-                format!("The app or the tool cut off a part of {name}. {nowhere}"),
-                "Let the tool return more, or only the part that matters.",
-            ),
+            _ => return false,
         };
         self.conclude(CauseKind::Conversation, summary, advice(FixKind::Request, text, false));
         true
+    }
+
+    /// Whether the last result of a tool has no data, or only a part of it. A tool that only does something has nothing to
+    /// say, so this is a cause only if the model had to answer a question from there, and else no more than a note.
+    pub(super) fn has_empty_result(&mut self) {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return };
+        if is_tool(&self.chat, words) || parts::has_words(&self.chat, words) {
+            return;
+        }
+        let Some((index, gap)) = self.last_gap() else { return };
+        let name = parts::name_of_message(&self.chat, index);
+        let what = match gap {
+            Gap::Empty => format!("There is nothing in {name}."),
+            Gap::CutOff => format!("The app or the tool cut off a part of {name}."),
+            Gap::Placeholder(only) => format!("In {name}, there is only \"{only}\"."),
+            Gap::Object => return,
+        };
+        let nowhere = "What you expected is nowhere in the request.";
+        let asked = parts::question(&self.chat).and_then(|index| text_of(self.chat.messages.get(index)?));
+        let is_question = asked.is_some_and(|text| text.trim_end().ends_with(['?', '\u{ff1f}', '\u{61f}']));
+        if is_question && self.lab.recorded.as_ref().is_some_and(|answer| answer.calls.is_empty()) {
+            let text = "Look why the tool did not return it, and let it say so in words if there is nothing.";
+            self.conclude(
+                CauseKind::Conversation,
+                format!("{what} {nowhere}"),
+                advice(FixKind::Request, text, false),
+            );
+            return;
+        }
+        self.result.also.push(format!(
+            "{what} {nowhere} If it should have come from there, look why the tool did not return it."
+        ));
+    }
+
+    /// The last of the results that the model got after its last call, if it has no data.
+    fn last_gap(&self) -> Option<(usize, Gap)> {
+        let steps = self.chat.messages.iter().enumerate().rev();
+        let mut results = steps.take_while(|(_, message)| role(message) == "tool");
+        results.find_map(|(index, message)| Some((index, gap(&text_of(message)?)?)))
     }
 
     /// Whether the app received the number that the person expected, but with less precision.

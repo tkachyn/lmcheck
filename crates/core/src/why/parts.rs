@@ -126,6 +126,16 @@ pub(crate) fn texts_without(chat: &Chat, words: &str, needed: &[(usize, usize)])
     texts(chat).into_iter().flat_map(pieces).filter(|unit| !is_needed(unit)).collect()
 }
 
+/// The request with another text before the question.
+pub(crate) fn with_text_before(chat: &Chat, more: &str) -> Chat {
+    let mut chat = chat.clone();
+    if let Some(message) = question(&chat).and_then(|index| chat.messages.get_mut(index)) {
+        let text = format!("{more}\n\n{}", text_of(message).unwrap_or_default());
+        set_text(message, &text);
+    }
+    chat
+}
+
 /// The request with more text at the end of the question.
 pub(crate) fn with_more_to_say(chat: &Chat, more: &str) -> Chat {
     let mut chat = chat.clone();

@@ -83,6 +83,8 @@ pub(crate) struct Investigation<'a> {
     helps: Option<Fix>,
     /// Lines with the same kind of data as the right answer, by message and line. They are not wrong.
     pub(super) data: Vec<(usize, usize)>,
+    /// Whether this is only a short copy of the conversation that the search is about.
+    pub(super) is_copy: bool,
     pub(super) result: &'a mut Explanation,
 }
 
@@ -141,6 +143,7 @@ impl<'a> Investigation<'a> {
             question,
             helps: None,
             data: Vec::new(),
+            is_copy: false,
             result,
         })
     }
@@ -294,6 +297,7 @@ impl<'a> Investigation<'a> {
     /// Leaves out what the app says, part by part.
     fn search_parts(&mut self) -> Result<bool, Failure> {
         Ok(self.search_conversation()?
+            || self.search_history()?
             || self.is_too_long()?
             // Before the tools themselves: a tool that is described wrongly should be corrected, not switched off.
             || self.search_descriptions()?
@@ -401,7 +405,7 @@ impl<'a> Investigation<'a> {
             Area::Content => self.search_content()?,
             Area::Unknown => self.search_everywhere((is_replaced, is_changed))?,
         };
-        if is_found {
+        if is_found || self.is_copy {
             return Ok(());
         }
         let knows = knows_simple_things(&self.lab)?;

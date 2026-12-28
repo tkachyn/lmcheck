@@ -12,6 +12,7 @@ mod experiments;
 mod facts;
 mod formats;
 mod garbled;
+mod history;
 mod investigation;
 mod lab;
 mod losses;

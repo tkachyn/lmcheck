@@ -11,8 +11,8 @@ use culp_core::{
     Session, Transport, explain_with,
 };
 use made_up::{
-    FakeServer, answer, ask, call, cause, counts, default_question, expected, explain, healthy, say, session,
-    text, tool, turn, words, wrong,
+    FakeServer, MARKS, answer, ask, call, cause, chat_ml, counts, default_question, expected, explain,
+    healthy, say, session, text, tool, turn, words, wrong,
 };
 use serde_json::{Value, json};
 
@@ -1237,4 +1237,52 @@ fn both_the_wrong_and_the_expected_words_can_be_named() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Conversation, "{explanation:#?}");
     assert!(summary.contains("line 2 of the system prompt"), "{summary}");
+}
+
+/// Uses the tool unless it has answered without one before.
+fn goes_on_as_it_began(prompt: &str, _: u64) -> Value {
+    let has_begun = prompt.contains("assistant\nIt") || prompt.contains("assistant\n(left out)");
+    if has_begun { text("It is probably dry.") } else { call("weather", "{\"path\": \"Utrecht\"}") }
+}
+
+#[test]
+fn earlier_answers_without_a_tool_set_the_pattern() {
+    let server = FakeServer { marks: MARKS, ..FakeServer::llama_server(chat_ml, goes_on_as_it_began) };
+    let messages = json!([
+        say("system", "You are the assistant of a family."),
+        say("user", "Will it rain today?"),
+        say("assistant", "It will be sunny."),
+        say("user", "Is there milk on the list?"),
+        say("assistant", "It has milk on it."),
+        say("user", "What will the weather be tomorrow in the city?")
+    ]);
+    let request = json!({"messages": messages, "tools": [tool("weather")]});
+    let explanation = ask(&server, request, &expected("weather"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Conversation, "{explanation:#?}");
+    assert_eq!(
+        summary,
+        "The model goes on as it began. Its earlier answers in messages 2 to 5 were given without a tool, so it uses \
+         none now either."
+    );
+}
+
+#[test]
+fn a_shorter_conversation_that_helps_is_not_a_pattern() {
+    /// Can use a tool only in a short conversation.
+    fn model(prompt: &str, _: u64) -> Value {
+        let is_short = prompt.len() < 500;
+        if is_short { call("weather", "{\"path\": \"Utrecht\"}") } else { text("It is probably dry.") }
+    }
+    let server = FakeServer { marks: MARKS, ..FakeServer::llama_server(chat_ml, model) };
+    let mut messages = vec![say("system", "You are the assistant of a family.")];
+    for _ in 0..3 {
+        messages.push(say("user", "Is there milk on the list, or do we have to buy some of it today?"));
+        messages.push(say("assistant", "Yes, there is milk on it, and there is bread on it as well."));
+    }
+    messages.push(say("user", "What will the weather be tomorrow in the city?"));
+    let request = json!({"messages": messages, "tools": [tool("weather")]});
+    let explanation = ask(&server, request, &expected("weather"));
+    let summary = explanation.cause.map(|cause| cause.summary).unwrap_or_default();
+    assert!(!summary.contains("earlier answers"), "{summary}");
 }

@@ -419,7 +419,11 @@ impl Investigation<'_> {
     pub(super) fn search_short_copy(&mut self) -> Result<bool, Failure> {
         const ANSWERS: u32 = 3;
         let all = letters(&self.chat);
-        if all < LONG || self.lab.mistake == Mistake::NoTool || has_images(&self.chat.messages) {
+        if self.is_copy
+            || all < LONG
+            || self.lab.mistake == Mistake::NoTool
+            || has_images(&self.chat.messages)
+        {
             return Ok(false);
         }
         let mut size = FIRST;
@@ -474,7 +478,7 @@ impl Investigation<'_> {
         };
         let mut found = known;
         let progress = self.lab.progress;
-        let copy = Investigation::new(
+        let mut copy = Investigation::new(
             self.engine,
             self.lab.transport,
             (&turn, &[]),
@@ -482,6 +486,7 @@ impl Investigation<'_> {
             progress,
             &mut found,
         )?;
+        copy.is_copy = true;
         let helped = copy.run_and_tell()?;
         for trial in &mut found.trials {
             if let Some(rest) = trial.change.strip_prefix("As your app sent it") {

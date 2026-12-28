@@ -159,7 +159,7 @@ pub fn list(turns: &[Turn], terminal: Terminal) -> String {
     for number in hidden + 1..=turns.len() {
         let (earlier, rest) = turns.split_at(number - 1);
         if let Some(turn) = rest.first() {
-            write_turn(&mut page, earlier, turn, number);
+            write_turn(&mut page, earlier, turn, number, false);
         }
     }
     page.finish()
@@ -168,7 +168,7 @@ pub fn list(turns: &[Turn], terminal: Terminal) -> String {
 /// One answer as it is shown while it is recorded. `earlier` are the ones just before it.
 pub fn describe(earlier: &[Turn], turn: &Turn, number: usize, terminal: Terminal) -> String {
     let mut page = Page::new(if terminal.is_terminal { terminal.width } else { usize::MAX });
-    write_turn(&mut page, earlier, turn, number);
+    write_turn(&mut page, earlier, turn, number, true);
     page.finish()
 }
 
@@ -181,7 +181,7 @@ pub fn size(request: &Value) -> String {
     format!("{}, {}", count("messages", "message"), count("tools", "tool"))
 }
 
-fn write_turn(page: &mut Page, earlier: &[Turn], turn: &Turn, number: usize) {
+fn write_turn(page: &mut Page, earlier: &[Turn], turn: &Turn, number: usize, shows_pace: bool) {
     const INDENT: usize = 5;
     let answer = match &turn.answer {
         None => "no complete answer".to_owned(),
@@ -198,7 +198,7 @@ fn write_turn(page: &mut Page, earlier: &[Turn], turn: &Turn, number: usize) {
     let size = format!("({}, {})", size(&turn.request), seconds(turn.duration_ms));
     page.labelled((STRONG, &format!("{number:>3}")), INDENT, &[(PLAIN, &answer), (QUIET, &size)]);
     let pace = turn.answer.as_ref().and_then(|answer| answer.pace);
-    if let Some(pace) = pace.filter(|_| turn.duration_ms >= SLOW_MS) {
+    if let Some(pace) = pace.filter(|_| shows_pace && turn.duration_ms >= SLOW_MS) {
         page.labelled((PLAIN, ""), INDENT, &[(QUIET, &describe_pace(&pace))]);
     }
     if let Some(mistake) = visible_mistake(turn) {
@@ -217,7 +217,8 @@ fn describe_pace(pace: &Pace) -> String {
     }
     let known = pace.known_tokens.filter(|known| *known > 0);
     let known = known.map(|known| format!(" (knew {})", group(known))).unwrap_or_default();
-    parts.push(format!("read {} tokens in {}{known}", group(pace.read_tokens), seconds(pace.read_ms)));
+    let plural = if pace.read_tokens == 1 { "" } else { "s" };
+    parts.push(format!("read {} token{plural} in {}{known}", group(pace.read_tokens), seconds(pace.read_ms)));
     parts.push(format!("wrote {} in {}", group(pace.written_tokens), seconds(pace.written_ms)));
     parts.join(", ")
 }

@@ -128,7 +128,7 @@ impl App {
             replaced.push(OLLAMA_VARIABLE.to_owned());
         }
         if replaced.is_empty() {
-            return Err(unknown_address(&app.name, server));
+            return Err(unknown_address(&app.name, words, server));
         }
         app.replaced = replaced.join(" and ");
         Ok(app)
@@ -257,11 +257,25 @@ fn spawn(program: &OsStr, command: &mut dyn FnMut(&OsStr) -> Command) -> std::io
     }
 }
 
-fn unknown_address(name: &str, server: &str) -> InvalidOption {
+/// Words as they are typed in a shell, to be copied.
+pub fn in_shell(words: &[OsString]) -> String {
+    let is_plain = |word: &str| {
+        !word.is_empty()
+            && word.chars().all(|character| character.is_alphanumeric() || "-_./:=@+,\\".contains(character))
+    };
+    let quote = |word: &OsString| {
+        let word = clean(&word.to_string_lossy(), 200);
+        if is_plain(&word) { word } else { format!("\"{word}\"") }
+    };
+    words.iter().map(quote).collect::<Vec<_>>().join(" ")
+}
+
+fn unknown_address(name: &str, words: &[OsString], server: &str) -> InvalidOption {
+    let command = in_shell(words);
     InvalidOption::new(format!(
         "nothing was started, because lmcheck does not see where {name} gets the\naddress of the server from\n\n\
          If {name} takes it as an argument or from a variable, set it as usual.\nlmcheck replaces it for this run:\n\n  \
-         OPENAI_BASE_URL={server}/v1 \\\n    lmcheck record {server} -- {name}\n\n\
+         OPENAI_BASE_URL={server}/v1 \\\n    lmcheck record {server} -- {command}\n\n\
          Otherwise run this, and set the address it shows in {name}:\n\n  lmcheck record {server}"
     ))
 }

@@ -29,6 +29,16 @@
         "null"
       ]
     },
+    "context": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0,
+      "description": "Tokens that one conversation can have on this server, if it says so.",
+      "default": null
+    },
     "turn": {
       "type": [
         "integer",
@@ -127,6 +137,7 @@
     "tool_version",
     "engine",
     "model",
+    "context",
     "turn",
     "turns",
     "mistake",

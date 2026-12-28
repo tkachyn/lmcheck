@@ -543,10 +543,21 @@ fn a_result_without_data_cannot_lead_to_the_answer() {
 fn a_number_that_is_rounded_on_the_way_is_not_the_models_mistake() {
     let mut server = FakeServer::llama_server(healthy, |_, _| call("pay", "{\"path\": 9318264750183927}"));
     server.reader = |mut message| {
-        message["tool_calls"][0]["function"]["arguments"] = "{\"path\": 9318264750183928}".into();
+        let arguments = &mut message["tool_calls"][0]["function"]["arguments"];
+        *arguments = arguments.as_str().unwrap().replace(": 9318264750183927", ": 9318264750183928").into();
         message
     };
-    let request = json!({"messages": [say("user", "Pay to 9318264750183927")], "tools": [tool("pay")]});
+    // As a string it would arrive, but the type is not what is wrong.
+    server.model = |prompt, _| {
+        let is_number = prompt.contains("integer");
+        call(
+            "pay",
+            if is_number { "{\"path\": 9318264750183927}" } else { "{\"path\": \"9318264750183927\"}" },
+        )
+    };
+    let mut pay = tool("pay");
+    pay["function"]["parameters"]["properties"]["path"]["type"] = "integer".into();
+    let request = json!({"messages": [say("user", "Pay to 9318264750183927")], "tools": [pay]});
     let received = answer(&call("pay", "{\"path\": 9318264750183928}"));
     let explanation = explain(&server, vec![turn(request, received)], &expected("9318264750183927"));
     let (kind, summary) = cause(&explanation);

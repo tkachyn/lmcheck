@@ -173,6 +173,8 @@ impl<'a> Investigation<'a> {
             || self.restore_history()?
             || self.search_settings()?
             || self.search_own_settings()?
+            // Without its type, a number may arrive as it is, but the type is right.
+            || (self.is_rounded() && self.compare_with_written()?)
             || self.search_rules()?
             || self.compare_with_written()?
             || self.try_other_format()?

@@ -48,19 +48,17 @@ impl Investigation<'_> {
     /// Whether a few words that say nothing already make the mistake go away. Then so does every other change, and none
     /// of them shows a cause.
     pub(super) fn is_undecided(&mut self) -> Result<bool, Failure> {
-        let change = "With a few harmless words added to the question";
-        let fails =
-            |lab: &super::Lab, seed: u32| lab.fails(&parts::with_harmless_words(&self.chat, seed), seed);
-        if parts::with_harmless_words(&self.chat, 0).messages == self.chat.messages
-            || !self.lab.may_help_with(change, &|seed| fails(&self.lab, seed))?
-        {
+        let change = "With a few harmless words at the end";
+        let fails = |lab: &super::Lab, seed: u32| lab.fails(&parts::with_variation(&self.chat, seed), seed);
+        // Every attempt has such words already if the answers would be the same without them.
+        if self.lab.needs_variation() || !self.lab.may_help_with(change, &|seed| fails(&self.lab, seed))? {
             return Ok(false);
         }
         let counts = self.lab.count_with(change, |seed| fails(&self.lab, seed))?;
         if !self.judge(change.to_owned(), counts)? {
             return Ok(false);
         }
-        self.blame_doubt("a greeting or a word of thanks");
+        self.blame_doubt("a word of thanks or a line at the end");
         Ok(true)
     }
 

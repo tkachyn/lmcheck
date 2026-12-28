@@ -25,15 +25,21 @@ pub(crate) struct Counter<'a> {
 }
 
 impl<'a> Counter<'a> {
-    /// Nothing if the count does not follow the last thing that the user said, so that it means nothing.
+    /// Nothing if the count does not follow what the user said last, so that it means nothing.
     pub fn new(chat: &Chat, count: Count<'a>) -> Result<Option<Self>, Failure> {
+        // The very last text can be the one that gets lost.
+        const TRIED: usize = 3;
         let parts = all_parts(chat);
-        let Some(last) = parts.iter().rposition(|part| part.role == Role::User) else { return Ok(None) };
-        let more = longer(chat, &[last], FILLER);
-        let (Some(before), Some(after)) = (count(chat)?, count(&more)?) else { return Ok(None) };
-        let unit = after.saturating_sub(before);
-        let words = FILLER.split_whitespace().count() as u64;
-        Ok((unit >= words / 2).then_some(Self { count, unit }))
+        let Some(before) = count(chat)? else { return Ok(None) };
+        let said = parts.iter().enumerate().rev().filter(|(_, part)| part.role == Role::User);
+        for (index, _) in said.take(TRIED) {
+            let Some(after) = count(&longer(chat, &[index], FILLER))? else { return Ok(None) };
+            let unit = after.saturating_sub(before);
+            if unit >= FILLER.split_whitespace().count() as u64 / 2 {
+                return Ok(Some(Self { count, unit }));
+            }
+        }
+        Ok(None)
     }
 
     /// Nothing if the server does not count this request.

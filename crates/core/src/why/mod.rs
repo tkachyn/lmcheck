@@ -105,7 +105,8 @@ pub struct Explanation {
     pub turns: usize,
     /// What went wrong, or null if there is no mistake to look for.
     pub mistake: Option<MistakeInfo>,
-    /// Why, or null if it was not found out. Then `fix` is only what is worth a try.
+    /// Why, or null if it was not found out. Then `fix` is only what is worth a try, or a change that helped if it was
+    /// tried.
     pub cause: Option<Cause>,
     /// What was tried. The first one is the request as the app sent it.
     pub trials: Vec<Trial>,
@@ -176,8 +177,6 @@ pub enum CauseKind {
     Conversation,
     /// The app offers tools that lead the model to the mistake.
     Tools,
-    /// The instructions arrived, but the model follows them only if they stand in another place.
-    Overlooked,
     /// The model does not work on this server.
     Broken,
     /// A larger model on the same server gives a good answer to the same request.

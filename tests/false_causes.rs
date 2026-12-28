@@ -288,20 +288,42 @@ fn nothing_is_said_to_have_arrived_if_nobody_could_look() {
         let turns = vec![turn(request.clone(), answer(&text("Hello.")))];
         let explanation = explain(&server, turns, &expected("Hallo"));
         assert!(!explanation.ruled_out.iter().any(|line| line.contains("reached")), "{explanation:#?}");
-        assert!(!cause(&explanation).1.contains("reached the model"), "{explanation:#?}");
+        let fix = &explanation.fix.as_ref().unwrap().summary;
+        assert!(
+            explanation.cause.is_none() && fix.contains("may not even reach the model"),
+            "{explanation:#?}"
+        );
     }
 }
 
 #[test]
-fn a_store_does_not_explain_an_answer_that_the_model_gave_itself() {
+fn a_stored_answer_can_be_one_that_the_model_gave_itself() {
     let mut server = FakeServer::other(healthy, |_, _| text("It says hello."));
     server.store = Some(RefCell::default());
     let request =
         json!({"messages": [{"role": "user", "content": "What is in a?"}], "tools": [tool("read")]});
     let recorded = answer(&call("read", "{\"path\": \"a\"}"));
     let explanation = explain(&server, vec![turn(request, recorded)], &wrong("read"));
-    assert_eq!(cause(&explanation).0, CauseKind::Chance, "{explanation:#?}");
-    assert!(explanation.also[0].contains("stores answers"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Stored, "{explanation:#?}");
+    assert!(!summary.contains("was not asked"), "{summary}");
+}
+
+#[test]
+fn a_store_does_not_explain_what_the_model_writes_without_it() {
+    let model = |prompt: &str, _| {
+        if prompt.contains("Always read") { call("read", "{\"path\": \"a\"}") } else { text("Hello.") }
+    };
+    for mut server in [FakeServer::other(healthy, model), FakeServer::llama_server(healthy, model)] {
+        server.store = Some(RefCell::default());
+        let request = json!({"tools": [tool("read")], "messages": [
+            {"role": "user", "content": "Always read"}, {"role": "assistant", "content": "Yes."},
+            {"role": "user", "content": "Greet me"}]});
+        let recorded = answer(&call("read", "{\"path\": \"a\"}"));
+        let explanation = explain(&server, vec![turn(request, recorded)], &wrong("read"));
+        assert_eq!(cause(&explanation).0, CauseKind::Conversation, "{explanation:#?}");
+        assert!(explanation.also[0].contains("stores answers"));
+    }
 }
 
 #[test]
@@ -387,7 +409,7 @@ fn a_model_that_any_change_tips_shows_no_cause() {
     let explanation = explain(&server, turns, &expected("Alice"));
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Chance, "{explanation:#?}");
-    assert!(summary.starts_with("The model is undecided here: a greeting"), "{summary}");
+    assert!(summary.starts_with("The model is undecided here: a word of thanks"), "{summary}");
     assert!(!explanation.fix.unwrap().tried);
 }
 
@@ -593,8 +615,10 @@ fn a_model_that_is_only_distracted_is_not_too_weak() {
     ], "tools": [tool("read"), tool("write")]});
     let explanation =
         explain(&server, vec![turn(request.clone(), answer(&text("Port 8080.")))], &expected("9090"));
-    let summary = cause(&explanation).1;
-    assert!(summary.contains("no single part of that is to blame"), "{explanation:#?}");
+    // That it can do it alone says what to do, but not what is wrong.
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
+    let fix = explanation.fix.as_ref().unwrap();
+    assert!(fix.tried && fix.summary.contains("nothing but the question"), "{explanation:#?}");
 
     let server = FakeServer::llama_server(healthy, |prompt, _| {
         text(if prompt.contains("Which port") { "Port 8080." } else { prompt })
@@ -604,4 +628,100 @@ fn a_model_that_is_only_distracted_is_not_too_weak() {
     let has_said =
         explanation.ruled_out.iter().any(|text| text.contains("nothing but the question and the text"));
     assert!(has_said, "{explanation:#?}");
+}
+
+/// A message whose second text says which port is right.
+fn two_texts() -> Value {
+    json!([{"type": "text", "text": "Which port does the file name?"},
+           {"type": "text", "text": "[Attached: notes] The port is 9090 today."}])
+}
+
+/// Passes on only the first text of every message.
+fn first_text_only(body: &mut Value) {
+    for message in body["messages"].as_array_mut().unwrap() {
+        if let Some(first) = message["content"].get(0).and_then(|piece| piece.get("text")).cloned() {
+            message["content"] = first;
+        }
+    }
+}
+
+#[test]
+fn a_lost_attachment_is_found_behind_a_lost_system_prompt() {
+    let model = |prompt: &str, _| {
+        // Undecided without the attachment, so that harmless words seem to help.
+        text(if prompt.contains("9090") || prompt.contains("hank") { "Port 9090." } else { "Port 8080." })
+    };
+    let request = json!({"messages": [say("system", "Be short."), {"role": "user", "content": two_texts()}]});
+    let mut server = FakeServer::llama_server(without_rules, model);
+    server.layer = first_text_only;
+    let recorded = answer(&text("Port 8080."));
+    let explanation = explain(&server, vec![turn(request.clone(), recorded.clone())], &expected("9090"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::NeverArrived, "{explanation:#?}");
+    assert!(summary.starts_with("Part 2 of 2 of the last message of the user never"), "{summary}");
+    assert!(explanation.quote.as_ref().unwrap().starts_with("[Attached: notes]"));
+    assert!(explanation.fix.as_ref().unwrap().summary.contains("program between it and the model server"));
+    assert!(explanation.also[0].starts_with("Your system prompt never reached"), "{explanation:#?}");
+
+    let template: fn(&Value) -> Result<String, &'static str> = |body| {
+        let mut body = body.clone();
+        first_text_only(&mut body);
+        healthy(&body)
+    };
+    let server = FakeServer::llama_server(template, model);
+    let explanation = explain(&server, vec![turn(request, recorded)], &expected("9090"));
+    assert!(
+        explanation.fix.as_ref().unwrap().summary.contains("correct the chat template"),
+        "{explanation:#?}"
+    );
+}
+
+#[test]
+fn what_the_model_never_read_is_the_cause_even_if_it_is_too_weak() {
+    // It never finds the port in a longer text, but it does if it is asked for nothing else.
+    let model = |prompt: &str, _| {
+        text(if prompt.contains("9090") && !prompt.contains("Be short") {
+            "Port 9090."
+        } else {
+            "Which one?"
+        })
+    };
+    let last_only: fn(&Value) -> Result<String, &'static str> = |body| {
+        let mut body = body.clone();
+        let messages = body["messages"].as_array_mut().unwrap();
+        let last = messages.len() - 1;
+        let mut index = 0..;
+        messages.retain(|message| index.next() == Some(last) || message["role"] == "system");
+        healthy(&body)
+    };
+    let request = json!({"messages": [say("system", "Be short."), say("user", "My port is 9090."),
+        say("assistant", "Good."), say("user", "Which port do I use?")]});
+    let recorded = answer(&text("Which one?"));
+    let explanation = explain(
+        &FakeServer::llama_server(last_only, model),
+        vec![turn(request, recorded)],
+        &expected("9090"),
+    );
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::NeverArrived, "{explanation:#?}");
+    assert!(summary.starts_with("Messages 2 to 3 of 4 never reached the model."), "{summary}");
+    assert!(summary.ends_with("What you expected is in there."), "{summary}");
+}
+
+#[test]
+fn a_tool_that_the_app_forgot_is_missed_by_name() {
+    let calls = |prompt: &str, _| {
+        call(if prompt.contains("\"name\":\"tracker\"") { "tracker" } else { "read" }, "{\"path\": \"a\"}")
+    };
+    let request = |rules: &str| json!({"messages": [say("system", rules), say("user", "Who works on ticket 7?")], "tools": [tool("read")]});
+    let recorded = answer(&call("read", "{\"path\": \"a\"}"));
+    let server = FakeServer::llama_server(healthy, calls);
+    let turns = |rules: &str| vec![turn(request(rules), recorded.clone())];
+    let explanation =
+        explain(&server, turns("Be kind.\nThe issue tracker is connected."), &expected("tracker"));
+    assert_eq!(cause(&explanation).0, CauseKind::Tools);
+    assert!(cause(&explanation).1.starts_with("A tool is missing."), "{explanation:#?}");
+    // Nothing says that there is such a tool.
+    let explanation = explain(&server, turns("Put the word tracker into the path."), &expected("tracker"));
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
 }

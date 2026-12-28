@@ -7,7 +7,8 @@ mod made_up;
 use std::cell::RefCell;
 
 use lmcheck_core::{
-    CauseKind, ErrorCode, Explanation, FixKind, ModelAnswer, Options, Question, Session, explain_with,
+    CauseKind, ErrorCode, Explanation, Failure, FixKind, ModelAnswer, Options, Question, Reply, Request,
+    Session, Transport, explain_with,
 };
 use made_up::{
     FakeServer, answer, ask, call, cause, counts, default_question, healthy, session, text, tool, words,
@@ -353,9 +354,11 @@ fn a_model_that_overlooks_the_system_prompt_can_be_helped() {
         {"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}, {"role": "user", "content": "Is it?"}]});
     let question = Question { expected: Some("oui".to_owned()), ..default_question() };
     let explanation = ask(&server, request, &question);
-    assert_eq!(cause(&explanation).0, CauseKind::Overlooked);
-    assert!(explanation.fix.unwrap().summary.contains("repeated in the last message"));
-    assert_eq!(explanation.ruled_out.len(), 3, "{:?}", explanation.ruled_out);
+    // A model that is too weak also does better like this, so it is no cause.
+    assert_eq!(explanation.cause, None);
+    let fix = explanation.fix.unwrap();
+    assert!(fix.tried && fix.summary.contains("repeated in the last message"), "{}", fix.summary);
+    assert_eq!(explanation.ruled_out.len(), 5, "{:?}", explanation.ruled_out);
 }
 
 #[test]
@@ -437,7 +440,46 @@ fn an_app_that_wants_steady_answers_gets_its_own_settings_first() {
         json!({"messages": [{"role": "user", "content": "Go"}], "tools": [tool("read")], "temperature": 0});
     let explanation = ask(&server, request, &default_question());
     assert_eq!(counts(&explanation)[..2], [(2, 2), (5, 5)]);
-    assert!(explanation.trials[1].change.contains("temperature 0.4"));
+    assert!(explanation.trials[1].change.contains("harmless words"));
+}
+
+/// Writes down what the server is asked.
+struct Heard<'a>(&'a FakeServer, RefCell<Vec<Value>>);
+
+impl Transport for Heard<'_> {
+    fn send(&self, request: &Request) -> Result<Reply, Failure> {
+        self.1.borrow_mut().extend(request.body.clone().filter(|_| request.uses_model));
+        self.0.send(request)
+    }
+
+    fn pause(&self, time: std::time::Duration) -> Result<(), Failure> {
+        self.0.pause(time)
+    }
+}
+
+#[test]
+fn steady_answers_are_compared_under_the_settings_of_the_app() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("Be blue") { "It is blue" } else { "It is green" })
+    });
+    let request = json!({"temperature": 0, "messages": [{"role": "user", "content": "Be blue"},
+        {"role": "assistant", "content": "OK"}, {"role": "user", "content": "What is the word?"}]});
+    let mut session = session(&server, request);
+    session.turns[0].answer = Some(answer(&text("It is blue")));
+    let heard = Heard(&server, RefCell::default());
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let question = Question { wrong: Some("blue".to_owned()), ..default_question() };
+    let explanation = explain_with(&heard, &options, &session, &question, &|_| {});
+    let bodies = heard.1.into_inner();
+    let asked = bodies.iter().filter(|body| body["messages"].to_string().contains("the word?"));
+    let asked: Vec<_> =
+        asked.map(|body| (body["temperature"].clone(), body["messages"].to_string())).collect();
+    assert_eq!(cause(&explanation).0, CauseKind::Conversation, "{explanation:#?}");
+    // Only the attempt without this setting has none.
+    assert!(asked.iter().all(|(temperature, _)| [json!(0), Value::Null].contains(temperature)));
+    let texts: std::collections::BTreeSet<_> = asked.iter().map(|(_, text)| text).collect();
+    // The two attempts without any change are the same, and all others differ.
+    assert!(texts.len() > 10 && asked.iter().any(|(_, text)| text.contains("the word? Thank")), "{texts:#?}");
 }
 
 #[test]

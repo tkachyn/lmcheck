@@ -104,6 +104,58 @@ pub(crate) fn with_more_to_say(chat: &Chat, more: &str) -> Chat {
     chat
 }
 
+/// What a person can say after anything. In a conversation in another language, it would ask for an answer in English.
+const THANKS: [&str; 8] = [
+    "Thanks.",
+    "Thank you.",
+    "Thanks in advance.",
+    "Many thanks.",
+    "Thank you very much.",
+    "Thanks a lot.",
+    "Thanks for your help.",
+    "Thank you for your time.",
+];
+/// What can stand at the end of any text.
+const ENDS: [&str; 8] = ["---", "***", "~", "--", "\u{2014}", "===", "...", "\u{b7}"];
+
+/// Words that change nothing about a request, for the end of its last message. The next 24 numbers get others.
+pub(crate) fn variation(chat: &Chat, number: u32) -> String {
+    let is_english = |text: &str| {
+        let text = format!(" {} ", text.to_lowercase());
+        [" the ", " is ", " what ", " to ", " how ", " please "].iter().any(|word| text.contains(word))
+    };
+    let is_from_person = |(index, text): (usize, String)| is_english(&text) && question(chat) == Some(index);
+    let words = if last_text(chat).is_some_and(is_from_person) { THANKS } else { ENDS };
+    let number = usize::try_from(number).unwrap_or(0);
+    let space = [" ", "\n", "\n\n"].get(number / words.len() % 3).copied().unwrap_or_default();
+    format!("{space}{}", words.get(number % words.len()).copied().unwrap_or_default())
+}
+
+/// The last message with a text, and its text.
+fn last_text(chat: &Chat) -> Option<(usize, String)> {
+    let mut texts = chat.messages.iter().enumerate().rev();
+    texts.find_map(|(index, message)| Some((index, text_of(message).filter(|text| !text.trim().is_empty())?)))
+}
+
+/// The request with a [`variation`] of its last message.
+pub(crate) fn with_variation(chat: &Chat, number: u32) -> Chat {
+    let words = variation(chat, number);
+    let mut chat = chat.clone();
+    if let Some((index, text)) = last_text(&chat) {
+        replace(&mut chat, index, &format!("{text}{words}"));
+    }
+    chat
+}
+
+/// The same for the text that a server makes of the request. Nothing if the last message is not in it as it is.
+pub(crate) fn varied_prompt(chat: &Chat, prompt: &str, number: u32) -> Option<String> {
+    let (_, text) = last_text(chat)?;
+    let end = text.trim_end().lines().last()?.trim();
+    let at = prompt.rfind(end).filter(|_| !end.is_empty())? + end.len();
+    let (before, after) = prompt.split_at_checked(at)?;
+    Some(format!("{before}{}{after}", variation(chat, number)))
+}
+
 /// The last question with the part of the conversation that has these words, or with the tool of this name, and nothing
 /// else. Nothing if the words are nowhere, or if there is nothing else to leave out.
 pub(crate) fn alone(chat: &Chat, words: &str, is_tool: bool) -> Option<Chat> {
@@ -126,20 +178,26 @@ pub(crate) fn alone(chat: &Chat, words: &str, is_tool: bool) -> Option<Chat> {
     (alone.messages.len() < chat.messages.len() || alone.tools.len() < chat.tools.len()).then_some(alone)
 }
 
-/// The request with a few words that say nothing. Others for each number, or one of them could be what matters.
-pub(crate) fn with_harmless_words(chat: &Chat, number: u32) -> Chat {
-    let mut chat = chat.clone();
-    let text = question(&chat).and_then(|index| Some((index, text_of(chat.messages.get(index)?)?)));
-    if let Some((index, text)) = text {
-        let text = match number % 4 {
-            0 => format!("Hello. {text}"),
-            1 => format!("{text} Thank you."),
-            2 => format!("Here is my question. {text}"),
-            _ => format!("{text}\n\nThanks in advance!"),
-        };
-        replace(&mut chat, index, &text);
+/// The request with a tool of this name, if the system prompt says that there is one and no other tool mentions it.
+pub(crate) fn with_missing_tool(chat: &Chat, name: &str) -> Option<Chat> {
+    const ABOUT_TOOLS: [&str; 6] = ["tool", "connected", "access", "available", "server", "integration"];
+    let is_name = name.starts_with(char::is_alphabetic)
+        && name.len() < 60
+        && name.chars().all(|letter| letter.is_ascii_alphanumeric() || "-_".contains(letter));
+    if !is_name || chat.tools.is_empty() || chat.tools.iter().any(|tool| has_text(tool, name)) {
+        return None;
     }
-    chat
+    let rules = system_prompt(chat)?;
+    let line = rules.lines().filter(|line| mentions(line, name)).find(|line| {
+        let line = line.to_lowercase();
+        ABOUT_TOOLS.iter().any(|word| line.contains(word))
+    })?;
+    let mut chat = chat.clone();
+    chat.tools.push(json!({"type": "function", "function": {
+        "name": name, "description": line.trim(),
+        "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}
+    }}));
+    Some(chat)
 }
 
 /// The request with sentences that say nothing in place of these messages, each as long as the text that it replaces.

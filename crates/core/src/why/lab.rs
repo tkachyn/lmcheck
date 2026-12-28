@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 
 use super::Progress;
 use super::mistake::Mistake;
-use super::parts::with_more_to_say;
+use super::parts::{with_more_to_say, with_variation};
 use super::search::is_fewer;
 use crate::engine::{Chat, OwnSetting, Writing, native_message};
 use crate::http::{Failure, Request, Transport};
@@ -15,9 +15,8 @@ use crate::session::{Dialect, ModelAnswer, Turn, reply_of};
 
 /// Below this, the answers hardly differ, and the same answer every time says nothing about chance.
 const LEAST_TEMPERATURE: f64 = 0.4;
-/// Settings that can make every answer the same, the least value that does not, and what to use instead.
-const STEADY: [(&str, f64, f64); 3] =
-    [("temperature", LEAST_TEMPERATURE, LEAST_TEMPERATURE), ("top_k", 2.0, 40.0), ("top_p", 0.3, 0.95)];
+/// Settings that can make every answer the same, and the least value that does not.
+const STEADY: [(&str, f64); 3] = [("temperature", LEAST_TEMPERATURE), ("top_k", 2.0), ("top_p", 0.3)];
 /// The most that an attempt may write if nothing is known about the answer.
 const MOST_TOKENS: u64 = 8192;
 /// Seeds from here on are used only to count.
@@ -37,8 +36,11 @@ pub(crate) struct Lab<'a> {
     pub runs: u32,
     /// Mistakes and answers that the variations are compared with.
     pub before: (u32, u32),
-    /// Whether to change the settings with which every answer is the same.
+    /// Whether every attempt has other harmless words at its end. For settings with which the same request always gets the
+    /// same answer. Those settings stay, because the model can do well with others.
     pub varies: bool,
+    /// Whether the settings of the request have this effect.
+    pub is_steady_now: bool,
     /// Settings of the server that have this effect, for requests without their own.
     pub server: Vec<OwnSetting>,
     /// Whether every attempt gets another number after the last message. For servers that give the same answer to the
@@ -76,6 +78,7 @@ impl<'a> Lab<'a> {
             runs,
             before: (0, 0),
             varies: false,
+            is_steady_now: false,
             server: Vec::new(),
             is_numbered: false,
             checks: 0,
@@ -89,6 +92,16 @@ impl<'a> Lab<'a> {
 
     /// Lets the model answer once.
     pub fn answer(&self, chat: &Chat, seed: u32) -> Result<ModelAnswer, Failure> {
+        if self.is_numbered {
+            self.answer_as_it_is(&Self::numbered(chat, seed), seed)
+        } else if self.varies {
+            self.answer_as_it_is(&with_variation(chat, seed), seed)
+        } else {
+            self.answer_as_it_is(chat, seed)
+        }
+    }
+
+    fn answer_as_it_is(&self, chat: &Chat, seed: u32) -> Result<ModelAnswer, Failure> {
         let request = Request { uses_model: true, ..self.request(chat, seed) };
         let reply = self.transport.send(&request)?;
         let id = reply.json().and_then(|answer| Some(answer.get("id")?.as_str()?.to_owned()));
@@ -131,7 +144,7 @@ impl<'a> Lab<'a> {
         let mut chat = chat.clone();
         chat.extra.remove("max_completion_tokens");
         self.limit(&mut chat, 1);
-        self.answer(&chat, 1)
+        self.answer_as_it_is(&chat, 1)
     }
 
     /// Allows this many tokens for the answer.
@@ -179,13 +192,6 @@ impl<'a> Lab<'a> {
     }
 
     fn request(&self, chat: &Chat, seed: u32) -> Request {
-        if self.is_numbered {
-            return self.request_as_it_is(&Self::numbered(chat, seed), seed);
-        }
-        self.request_as_it_is(chat, seed)
-    }
-
-    fn request_as_it_is(&self, chat: &Chat, seed: u32) -> Request {
         // Only Ollama's own API accepts another context and all other settings.
         let is_native = self.dialect == Dialect::Ollama || chat.context.is_some() || !chat.own.is_empty();
         let mut body = chat.extra.clone();
@@ -206,15 +212,6 @@ impl<'a> Lab<'a> {
         }
         let place = if is_native { &mut options } else { &mut body };
         place.insert("seed".into(), json!(seed));
-        if self.varies {
-            for (name, least, usual) in STEADY {
-                let sent = place.get(name).and_then(Value::as_f64);
-                let own = || self.server.iter().find(|setting| setting.name == name)?.value.as_f64();
-                if sent.or_else(own).is_some_and(|value| is_low(name, least, value)) {
-                    place.insert(name.into(), json!(usual));
-                }
-            }
-        }
         shorten(place, if is_native { "num_predict" } else { "max_tokens" }, self.enough);
         if is_native {
             body.insert("options".into(), Value::Object(options));
@@ -232,10 +229,20 @@ impl<'a> Lab<'a> {
 
     /// Whether the settings of the app or of the server lead to answers that are always the same.
     pub fn is_steady(&self, chat: &Chat) -> bool {
-        STEADY.iter().any(|(name, least, _)| {
-            let own = || self.server.iter().find(|setting| setting.name == *name)?.value.as_f64();
-            setting(chat, name).or_else(own).is_some_and(|value| is_low(name, *least, value))
-        })
+        STEADY
+            .iter()
+            .any(|(name, least)| self.setting(chat, name).is_some_and(|value| is_low(name, *least, value)))
+    }
+
+    /// Whether the same prompt would always get the same answer.
+    pub fn needs_variation(&self) -> bool {
+        self.varies || (self.is_numbered && self.is_steady_now)
+    }
+
+    /// What the app sends, or else what the server uses.
+    fn setting(&self, chat: &Chat, name: &str) -> Option<f64> {
+        let own = || self.server.iter().find(|setting| setting.name == name)?.value.as_f64();
+        setting(chat, name).or_else(own)
     }
 
     /// Whether the server now refuses a request that it once answered. That says nothing about the model.
@@ -274,9 +281,16 @@ impl<'a> Lab<'a> {
         Ok(answer)
     }
 
-    /// How the model picks its words in the attempts, for an answer that the server does not read.
-    pub fn writing(&self, chat: &Chat, seed: u32) -> Writing {
-        let temperature = setting(chat, "temperature").unwrap_or(0.8).max(LEAST_TEMPERATURE);
+    /// How the model picks its words in the attempts, for an answer that the server does not read. If the attempts do not
+    /// differ, the answers have to.
+    pub fn writing(&self, chat: &Chat, seed: u32, differs: bool) -> Writing {
+        let usual = self.setting(chat, "temperature").unwrap_or(0.8);
+        let temperature = match (self.is_steady(chat), differs) {
+            (false, _) => usual,
+            (true, true) if usual < LEAST_TEMPERATURE => usual,
+            (true, true) => 0.0,
+            (true, false) => usual.max(LEAST_TEMPERATURE),
+        };
         Writing { seed, temperature, max_tokens: self.enough }
     }
 

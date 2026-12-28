@@ -75,6 +75,20 @@ impl Part {
             &self.place;
         pointer.strip_prefix("/messages/")?.split('/').next()?.parse().ok()
     }
+
+    /// What this part of a message says.
+    pub fn text_in(&self, chat: &Chat) -> Option<String> {
+        let (Place::Text(pointer) | Place::Json(pointer)) = &self.place else { return None };
+        let (index, rest) = pointer.strip_prefix("/messages/")?.split_once('/')?;
+        let message = chat.messages.get(index.parse::<usize>().ok()?)?;
+        Some(message.pointer(&format!("/{rest}"))?.as_str()?.to_owned())
+    }
+
+    /// The position of a text in a message that consists of several.
+    pub fn piece(&self) -> Option<usize> {
+        let Place::Text(pointer) = &self.place else { return None };
+        pointer.strip_prefix("/messages/")?.split_once("/content/")?.1.strip_suffix("/text")?.parse().ok()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

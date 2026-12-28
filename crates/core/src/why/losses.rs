@@ -1,9 +1,13 @@
 //! Parts of a request that never reached the model, and other ways to deliver them.
 
+use std::rc::Rc;
+
 use super::lab::Lab;
 use super::parts::{self, joined, with_other_words};
 use super::shortened::Shortened;
 use super::{CauseKind, Progress};
+use serde_json::Value;
+
 use crate::account::{
     Account, Fate, Part, Role, account, helps, lost, missing_details, repeat_in_tool_descriptions,
 };
@@ -13,15 +17,15 @@ use crate::engine::{Answer, Chat, Engine, Overflow, Remedy};
 use crate::http::{Failure, Transport};
 use crate::report::{Fix, FixKind};
 use crate::session::{Turn, has_images, role, text_of};
-use crate::text::{clean, group};
+use crate::text::{clean, group, mentions};
 use crate::tools::{unusual_field, with_usual_field};
 
 /// How to find out what the model receives.
 pub(crate) enum Sight<'a> {
     /// The server shows the prompt, but may shorten it afterwards.
     Prompt(&'a dyn Engine, Option<Shortened>),
-    /// The server only says how long the prompt was.
-    Length(Counter<'a>),
+    /// The server only says how long the prompt was, or shows another one than the model gets.
+    Length(Counter<'a>, bool),
 }
 
 impl<'a> Sight<'a> {
@@ -52,9 +56,14 @@ impl<'a> Sight<'a> {
         }
         let counter = Counter::new(&chat, Box::new(move |chat| lab.prompt_tokens(chat)))?;
         Ok(match counter {
-            Some(counter) => Some(Self::Length(counter)),
+            Some(counter) => Some(Self::Length(counter, shows)),
             None => shows.then_some(Self::Prompt(engine, None)),
         })
+    }
+
+    /// Whether the number of tokens shows that a program in between changes the request.
+    pub fn is_changed(&self) -> bool {
+        matches!(self, Self::Length(_, true))
     }
 
     /// Whether these words of the conversation get to the model as they are. Nothing if they are not in it.
@@ -74,7 +83,7 @@ impl<'a> Sight<'a> {
             Self::Prompt(engine, cut) => received(*engine, cut.as_ref(), &longer)?
                 .ok()
                 .map(|prompt| prompt.to_lowercase().contains(INSIDE)),
-            Self::Length(counter) => counter.grows(chat, &longer)?,
+            Self::Length(counter, _) => counter.grows(chat, &longer)?,
         })
     }
 
@@ -83,7 +92,7 @@ impl<'a> Sight<'a> {
             Self::Prompt(engine, cut) => {
                 Ok(account(chat, &|chat| received(*engine, cut.as_ref(), chat))?.ok())
             }
-            Self::Length(counter) => counter.account(chat),
+            Self::Length(counter, _) => counter.account(chat),
         }
     }
 }
@@ -133,8 +142,9 @@ fn received(
 /// Many tokens for every model.
 const INSIDE: &str = "qzvjxwkqpzgvbfxqkjzwvhqx";
 
+#[derive(Clone)]
 pub(crate) struct Losses<'a> {
-    sight: Sight<'a>,
+    sight: Rc<Sight<'a>>,
     account: Account,
     /// Positions in the account.
     lost: Vec<usize>,
@@ -213,13 +223,53 @@ impl<'a> Losses<'a> {
             return Ok(if account.iter().any(is_unclear) { Arrival::Unknown } else { Arrival::All });
         }
         Ok(Arrival::Lost(Self {
-            sight,
+            sight: Rc::new(sight),
             account,
             lost,
             details,
             messages: chat.messages.len(),
             tools: chat.tools.len(),
         }))
+    }
+
+    /// Only the texts that got lost from messages that consist of several. Nothing if there are none.
+    pub fn of_pieces(&self) -> Option<Self> {
+        let is_piece =
+            |index: &usize| self.account.get(*index).is_some_and(|(part, _)| self.is_one_of_several(part));
+        let lost: Vec<_> = self.lost.iter().copied().filter(is_piece).collect();
+        (!lost.is_empty()).then(|| Self { lost, details: Vec::new(), ..self.clone() })
+    }
+
+    /// What is missing apart from what `other` says.
+    pub fn except(&self, other: &Self) -> Option<Self> {
+        let without = |all: &[usize]| -> Vec<usize> {
+            all.iter().copied().filter(|index| !other.lost.contains(index)).collect()
+        };
+        let (lost, details) = (without(&self.lost), without(&self.details));
+        (!lost.is_empty()).then(|| Self { lost, details, ..self.clone() })
+    }
+
+    /// Whether another text of the same message arrived.
+    fn is_one_of_several(&self, part: &Part) -> bool {
+        part.piece().is_some()
+            && self.account.iter().any(|(other, fate)| {
+                other.piece().is_some() && other.message() == part.message() && *fate == Fate::Arrived
+            })
+    }
+
+    /// Whether these words are in a text that got lost, and in none that arrived.
+    pub fn has_words(&self, chat: &Chat, words: &str) -> bool {
+        let texts = |wanted: &dyn Fn(Fate) -> bool| {
+            let parts = self.account.iter().filter(|(part, fate)| part.tool.is_none() && wanted(*fate));
+            let mut texts = parts.filter_map(|(part, _)| part.text_in(chat));
+            texts.any(|text| mentions(&text, words))
+        };
+        texts(&|fate| fate == Fate::Lost) && !texts(&|fate| fate != Fate::Lost)
+    }
+
+    /// The beginning of what is missing, for the person who asked.
+    pub fn quote(&self, chat: &Chat) -> Option<String> {
+        self.lost_parts().find_map(|part| Some(clean(&part.text_in(chat)?, 160)))
     }
 
     fn lost_parts(&self) -> impl Iterator<Item = &Part> {
@@ -239,10 +289,21 @@ impl<'a> Losses<'a> {
     pub fn describe(&self, chat: &Chat) -> String {
         let mut names = Vec::new();
         let question = parts::question(chat);
-        if self.lost_parts().any(|part| part.role == Role::User && part.message() == question) {
+        let (pieces, whole): (Vec<_>, Vec<_>) =
+            self.lost_parts().partition(|part| self.is_one_of_several(part));
+        if whole.iter().any(|part| part.role == Role::User && part.message() == question) {
             names.push("your question".to_owned());
         }
-        let rules = self.lost_parts().filter(|part| part.role == Role::System).map(Part::message);
+        for (index, piece) in pieces.iter().filter_map(|part| Some((part.message()?, part.piece()?))) {
+            let all = chat.messages.get(index).and_then(|message| message.get("content")?.as_array());
+            names.push(format!(
+                "part {} of {} of {}",
+                piece + 1,
+                all.map_or(0, Vec::len),
+                parts::name_of_message(chat, index)
+            ));
+        }
+        let rules = whole.iter().filter(|part| part.role == Role::System).map(|part| part.message());
         let rules: Vec<_> = rules.collect();
         // Some templates take instructions only from the first message.
         let later: Vec<_> = rules.iter().flatten().filter(|message| **message > 0).collect();
@@ -253,7 +314,7 @@ impl<'a> Losses<'a> {
             names.push(format!("message {} of {}, a later system prompt,", *first + 1, self.messages));
         }
         let mut messages: Vec<usize> =
-            self.lost_parts().filter(|part| part.role != Role::System).filter_map(Part::message).collect();
+            whole.iter().filter(|part| part.role != Role::System).filter_map(|part| part.message()).collect();
         messages.dedup();
         messages.retain(|message| Some(*message) != question);
         match messages.as_slice() {
@@ -286,7 +347,7 @@ impl<'a> Losses<'a> {
         if let Some(first) = text.get(..1).map(str::to_uppercase) {
             text.replace_range(..1, &first);
         }
-        let reason = match &self.sight {
+        let reason = match &*self.sight {
             Sight::Prompt(_, Some(cut)) => format!(
                 "The conversation is too long for the context of {} tokens. The server kept only the last {} of about \
                  {} tokens, and did not tell your app.",
@@ -301,7 +362,7 @@ impl<'a> Losses<'a> {
 
     /// The cause, if there is no way to deliver what is missing.
     pub fn kind(&self) -> CauseKind {
-        match self.sight {
+        match *self.sight {
             Sight::Prompt(_, Some(_)) => CauseKind::ContextFull,
             _ => CauseKind::NeverArrived,
         }
@@ -314,7 +375,7 @@ impl<'a> Losses<'a> {
                 engine.fix(&Remedy::RaiseContext { needed: estimated_tokens(chat), context })
             }
             // The server itself would have shown that it leaves something out.
-            _ if matches!(self.sight, Sight::Length(_)) && engine.cannot_render(chat).is_none() => Fix {
+            _ if matches!(*self.sight, Sight::Length(..)) && engine.cannot_render(chat).is_none() => Fix {
                 kind: FixKind::Option,
                 summary: "Something between your app and the model server changes the request. Look at its settings, or \
                           connect the app to the server itself."
@@ -336,12 +397,12 @@ impl<'a> Losses<'a> {
 
     /// Looks for a change that brings back everything that is missing.
     pub fn delivery(&self, engine: &dyn Engine, chat: &Chat) -> Result<Option<Delivery>, Failure> {
-        let works = |remedy: &dyn Fn(&Chat) -> Chat| match &self.sight {
+        let works = |remedy: &dyn Fn(&Chat) -> Chat| match &*self.sight {
             Sight::Prompt(engine, cut) => {
                 let render = |chat: &Chat| received(*engine, cut.as_ref(), chat);
                 helps(chat, &self.account, &self.lost, remedy, &render)
             }
-            Sight::Length(counter) => counter.helps(chat, &self.account, &self.lost, remedy),
+            Sight::Length(counter, _) => counter.helps(chat, &self.account, &self.lost, remedy),
         };
         let request = |summary: &str, otherwise: &str| Fix {
             kind: FixKind::Request,
@@ -350,6 +411,23 @@ impl<'a> Losses<'a> {
             needs_restart: false,
             tried: true,
         };
+        if self.lost_parts().any(|part| part.piece().is_some()) && works(&in_one_piece)? {
+            let otherwise = match *self.sight {
+                Sight::Length(..) => {
+                    "If you cannot change the app, look at the settings of the program between it and the model \
+                     server, or connect the app to the server itself."
+                }
+                Sight::Prompt(..) => "If you cannot change the app, correct the chat template.",
+            };
+            return Ok(Some(Delivery {
+                chat: in_one_piece(chat),
+                change: "With the parts of each message joined into one text".to_owned(),
+                kind: CauseKind::NeverArrived,
+                fix: request("In the app, send the content of each message as one text.", otherwise),
+                template: None,
+                summary: None,
+            }));
+        }
         if works(&into_first_user_message)? {
             let template = engine.template(!chat.tools.is_empty());
             let template = template.map(|template| format!("{MOVE_SYSTEM_PROMPT}{template}"));
@@ -414,6 +492,19 @@ impl<'a> Losses<'a> {
             needed *= 2;
         }
     }
+}
+
+/// The request with every message that consists only of texts as one text.
+fn in_one_piece(chat: &Chat) -> Chat {
+    let mut chat = chat.clone();
+    for message in &mut chat.messages {
+        if message.get("content").is_some_and(Value::is_array)
+            && let Some(text) = text_of(message)
+        {
+            parts::set_text(message, &text);
+        }
+    }
+    chat
 }
 
 /// The request with these texts in front of the last thing the user said.

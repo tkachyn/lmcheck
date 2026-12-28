@@ -73,12 +73,14 @@ fn markdown(explanation: &Explanation) -> String {
         let numbers = if explanation.trials.len() > 1 { ". What was tried is below" } else { "" };
         row("How it is known", &format!("{place}{numbers}"));
     } else {
-        row("Cause", "Not found");
+        let is_helped = is_helped(explanation);
+        row("Cause", if is_helped { "Not found. One change helps, see below" } else { "Not found" });
     }
     if let Some(fix) = &explanation.fix {
         let tried = if fix.tried { " Worked in the count below." } else { "" };
         let command = fix.command.as_ref().map(|command| format!(" `{command}`")).unwrap_or_default();
-        let name = if explanation.cause.is_some() { "Advice" } else { "Worth a try" };
+        let is_sure = explanation.cause.is_some() || is_helped(explanation);
+        let name = if is_sure { "Advice" } else { "Worth a try" };
         row(name, &format!("{}{tried}{command}", fix.summary));
     }
     if let Some(turn) = explanation.turn {
@@ -118,6 +120,13 @@ fn markdown(explanation: &Explanation) -> String {
         text += &format!("\n- {}\n", notes.join("\n- "));
     }
     text
+}
+
+/// Whether a change helps although no cause was found.
+pub fn is_helped(explanation: &Explanation) -> bool {
+    explanation.cause.is_none()
+        && explanation.mistake.is_some()
+        && explanation.fix.as_ref().is_some_and(|fix| fix.tried)
 }
 
 /// Whether the cause itself was seen, and not only a change that helped.

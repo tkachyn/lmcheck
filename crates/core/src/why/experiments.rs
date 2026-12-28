@@ -94,34 +94,60 @@ impl Investigation<'_> {
 
     /// Asks the same question with nothing but what it takes to answer it. Models that can do it like this are distracted by
     /// the rest, even if no single part of it is to blame.
-    pub(super) fn try_alone(&mut self) -> Result<bool, Failure> {
-        let Mistake::Lacks(words) = &self.lab.mistake else { return Ok(false) };
+    pub(super) fn try_alone(&mut self) -> Result<(), Failure> {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return Ok(()) };
         let (tool, what) = if is_tool(&self.chat, words) {
             (Some(words.clone()), "the question and this one tool")
         } else {
             (None, "the question and the text with the answer")
         };
-        let Some(chat) = parts::alone(&self.chat, words, tool.is_some()) else { return Ok(false) };
+        let Some(chat) = parts::alone(&self.chat, words, tool.is_some()) else { return Ok(()) };
         let change = format!("With nothing but {what}");
         if !self.lab.may_help(&chat, &change)? {
             self.rule_out(&format!("The model also gets it wrong if it gets nothing but {what}."));
-            return Ok(false);
+            return Ok(());
         }
         let counts = self.lab.count(&chat, &change)?;
-        if !self.judge(change, counts)? {
+        if self.judge(change, counts)? {
+            let text = format!(
+                "Start a new conversation for this step and give the model nothing but {what}. It can do this alone, but \
+                 not with everything else that your app sends. Or choose a larger model."
+            );
+            self.suggest(FixKind::Request, &text);
+        }
+        Ok(())
+    }
+
+    /// Adds a tool that the rules of the app speak of, but that is not in the request. A model without it picks one that
+    /// does not fit.
+    pub(super) fn offer_missing_tool(&mut self) -> Result<bool, Failure> {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return Ok(false) };
+        let Some(chat) = parts::with_missing_tool(&self.chat, words) else { return Ok(false) };
+        let words = words.clone();
+        let change = "With a tool of the name that you expected";
+        let fails = |lab: &super::Lab, seed: u32| {
+            let answer = lab.answer(&chat, seed)?;
+            Ok(!answer.calls.iter().any(|call| call.name == words))
+        };
+        if !self.lab.may_help_with(change, &|seed| fails(&self.lab, seed))? {
+            return Ok(false);
+        }
+        let counts = self.lab.count_with(change, |seed| fails(&self.lab, seed))?;
+        if !self.judge(change.to_owned(), counts)? {
             return Ok(false);
         }
         self.conclude(
-            CauseKind::Conversation,
+            CauseKind::Tools,
             format!(
-                "The model gives a good answer if it gets nothing but {what}, so it can do this. Everything else that your \
-                 app sends along is too much for it, and no single part of that is to blame."
+                "A tool is missing. The system prompt speaks of what you expected, but none of the {} tools that your app \
+                 sent has to do with it. If there is one, the model calls it.",
+                self.chat.tools.len()
             ),
             advice(
                 FixKind::Request,
-                "Start a new conversation for this step and give the model only what it needs, with as few tools as \
-                 possible. Or choose a larger model.",
-                true,
+                "Look why the app does not send this tool. It may be switched off, or its server, such as an MCP server, was \
+                 not connected yet.",
+                false,
             ),
         );
         Ok(true)
@@ -429,7 +455,11 @@ impl Investigation<'_> {
 
     /// Lets the model go on with a prompt, and tells whether that has the mistake.
     pub(super) fn writes_badly(&self, prompt: &str, seed: u32, is_fine: &IsFine) -> Result<bool, Failure> {
-        let written = self.engine.write(prompt, &self.lab.writing(&self.chat, seed))?;
+        let varied =
+            if self.lab.needs_variation() { parts::varied_prompt(&self.chat, prompt, seed) } else { None };
+        let writing = self.lab.writing(&self.chat, seed, varied.is_some());
+        let prompt = varied.as_deref().unwrap_or(prompt);
+        let written = self.engine.write(prompt, &writing)?;
         Ok(!written.is_ok_and(|text| is_fine(without_thoughts(prompt, &text))))
     }
 

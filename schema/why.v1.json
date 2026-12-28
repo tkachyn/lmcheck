@@ -98,7 +98,7 @@
           "type": "null"
         }
       ],
-      "description": "Why, or null if it was not found out. Then `fix` is only what is worth a try."
+      "description": "Why, or null if it was not found out. Then `fix` is only what is worth a try, or a change that helped if it was\ntried."
     },
     "trials": {
       "type": "array",
@@ -297,11 +297,6 @@
           "type": "string",
           "const": "tools",
           "description": "The app offers tools that lead the model to the mistake."
-        },
-        {
-          "type": "string",
-          "const": "overlooked",
-          "description": "The instructions arrived, but the model follows them only if they stand in another place."
         },
         {
           "type": "string",

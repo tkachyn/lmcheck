@@ -79,7 +79,7 @@ impl FakeServer {
 
     /// The first answer to the same last message of the user, if something keeps the answers.
     fn stored(&self, request: &Request) -> Option<Reply> {
-        let body = request.body.as_ref()?;
+        let body = request.body.as_ref().filter(|_| request.path == "/v1/chat/completions")?;
         let messages = body["messages"].as_array()?.iter();
         let last = messages.rev().find(|message| message["role"] == "user")?["content"].to_string();
         let mut store = self.store.as_ref()?.borrow_mut();

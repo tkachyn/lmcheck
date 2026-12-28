@@ -172,6 +172,10 @@ fn text(
             page.labelled((PLAIN, ""), INDENT, &[(QUIET, &format!("\"{}\"", clean(quote, 200)))]);
         }
         page.gap();
+    } else if report::is_helped(explanation) {
+        let text = "lmcheck did not find out why, but one change helps.";
+        page.labelled((STRONG, "Unsure"), INDENT, &[(PLAIN, text)]);
+        page.gap();
     } else if explanation.error.is_none() && explanation.mistake.is_some() {
         let text = "lmcheck cannot tell. None of the changes that it tried made a clear difference. It can be the \
                     model, the wording of the question, or something that affects every request to this server. More \

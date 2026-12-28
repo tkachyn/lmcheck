@@ -40,6 +40,8 @@ pub(super) struct Ollama<'a> {
     configured_context: Option<u64>,
     own_settings: Vec<OwnSetting>,
     supports_tools: bool,
+    /// In the language of Go templates.
+    template: Option<String>,
     /// Identifies the file with the weights.
     weights: Option<String>,
     state: State,
@@ -106,6 +108,7 @@ impl<'a> Ollama<'a> {
                 .and_then(Value::as_array)
                 // Versions without this list decide when a request arrives.
                 .is_none_or(|list| list.iter().any(|capability| capability == "tools")),
+            template: details.get("template").and_then(Value::as_str).map(str::to_owned),
             weights: weights(&details).map(str::to_owned),
             state: State::NotLoaded,
             shows_prompt: true,
@@ -368,6 +371,10 @@ impl Engine for Ollama<'_> {
         None
     }
 
+    fn own_template(&self, _: bool) -> Option<&str> {
+        self.template.as_deref()
+    }
+
     fn fix(&self, remedy: &Remedy) -> Fix {
         let fix = |kind, summary: &str, command: Option<String>| Fix {
             kind,
@@ -388,6 +395,11 @@ impl Engine for Ollama<'_> {
                 "Download the model again, or correct the TEMPLATE in its Modelfile and create it again. Ollama can \
                  prefer the template inside the model file over the one in the Modelfile.",
                 Some("ollama create <name> -f <Modelfile>".into()),
+            ),
+            Remedy::UseCorrectedTemplate => fix(
+                FixKind::Template,
+                "Create a model with the corrected template, and choose that one in your app.",
+                Some(format!("ollama create {}-fixed -f <Modelfile>", self.model)),
             ),
             Remedy::MatchTemplate => fix(
                 FixKind::Template,

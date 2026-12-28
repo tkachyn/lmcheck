@@ -167,6 +167,12 @@ fn kind_of(change: &str) -> Option<String> {
     {
         return Some(format!("Without other lines of {whole}"));
     }
+    if let Some((some, whole)) = rest.split_once(" of the ")
+        && is_place(some)
+        && whole.ends_with(" lines that the template adds")
+    {
+        return Some("Without other lines that the template adds".to_owned());
+    }
     let (some, all) = rest.strip_suffix(" tools")?.split_once(" of ")?;
     (is_place(some) && is_place(all)).then(|| "Without other tools".to_owned())
 }
@@ -188,6 +194,10 @@ mod tests {
                 Some("Without other lines of the system prompt"),
             ),
             ("Without 5 of 10 tools", Some("Without other tools")),
+            (
+                "Without 2 of the 5 lines that the template adds",
+                Some("Without other lines that the template adds"),
+            ),
             ("Without the system prompt", None),
             ("Without the rule that zip_code of find_shop is an integer", None),
             ("With a context of 16384 instead of 4096 tokens", None),

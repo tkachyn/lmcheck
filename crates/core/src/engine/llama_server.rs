@@ -338,6 +338,13 @@ impl Engine for LlamaServer<'_> {
                 needs_restart: true,
                 tried: false,
             },
+            Remedy::UseCorrectedTemplate => Fix {
+                kind: FixKind::Template,
+                summary: "Start the server with the corrected template.".into(),
+                command: Some("--jinja --chat-template-file <file>".into()),
+                needs_restart: true,
+                tried: false,
+            },
             Remedy::ReadServerError => Fix {
                 kind: FixKind::Unknown,
                 summary: "The server's error message says what it could not accept.".into(),

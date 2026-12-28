@@ -91,6 +91,11 @@ pub(crate) trait Engine {
     /// The chat template that the server uses for requests with or without tools, if it shows it.
     fn template(&self, with_tools: bool) -> Option<&str>;
 
+    /// The same, also if it is written in another language than Jinja.
+    fn own_template(&self, with_tools: bool) -> Option<&str> {
+        self.template(with_tools)
+    }
+
     /// How to correct a fault on this engine.
     fn fix(&self, remedy: &Remedy) -> Fix;
 }
@@ -232,6 +237,8 @@ pub(crate) enum Remedy {
     /// The calling app's own tool definitions are refused.
     CorrectToolDefinitions,
     CorrectTemplate,
+    /// The same, if there is a corrected one.
+    UseCorrectedTemplate,
     /// The template belongs to another model.
     MatchTemplate,
     /// The model writes tool calls that the server does not recognise.

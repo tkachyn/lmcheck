@@ -97,7 +97,7 @@ pub struct Explanation {
     pub ruled_out: Vec<String>,
     pub fix: Option<Fix>,
     /// A chat template for the server that corrects the fault for every app, if there is one. It only takes effect when
-    /// the server starts with it, so it was not tried.
+    /// the server starts with it, or for Ollama when a model is created with it.
     pub corrected_template: Option<String>,
     /// Other losses, which did not cause this mistake.
     pub also: Vec<String>,

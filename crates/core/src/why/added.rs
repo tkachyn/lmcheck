@@ -10,6 +10,9 @@ use crate::engine::Chat;
 const LONG_ENOUGH: usize = 8;
 /// Fewer words are only marks, such as the name of a role.
 const MIN_WORDS: usize = 3;
+/// Every definition of a tool has these words, and so has every template that explains to the model what a tool is.
+const USUAL: [&str; 6] =
+    ["function", "parameters", "properties", "required", "description", "additionalProperties"];
 
 /// Positions of the lines that have nothing from the request in them. `other` is the prompt for the same request with
 /// other words, because templates can write a text in another form than the app sent it.
@@ -17,6 +20,7 @@ pub(crate) fn lines(prompt: &str, other: &str, chat: &Chat) -> Vec<usize> {
     let stays: BTreeSet<_> = other.lines().collect();
     let mut known = BTreeSet::new();
     chat.messages.iter().chain(&chat.tools).for_each(|value| collect(value, &mut known));
+    USUAL.iter().for_each(|word| _ = known.remove(*word));
     let is_own = |line: &str| {
         known.iter().any(|text| {
             text.contains(line) || (text.chars().count() >= LONG_ENOUGH && line.contains(text.as_str()))
@@ -25,9 +29,15 @@ pub(crate) fn lines(prompt: &str, other: &str, chat: &Chat) -> Vec<usize> {
     let lines = prompt.lines().enumerate().filter(|(_, line)| stays.contains(line));
     let lines = lines.map(|(index, line)| (index, plain(line)));
     lines
-        .filter(|(_, line)| line.split_whitespace().count() >= MIN_WORDS && !is_own(line))
+        .filter(|(_, line)| count_words(line) >= MIN_WORDS && !is_own(line))
         .map(|(index, _)| index)
         .collect()
+}
+
+/// Leaves out the names and signs of a definition that is written over several lines.
+fn count_words(line: &str) -> usize {
+    let is_word = |word: &&str| word.chars().any(char::is_alphanumeric) && !word.starts_with(['"', '{', '[']);
+    line.split_whitespace().filter(is_word).count()
 }
 
 /// Every line of every text, and the names of all fields.
@@ -80,6 +90,28 @@ mod tests {
 
     use super::{lines, texts, without};
     use crate::engine::Chat;
+
+    #[test]
+    fn a_template_can_speak_of_functions() {
+        let chat = Chat {
+            messages: vec![json!({"role": "user", "content": "What is the capital of France?"})],
+            tools: vec![
+                json!({"type": "function", "function": {"name": "search", "description": "Search the web.",
+                "parameters": {"type": "object", "required": ["query"], "properties": {"query": {"type": "string"}}}}}),
+            ],
+            ..Chat::default()
+        };
+        let told = [
+            "Given the following functions, please respond with a JSON for a function call.",
+            "Respond in the format {\"name\": function name, \"parameters\": dictionary of argument name and its value}.",
+        ];
+        let prompt = format!(
+            "<|user|>\n{}\n{}\n{{\n  \"type\": \"function\", \"function\": {{ \"parameters\": {{ \"type\": \"object\",\n}}\n\
+             {}\nQuestion: What is the capital of France?<|end|>",
+            told[0], told[1], chat.tools[0]
+        );
+        assert_eq!(texts(&prompt, &lines(&prompt, &prompt, &chat)), told);
+    }
 
     #[test]
     fn finds_what_the_template_says_by_itself() {

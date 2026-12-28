@@ -105,7 +105,7 @@
         "string",
         "null"
       ],
-      "description": "A chat template for the server that corrects the fault for every app, if there is one. It only takes effect when\nthe server starts with it, so it was not tried."
+      "description": "A chat template for the server that corrects the fault for every app, if there is one. It only takes effect when\nthe server starts with it, or for Ollama when a model is created with it."
     },
     "also": {
       "type": "array",

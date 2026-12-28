@@ -84,7 +84,10 @@ impl Engine for Compatible {
 
     fn fix(&self, remedy: &Remedy) -> Fix {
         let (kind, summary) = match remedy {
-            Remedy::EnableTemplates | Remedy::CorrectTemplate | Remedy::MatchTemplate => {
+            Remedy::EnableTemplates
+            | Remedy::CorrectTemplate
+            | Remedy::UseCorrectedTemplate
+            | Remedy::MatchTemplate => {
                 (FixKind::Template, "Use the chat template that was published with the original model.")
             }
             Remedy::UseToolTemplate => (

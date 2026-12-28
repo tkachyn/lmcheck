@@ -23,6 +23,8 @@ pub struct FakeServer {
     pub shown: fn(&str) -> String,
     /// Texts that are one token for the model. All others have one token for each word.
     pub marks: &'static [&'static str],
+    /// The chat template as it is written in the settings of the server.
+    pub own_template: &'static str,
     pub is_ollama: bool,
     pub is_other: bool,
     /// Whether a program in front of the server leaves out the server's name.
@@ -53,6 +55,7 @@ impl FakeServer {
             layer: |_| {},
             shown: str::to_owned,
             marks: &[],
+            own_template: "ORIGINAL",
             is_ollama: false,
             is_other: false,
             is_nameless: false,
@@ -97,7 +100,7 @@ impl FakeServer {
             "/props" => (
                 200,
                 json!({"default_generation_settings": {"n_ctx": 4096}, "total_slots": 1, "model_alias": "fake",
-                       "endpoint_slots": false, "chat_template": "ORIGINAL"}),
+                       "endpoint_slots": false, "chat_template": self.own_template}),
             ),
             "/v1/models" => (
                 200,

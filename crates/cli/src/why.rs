@@ -4,7 +4,7 @@ use std::io::{IsTerminal, stderr};
 use std::path::{Path, PathBuf};
 
 use lmcheck_core::{
-    ErrorCode, Explanation, InvalidOption, Question, RunError, Session, Trial, answer_to_explain, clean,
+    ErrorCode, Explanation, Fix, InvalidOption, Question, RunError, Session, Trial, answer_to_explain, clean,
     visibly_wrong,
 };
 
@@ -78,7 +78,7 @@ pub fn explain(
     let text = match format {
         Format::Json => output::pretty(&explanation),
         Format::Text => {
-            let template = explanation.corrected_template.as_deref().map(write_template).transpose()?;
+            let template = write_template(&explanation)?;
             let is_last = last_session().is_ok_and(|last| last == path);
             let mut text = text(&explanation, template.as_deref(), (!is_last).then_some(path), terminal);
             if can_report {
@@ -129,15 +129,29 @@ fn decode(bytes: &[u8]) -> Option<String> {
 }
 
 /// Keeps the corrected template next to the last session. Returns its path.
-fn write_template(template: &str) -> Result<PathBuf, InvalidOption> {
-    let path = last_session()?.with_file_name("corrected-template.jinja");
+/// Where a command needs the name of the file with the corrected template.
+const PLACES: [&str; 2] = ["<file>", "<Modelfile>"];
+
+/// Writes the corrected template into a file that the server can use, if there is one.
+fn write_template(explanation: &Explanation) -> Result<Option<PathBuf>, InvalidOption> {
+    let Some(template) = &explanation.corrected_template else { return Ok(None) };
+    let is_ollama = explanation.engine.as_ref().is_some_and(|engine| engine.name == "ollama");
+    let (name, text) = match &explanation.model {
+        // The marks around a template in a Modelfile cannot be written in it.
+        Some(model) if is_ollama && !template.contains("\"\"\"") => {
+            ("corrected.Modelfile", format!("FROM {model}\nTEMPLATE \"\"\"{template}\"\"\"\n"))
+        }
+        _ if is_ollama => return Ok(None),
+        _ => ("corrected-template.jinja", template.clone()),
+    };
+    let path = last_session()?.with_file_name(name);
     let failed =
         |error: std::io::Error| InvalidOption::new(format!("cannot write to {}: {error}", path.display()));
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(failed)?;
     }
-    std::fs::write(&path, template).map_err(failed)?;
-    Ok(path)
+    std::fs::write(&path, text).map_err(failed)?;
+    Ok(Some(path))
 }
 
 /// `template` is where the corrected template was written, and `file` the session if it is not the last one.
@@ -165,24 +179,7 @@ fn text(
     }
     write_trials(&mut page, &explanation.trials);
     if let Some(fix) = &explanation.fix {
-        let tried = if fix.tried { "Worked in the count above." } else { "" };
-        let label = if explanation.cause.is_some() { "Fix" } else { "Try" };
-        page.labelled((STRONG, label), INDENT, &[(PLAIN, &clean(&fix.summary, 600)), (GOOD, tried)]);
-        if let Some(command) = &fix.command {
-            page.gap();
-            page.line(&[(PLAIN, &" ".repeat(INDENT)), (STRONG, &clean(command, 300))]);
-        }
-        page.gap();
-        if let Some(path) = template {
-            let advice = "Or correct it for every app: start the server with this chat template, which lmcheck has \
-                          written for you.";
-            page.labelled((PLAIN, ""), INDENT, &[(PLAIN, advice)]);
-            page.gap();
-            // The path can contain spaces.
-            let option = format!("--jinja --chat-template-file \"{}\"", path.display());
-            page.line(&[(PLAIN, &" ".repeat(INDENT)), (STRONG, &option)]);
-            page.gap();
-        }
+        write_fix(&mut page, fix, explanation.cause.is_some(), template);
     }
     // Next to a cause that was found, what else was tried only distracts.
     let is_open = explanation.cause.is_none();
@@ -206,6 +203,49 @@ fn text(
         }
     }
     page.finish()
+}
+
+/// `template` is where the corrected template was written.
+fn write_fix(page: &mut Page, fix: &Fix, is_certain: bool, template: Option<&Path>) {
+    let tried = if fix.tried { "Worked in the count above." } else { "" };
+    let label = if is_certain { "Fix" } else { "Try" };
+    page.labelled((STRONG, label), INDENT, &[(PLAIN, &clean(&fix.summary, 600)), (GOOD, tried)]);
+    // The path can contain spaces.
+    let path = template.map(|path| format!("\"{}\"", path.display()));
+    let mut is_named = false;
+    if let Some(command) = &fix.command {
+        let mut command = to_type(&clean(command, 300), cfg!(windows));
+        for (place, path) in PLACES.iter().zip(path.iter().cycle()) {
+            is_named |= command.contains(place);
+            command = command.replace(place, path);
+        }
+        page.gap();
+        page.line(&[(PLAIN, &" ".repeat(INDENT)), (STRONG, &command)]);
+    }
+    page.gap();
+    if let Some(path) = path.filter(|_| !is_named) {
+        let advice = "Or correct it for every app: start the server with this chat template, which lmcheck has \
+                      written for you.";
+        page.labelled((PLAIN, ""), INDENT, &[(PLAIN, advice)]);
+        page.gap();
+        let option = format!("--jinja --chat-template-file {path}");
+        page.line(&[(PLAIN, &" ".repeat(INDENT)), (STRONG, &option)]);
+        page.gap();
+    }
+}
+
+/// A variable for Ollama, as part of the line that starts it. PowerShell sets variables in another way.
+fn to_type(command: &str, is_windows: bool) -> String {
+    match command.split_once('=') {
+        Some((name, value)) if name.starts_with("OLLAMA_") && !value.contains(' ') => {
+            if is_windows {
+                format!("$env:{name}=\"{value}\"; ollama serve")
+            } else {
+                format!("{command} ollama serve")
+            }
+        }
+        _ => command.to_owned(),
+    }
 }
 
 /// Whether the question does not fit the session, so that nothing was searched.
@@ -273,4 +313,44 @@ fn write_trials(page: &mut Page, trials: &[Trial]) {
         page.labelled((style, &label), INDENT + width + 2, &[(PLAIN, &clean(&trial.change, 200))]);
     }
     page.gap();
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use lmcheck_core::{Fix, FixKind};
+
+    use super::{to_type, write_fix};
+    use crate::page::Page;
+
+    fn shown(command: &str) -> String {
+        let fix = Fix {
+            kind: FixKind::Template,
+            summary: "Correct it.".to_owned(),
+            command: Some(command.to_owned()),
+            needs_restart: false,
+            tried: true,
+        };
+        let mut page = Page::new(80);
+        write_fix(&mut page, &fix, true, Some(Path::new("/a b/corrected.Modelfile")));
+        page.finish()
+    }
+
+    #[test]
+    fn a_command_names_the_file_that_was_written() {
+        let text = shown("ollama create x-fixed -f <Modelfile>");
+        assert!(text.contains("ollama create x-fixed -f \"/a b/corrected.Modelfile\""), "{text}");
+        assert!(!text.contains("Or correct it"), "{text}");
+        let text = shown("--option");
+        assert!(text.contains("--jinja --chat-template-file \"/a b/corrected.Modelfile\""), "{text}");
+    }
+
+    #[test]
+    fn a_variable_can_be_copied_into_a_shell() {
+        let command = "OLLAMA_CONTEXT_LENGTH=8192";
+        assert_eq!(to_type(command, false), "OLLAMA_CONTEXT_LENGTH=8192 ollama serve");
+        assert_eq!(to_type(command, true), "$env:OLLAMA_CONTEXT_LENGTH=\"8192\"; ollama serve");
+        assert_eq!(to_type("ollama create a -f b=c", true), "ollama create a -f b=c");
+    }
 }

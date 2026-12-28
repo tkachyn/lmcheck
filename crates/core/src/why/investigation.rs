@@ -1,5 +1,7 @@
 //! The experiments, from the quickest and most certain to those that take many answers.
 
+use std::cell::Cell;
+
 use super::lab::Lab;
 use super::losses::{Arrival, Losses, Sight, added_tokens, into_last_message};
 use super::mistake::{Mistake, is_tool};
@@ -44,6 +46,8 @@ pub(crate) struct Investigation<'a> {
     recorded: Option<ModelAnswer>,
     /// Whether it was measured that the model gets everything.
     has_arrived: bool,
+    /// Whether the model also makes the mistake if it gets the prompt without a chat API.
+    pub(super) has_mistake_in_prompt: Cell<bool>,
     question: &'a Question,
     pub(super) result: &'a mut Explanation,
 }
@@ -68,8 +72,19 @@ impl<'a> Investigation<'a> {
         lab.server = engine.own_settings();
         let sight = Sight::of(engine, transport, turn, progress)?;
         let (chat, recorded) = (turn.chat(), turn.answer.clone());
-        let has_arrived = false;
-        Ok(Self { engine, lab, sight, chat, turn, earlier, recorded, has_arrived, question, result })
+        Ok(Self {
+            engine,
+            lab,
+            sight,
+            chat,
+            turn,
+            earlier,
+            recorded,
+            has_arrived: false,
+            has_mistake_in_prompt: Cell::new(false),
+            question,
+            result,
+        })
     }
 
     /// Explains the answer that was asked about.

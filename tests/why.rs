@@ -770,6 +770,61 @@ fn a_program_in_between_that_adds_a_text_is_found() {
     assert!(summary.contains("tokens more than your app sent"), "{summary}");
 }
 
+const ORDER: &str = "Given the following functions, please respond with a call of one of them.";
+
+/// The template of a well-known model says when to call a tool, but not when to answer.
+fn orders_a_call(body: &Value) -> Result<String, &'static str> {
+    let prompt = healthy(body)?;
+    let has_tools = body["tools"].as_array().is_some_and(|tools| !tools.is_empty());
+    Ok(if has_tools { format!("{ORDER}\n{prompt}") } else { prompt })
+}
+
+fn ask_for_the_capital(server: &FakeServer) -> Explanation {
+    let request = json!({"messages": [{"role": "user", "content": "What is the capital of France?"}],
+        "tools": [tool("search")]});
+    let mut recorded = session(server, request);
+    recorded.turns[0].answer = Some(answer(&call("search", "{\"path\": \"France\"}")));
+    let question = Question { expected: Some("Paris".to_owned()), ..default_question() };
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    explain_with(server, &options, &recorded, &question, &|_| {})
+}
+
+#[test]
+fn a_template_that_leaves_no_choice_but_a_call_gets_the_missing_sentence() {
+    let mut server = FakeServer::llama_server(orders_a_call, |prompt, _| {
+        let may_answer = !prompt.contains(ORDER) || prompt.contains("answer it in plain words");
+        let is_asked = prompt.contains("Call the tool search");
+        if may_answer && !is_asked { text("Paris.") } else { call("search", "{\"path\": \"France\"}") }
+    });
+    server.own_template =
+        "{{ bos }}Given the following functions, please respond with a call of one of them.\n{{ rest }}";
+    let explanation = ask_for_the_capital(&server);
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
+    assert!(summary.contains("not that it may also answer in words"), "{summary}");
+    assert_eq!(explanation.quote.as_deref(), Some(ORDER));
+    assert!(explanation.fix.unwrap().tried);
+    assert_eq!(
+        explanation.corrected_template.unwrap(),
+        format!(
+            "{{{{ bos }}}}{ORDER} If the prompt can be answered without a function, answer it in plain words \
+             instead.\n{{{{ rest }}}}"
+        )
+    );
+}
+
+#[test]
+fn a_sentence_that_stops_the_model_from_calling_tools_is_no_fix() {
+    let server = FakeServer::llama_server(orders_a_call, |prompt, _| {
+        let may_answer = !prompt.contains(ORDER) || prompt.contains("answer it in plain words");
+        if may_answer { text("Paris.") } else { call("search", "{\"path\": \"France\"}") }
+    });
+    let explanation = ask_for_the_capital(&server);
+    assert_eq!(cause(&explanation).0, CauseKind::Tools, "{explanation:#?}");
+    assert_eq!(explanation.quote.as_deref(), Some(ORDER));
+    assert_eq!(explanation.corrected_template, None);
+}
+
 #[test]
 fn a_line_next_to_the_expected_words_can_be_the_cause() {
     let server = FakeServer::llama_server(healthy, |prompt, _| {

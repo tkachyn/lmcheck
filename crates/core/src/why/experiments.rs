@@ -1,5 +1,7 @@
 //! Experiments that change more than one part of a request, or something that is not in the request at all.
 
+use std::cmp::Reverse;
+
 use serde_json::{Value, json};
 
 use super::investigation::{Investigation, MAX_SEARCH, advice};
@@ -19,6 +21,11 @@ use crate::session::history::{Original, first_new_text, only_earlier, original, 
 use crate::session::{has_images, is_rules, text_of};
 use crate::text::{clean, without_thoughts};
 use crate::tools::unusual_field;
+
+/// How many lines of a template about tools are tried.
+const MAX_ORDERS: usize = 3;
+/// Letters of a text from the template that are shown.
+const QUOTE: usize = 200;
 
 /// Tells whether what the model wrote, without its thoughts, is free of the mistake.
 type IsFine = Box<dyn Fn(&str) -> bool>;
@@ -390,6 +397,18 @@ impl Investigation<'_> {
             self.stays_without("any tools");
             return Ok(false);
         }
+        let mut orders = Vec::new();
+        if self.has_mistake_in_prompt.get()
+            && let Some((prompt, added)) = self.added_lines()?
+        {
+            orders = added::texts(&prompt, &added).into_iter().map(str::to_owned).collect();
+            orders.retain(|text| is_about_tools(text));
+            // The longest ones say what to do, and the others only name things.
+            orders.sort_by_key(|text| Reverse(text.len()));
+            if self.make_tools_optional(&prompt, &orders)? {
+                return Ok(true);
+            }
+        }
         self.say(Progress::Step("counting once more, to be sure"));
         let counts = self.lab.count(&chat, change)?;
         if !self.judge(change.to_owned(), counts) {
@@ -399,21 +418,80 @@ impl Investigation<'_> {
             "The model gives a good answer if your app offers no tools. With any of them, it is so busy \
                            with the tools that it gets this wrong."
                 .to_owned();
-        let is_about_tools = |text: &&str| {
-            let text = text.to_lowercase();
-            text.contains("function") || text.contains("tool")
-        };
-        if let Some((prompt, added)) = self.added_lines()? {
-            let texts = added::texts(&prompt, &added);
-            if let Some(told) = texts.into_iter().filter(is_about_tools).max_by_key(|text| text.len()) {
-                summary += " The chat template on the server also tells it what to do with them, which your app never sees:";
-                self.result.quote = Some(clean(told, 160));
-            }
+        if let Some(order) = orders.first() {
+            summary += " The chat template on the server also tells it what to do with them, which your app never sees:";
+            self.result.quote = Some(clean(order, QUOTE));
         }
         let text = "Let the app offer tools only where a question needs them, or choose a model that can decide by \
                     itself whether it needs one.";
         self.conclude(CauseKind::Tools, summary, advice(FixKind::Request, text, true));
         Ok(true)
+    }
+
+    /// Some chat templates tell the model to call a tool, and not that it may also answer. Adds that to one of these
+    /// `orders`. It is no help if the model calls no tools any more, so that is tried as well.
+    fn make_tools_optional(&mut self, prompt: &str, orders: &[String]) -> Result<bool, Failure> {
+        let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
+        let Some((tool, request)) = self.request_for_a_tool()? else { return Ok(false) };
+        let calls: IsFine = Box::new({
+            let tool = tool.clone();
+            move |text| contains_call(text, &tool)
+        });
+        for order in orders.iter().take(MAX_ORDERS) {
+            let corrected = with_permission(order);
+            let change = "With one more sentence in the template";
+            let fails = |seed: u32| self.writes_badly(&prompt.replace(order, &corrected), seed, &is_fine);
+            if !self.lab.may_help_with(change, &fails)? {
+                continue;
+            }
+            let asked = request.replace(order, &corrected);
+            let what = format!("Asked to call {tool}, with that sentence");
+            let does_not_call = |seed: u32| self.writes_badly(&asked, seed, &calls);
+            if !self.lab.may_help_with(&what, &does_not_call)? {
+                continue;
+            }
+            self.say(Progress::Step("counting once more, to be sure"));
+            let counts = self.lab.count_with(change, fails)?;
+            if !self.judge(change.to_owned(), counts) {
+                continue;
+            }
+            self.result.quote = Some(clean(order, QUOTE));
+            let template = self.engine.own_template(true);
+            self.result.corrected_template = template
+                .filter(|template| template.contains(order.as_str()))
+                .map(|template| template.replace(order, &corrected));
+            let is_ready = self.result.corrected_template.is_some();
+            let mut fix = self.engine.fix(if is_ready {
+                &Remedy::UseCorrectedTemplate
+            } else {
+                &Remedy::CorrectTemplate
+            });
+            fix.summary = format!(
+                "Let the template say so: \"{}\" With this sentence, the model still called a tool when it was asked \
+                 to. {}",
+                permission(order),
+                fix.summary
+            );
+            fix.tried = true;
+            let summary = "The chat template on the server tells the model to call a tool, and not that it may also \
+                           answer in words. Your app never sees this line:";
+            self.conclude(CauseKind::Added, summary.to_owned(), fix);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// One of the tools, and the prompt for the same conversation if the person asks the model to call it.
+    fn request_for_a_tool(&self) -> Result<Option<(String, String)>, Failure> {
+        let Some(name) = self.chat.tools.iter().find_map(tool_name) else { return Ok(None) };
+        let mut chat = self.chat.clone();
+        let Some(message) = parts::question(&chat).and_then(|index| chat.messages.get_mut(index)) else {
+            return Ok(None);
+        };
+        if let Some(content) = message.get_mut("content") {
+            *content = format!("Call the tool {name} now. Choose the values for it yourself.").into();
+        }
+        Ok(self.engine.render(&chat)?.ok().map(|prompt| (name.to_owned(), prompt)))
     }
 
     /// Leaves out what the chat template says by itself.
@@ -422,19 +500,33 @@ impl Investigation<'_> {
         if self.engine.cannot_render(&self.chat).is_some() {
             return Ok(false);
         }
-        let Some((prompt, added)) = self.added_lines()? else { return Ok(false) };
+        let Some((prompt, mut added)) = self.added_lines()? else { return Ok(false) };
+        let wants_call = match &self.lab.mistake {
+            Mistake::NoTool | Mistake::CallAsText(_) => true,
+            Mistake::Lacks(words) => is_tool(&self.chat, words),
+            _ => false,
+        };
+        if !wants_call && !self.chat.tools.is_empty() {
+            // Without them the model answers in words, but only because it cannot call a tool any more.
+            added.retain(|line| !added::texts(&prompt, &[*line]).into_iter().any(is_about_tools));
+        }
+        let all = added.len();
         let fails =
             |lines: &[usize], seed: u32| self.writes_badly(&added::without(&prompt, lines), seed, &is_fine);
         let is_gone = |lines: &[usize]| {
-            let change = if lines.is_empty() {
-                "The prompt without a chat API"
-            } else {
-                "Without what the template adds"
+            let change = match lines.len() {
+                0 => "The prompt without a chat API".to_owned(),
+                count if count == all => "Without the lines that the template adds".to_owned(),
+                count => format!("Without {count} of the {all} lines that the template adds"),
             };
-            self.lab.may_help_with(change, &|seed| fails(lines, seed))
+            self.lab.may_help_with(&change, &|seed| fails(lines, seed))
         };
         // The answers to the bare prompt can be better for another reason.
         if is_gone(&[])? {
+            return Ok(false);
+        }
+        self.has_mistake_in_prompt.set(true);
+        if added.is_empty() {
             return Ok(false);
         }
         if !is_gone(&added)? {
@@ -448,22 +540,39 @@ impl Investigation<'_> {
             return Ok(false);
         }
         let texts = added::texts(&prompt, &found);
-        self.result.quote = Some(clean(&texts.join(" "), 160));
+        self.result.quote = Some(clean(&texts.join(" "), QUOTE));
         self.result.corrected_template =
-            self.engine.template(!self.chat.tools.is_empty()).and_then(|template| {
+            self.engine.own_template(!self.chat.tools.is_empty()).and_then(|template| {
                 texts.iter().try_fold(template.to_owned(), |template, text| {
                     template.contains(text).then(|| template.replace(text, ""))
                 })
             });
+        let is_ready = self.result.corrected_template.is_some();
+        let remedy = if is_ready { Remedy::UseCorrectedTemplate } else { Remedy::CorrectTemplate };
         self.conclude(
             CauseKind::Added,
             "The chat template on the server puts a text of its own into the conversation, and that leads the model to \
              the mistake. Your app never sees it."
                 .to_owned(),
-            self.engine.fix(&Remedy::CorrectTemplate),
+            Fix { tried: is_ready, ..self.engine.fix(&remedy) },
         );
         Ok(true)
     }
+}
+
+fn is_about_tools(text: &str) -> bool {
+    let text = text.to_lowercase();
+    ["function", "tool"].iter().any(|word| text.contains(word))
+}
+
+/// Lets the model answer without a tool, in the words of the template.
+fn permission(order: &str) -> String {
+    let word = if order.to_lowercase().contains("function") { "function" } else { "tool" };
+    format!("If the prompt can be answered without a {word}, answer it in plain words instead.")
+}
+
+fn with_permission(order: &str) -> String {
+    format!("{order} {}", permission(order))
 }
 
 /// The messages with the system prompt that the app sent before it changed the conversation.

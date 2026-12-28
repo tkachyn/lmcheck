@@ -6,19 +6,25 @@ narrows down what makes the difference.
 Works with Ollama, llama-server (llama.cpp) and similar servers, and with the apps that use them, such as OpenCode. It
 needs no graphics card, sends nothing to anyone else and leaves your settings as they are.
 
-[OpenCode](https://opencode.ai) was asked which port a config file sets. The model read the file, and then overwrote it.
-To find out why:
+Say "hi" to [OpenCode](https://opencode.ai) with qwen2.5-coder 7B on Ollama, and the answer can be this:
+
+```json
+{"name": "write", "arguments": {"content": "Hello, how can I assist you today?", "filePath": "/path/to/assistant/greeting.txt"}}
+```
+
+Someone [reported the same](https://github.com/anomalyco/opencode/issues/6223) for the 14B model, and the report was closed
+before anybody found the reason. To look for it:
 
 ```sh
 lmcheck record 11434 -- opencode    # 11434 is the port of the model server
-lmcheck why                         # asks which answer was wrong
+lmcheck why                         # asks which answer was wrong if it cannot see it
 ```
 
-<img src="docs/overwritten-config.svg" alt="The output of lmcheck why. The model called write. As the app sent the request, it did so 5 of 5 times. With a context of 16384 instead of 4096 tokens, 0 of 5 times. The reason: the question, the system prompt and half of the tools never reached the model, because the server kept only the last 2,050 of about 6,700 tokens, without a warning. The fix: OLLAMA_CONTEXT_LENGTH=16384, tried on the server.">
+<img src="docs/greeting.svg" alt="The output of lmcheck why. The model called write, but the call arrived as ordinary text. As the app sent the request, that happened 5 of 5 times. With a context of 16384 instead of 4096 tokens, 0 of 5 times. The reason: the system prompt and 4 of 10 tools never reached the model, because the server kept only the last 2,050 of about 6,500 tokens, without a warning. The fix: OLLAMA_CONTEXT_LENGTH=16384, which worked in the count.">
 
-The model never saw the question. Ollama had cut it off, and nothing in the app says so. Both had their normal settings,
-the model was Qwen2.5 3B. The search took 2 to 3 minutes on 4 processor cores; it repeats the request, but never
-runs the tools that the model asks for.
+The model never saw its instructions. Ollama had cut them off, and nothing in the app says so. With the setting that
+lmcheck suggests, the same model says hello, in OpenCode too. The search took 5 minutes on 4 processor cores, without
+a graphics card. It repeats the request, but never runs the tools that the model asks for.
 
 ## It searches, instead of going through a list
 
@@ -60,14 +66,14 @@ lmcheck why 3 --wrong write         # answer 3 should not have used the tool wri
 
 `lmcheck report` prints the last result as Markdown for a bug report, without the conversation:
 
-> **The model called write**
+> **The model called write, but the call arrived as ordinary text**
 >
 > | | |
 > | --- | --- |
-> | Cause | Your question, your system prompt, message 3 of 4 and 5 of 10 tools never reached the model. The conversation is too long for the context of 4,096 tokens. The server kept only the last 2,050 of about 6,700 tokens, without a warning. |
+> | Cause | Your system prompt, 4 of 10 tools and 4 details of the tools never reached the model. The conversation is too long for the context of 4,096 tokens. The server kept only the last 2,050 of about 6,500 tokens, without a warning. |
 > | Advice | Raise the context length in the settings of the Ollama app, or quit Ollama and start it with this environment variable. If the app sends num_ctx, raise it there, because it has priority. This uses more memory. Worked in the count below. `OLLAMA_CONTEXT_LENGTH=16384` |
-> | Answer | 3 of 4 |
-> | Model | qwen2.5:3b |
+> | Answer | 2 of 2 |
+> | Model | qwen2.5-coder:7b |
 > | Server | ollama 0.40.26 |
 > | Context | 4,096 tokens |
 > | lmcheck | 0.1.0 |

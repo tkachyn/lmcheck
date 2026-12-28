@@ -19,6 +19,8 @@ struct FakeServer {
     reader: fn(Value) -> Value,
     /// What a program in front of the server makes of a chat request.
     layer: fn(&mut Value),
+    /// Texts that are one token for the model. All others have one token for each word.
+    marks: &'static [&'static str],
     is_ollama: bool,
     is_other: bool,
     /// Whether the model knows simple things.
@@ -41,6 +43,7 @@ impl FakeServer {
             model,
             reader: |message| message,
             layer: |_| {},
+            marks: &[],
             is_ollama: false,
             is_other: false,
             works: true,
@@ -117,8 +120,10 @@ impl FakeServer {
                 (200, json!({"response": "", "prompt_eval_count": length}))
             }
             "/tokenize" => {
-                let words = body["content"].as_str().unwrap().split_whitespace();
-                (200, json!({"tokens": words.map(str::len).collect::<Vec<_>>()}))
+                let content = body["content"].as_str().unwrap();
+                let marks = self.marks.iter().map(|mark| content.matches(mark).count()).sum::<usize>();
+                let words = content.split_whitespace().filter(|_| marks == 0);
+                (200, json!({"tokens": vec![0; marks + words.count()]}))
             }
             "/detokenize" => {
                 let letters = body["tokens"].as_array().unwrap().iter();
@@ -900,6 +905,21 @@ fn a_loss_is_mentioned_even_if_the_mistake_was_chance() {
     let explanation = ask(&server, careful_request(), &default_question());
     assert_eq!(cause(&explanation).0, CauseKind::Chance);
     assert!(explanation.also[0].contains("never reached the model"), "{explanation:#?}");
+}
+
+#[test]
+fn a_template_of_another_model_is_found() {
+    let template = |body: &Value| Ok(format!("### {}\n### Answer:", healthy(body)?));
+    let mut server = FakeServer::llama_server(template, |prompt, _| {
+        text(if prompt.contains("<|im_start|>assistant") { "It is 7." } else { "Answer: Answer:" })
+    });
+    server.marks = &["<|im_start|>", "<|im_end|>"];
+    let request = json!({"messages": [{"role": "user", "content": "How many?"}]});
+    let question = Question { expected: Some("7".to_owned()), ..default_question() };
+    let explanation = ask(&server, request, &question);
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::WrongFormat, "{explanation:#?}");
+    assert!(summary.contains("ChatML"), "{summary}");
 }
 
 /// The server shows the prompt for the whole request, but does not get the whole request.

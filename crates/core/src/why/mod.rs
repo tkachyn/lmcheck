@@ -6,6 +6,7 @@
 
 mod added;
 mod experiments;
+mod formats;
 mod investigation;
 mod lab;
 mod losses;
@@ -144,6 +145,8 @@ pub enum CauseKind {
     Rewritten,
     /// The chat template puts a text of its own into the conversation, which leads the model to the mistake.
     Added,
+    /// The server writes the conversation in a form that belongs to another model.
+    WrongFormat,
     /// Something that is part of the conversation leads the model to the mistake.
     Conversation,
     /// The app offers tools that lead the model to the mistake.

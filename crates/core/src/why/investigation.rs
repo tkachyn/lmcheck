@@ -103,6 +103,7 @@ impl<'a> Investigation<'a> {
             || self.search_own_settings()?
             || self.search_rules()?
             || self.compare_with_written()?
+            || self.try_other_format()?
             || self.is_damaged()?
             || self.search_added_text()?
             || self.name_results()?

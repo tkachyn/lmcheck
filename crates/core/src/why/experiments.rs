@@ -7,7 +7,7 @@ use super::losses::{Losses, into_last_message};
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Rule, RuleKind, Unit};
 use super::search::minimise;
-use super::{CauseKind, added};
+use super::{CauseKind, added, formats};
 use crate::checks::contains_call;
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
@@ -242,6 +242,38 @@ impl Investigation<'_> {
             }
             _ => return None,
         })
+    }
+
+    /// Writes the conversation in the form that the model was trained with, if the server uses another one.
+    pub(super) fn try_other_format(&mut self) -> Result<bool, Failure> {
+        let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
+        if self.engine.cannot_render(&self.chat).is_some() {
+            return Ok(false);
+        }
+        let Ok(shown) = self.engine.render(&self.chat)? else { return Ok(false) };
+        let Some(format) = formats::unused(self.engine, &shown)? else { return Ok(false) };
+        let prompt = format.write(&self.chat);
+        let fails = |seed: u32| {
+            let written = self.engine.write(&prompt, &self.lab.writing(&self.chat, seed))?;
+            Ok(!written.is_ok_and(|text| is_fine(without_thoughts(&prompt, &text))))
+        };
+        let change = format!("With the conversation in the {} format, which the model knows", format.name);
+        let summary = format!(
+            "The chat template on the server is for another model. This model was trained with the {} format, and the \
+             server does not use it.",
+            format.name
+        );
+        if !self.lab.may_help_with(&change, &fails)? {
+            self.result.also.push(summary);
+            return Ok(false);
+        }
+        let counts = self.lab.count_with(&change, fails)?;
+        if !self.judge(change, counts) {
+            self.result.also.push(summary);
+            return Ok(false);
+        }
+        self.conclude(CauseKind::WrongFormat, summary, self.engine.fix(&Remedy::CorrectTemplate));
+        Ok(true)
     }
 
     /// Leaves out what the chat template says by itself.

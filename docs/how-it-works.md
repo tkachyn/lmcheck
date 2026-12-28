@@ -68,6 +68,10 @@ conversation that is too long. The made-up models are as unreliable as real ones
 not every time with it. Some have no fault that could be found. The test fails if more than 2 of 100 results name a wrong
 cause. Real models are less regular than these, so the next section counts more.
 
+[Another test](../tests/reported.rs) rebuilds 40 faults that people reported for real servers and apps, such as Ollama,
+llama.cpp, vLLM, LiteLLM and Cline, with a link to each report. For about a third of them lmcheck cannot tell the cause.
+Six of them led it to a wrong one when they were first tried.
+
 ## How often it finds the cause
 
 Faults were planted, without knowledge of the code, in recorded sessions of small models: in the template, the model

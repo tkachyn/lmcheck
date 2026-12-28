@@ -461,7 +461,14 @@ impl<'a> Losses<'a> {
             }));
         }
         if works(&into_first_user_message)? {
-            let template = engine.template(!chat.tools.is_empty());
+            let has_tools = !chat.tools.is_empty();
+            let otherwise = if engine.own_template(has_tools).is_some_and(has_no_place_for_system) {
+                "If you cannot change the app, add {{ .System }} to the TEMPLATE in the model's Modelfile, which has no \
+                 place for it, and create the model again."
+            } else {
+                "If you cannot change the app, use another model or correct the chat template."
+            };
+            let template = engine.template(has_tools);
             let template = template.map(|template| format!("{MOVE_SYSTEM_PROMPT}{template}"));
             return Ok(Some(Delivery {
                 chat: into_first_user_message(chat),
@@ -474,7 +481,7 @@ impl<'a> Losses<'a> {
                 kind: CauseKind::NeverArrived,
                 fix: request(
                     "In the app, put the text of the system prompt at the start of the first user message.",
-                    "If you cannot change the app, use another model or correct the chat template.",
+                    otherwise,
                 ),
                 template,
                 summary: None,
@@ -553,4 +560,30 @@ pub(crate) fn into_last_message(chat: &Chat, texts: &[String]) -> Option<Chat> {
 fn estimated_tokens(chat: &Chat) -> u64 {
     let texts = chat.messages.iter().chain(&chat.tools).map(|value| value.to_string().len() as u64);
     texts.sum::<u64>() / 3 + 1024
+}
+
+/// Whether a template in the language of Ollama never writes the system prompt.
+fn has_no_place_for_system(template: &str) -> bool {
+    let is_go = [".Prompt", ".Messages"].iter().any(|name| template.contains(name));
+    let writes_all_roles = [".Role }}", ".Role}}", ".Role -}}"].iter().any(|end| template.contains(end));
+    is_go && !writes_all_roles && !template.contains(".System") && !template.contains("\"system\"")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_no_place_for_system;
+
+    #[test]
+    fn sees_that_a_template_never_writes_the_system_prompt() {
+        for (template, expected) in [
+            ("{{ .System }}\n{{ .Prompt }}", false),
+            ("{{ range .Messages }}<|im_start|>{{ .Role }}\n{{ .Content }}{{ end }}", false),
+            ("{{ range .Messages }}{{ if eq .Role \"system\" }}{{ .Content }}{{ end }}{{ end }}", false),
+            ("{{ range .Messages }}{{ if eq .Role \"user\" }}{{ .Content }}{{ end }}{{ end }}", true),
+            ("<|user|>{{ .Prompt }}", true),
+            ("{% for message in messages %}{{ message['content'] }}{% endfor %}", false),
+        ] {
+            assert_eq!(has_no_place_for_system(template), expected, "{template}");
+        }
+    }
 }

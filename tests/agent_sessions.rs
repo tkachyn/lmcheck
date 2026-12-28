@@ -516,6 +516,13 @@ fn a_date_that_the_app_did_not_fill_in_is_found() {
     let summary = cause(&explanation).1;
     assert!(summary.contains("did not fill in {{CURRENT_DATE}} in"), "{summary}");
     assert!(explanation.fix.unwrap().tried);
+
+    // This one never works out the right day. Without the date nobody could.
+    let server = FakeServer::llama_server(healthy, |_, _| read("2023-04-17"));
+    let explanation = ask(&server, &request, &read("2023-04-17"), &expected("2026-11-18"));
+    assert_eq!(explanation.cause.as_ref().unwrap().level, Level::Likely);
+    assert!(cause(&explanation).1.contains("does not know the day"), "{explanation:#?}");
+    assert!(!explanation.fix.unwrap().tried);
 }
 
 #[test]

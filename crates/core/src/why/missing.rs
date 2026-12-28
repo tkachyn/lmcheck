@@ -34,10 +34,18 @@ impl Investigation<'_> {
         for value in values {
             let mut chat = self.chat.clone();
             if let Some(message) = chat.messages.get_mut(index) {
-                let text = text_of(message).unwrap_or_default().replace(&name, &value);
+                let mut text = text_of(message).unwrap_or_default();
+                // The day of the week often stands next to the date, in a mark of its own.
+                let mut next = Some(name.clone());
+                while let Some(name) = next.take() {
+                    text = text.replace(&name, filling(&name, &value));
+                    next = placeholder(&text).filter(|name| is_about_time(name) && weekday(&value).is_some());
+                }
                 parts::set_text(message, &text);
             }
-            if self.try_change(&chat, format!("With a value in place of {}", clean(&name, 60)))? {
+            let is_filled =
+                self.try_change(&chat, format!("With a value in place of {}", clean(&name, 60)))?;
+            if is_filled {
                 let text = "Look why the app does not replace this placeholder before it sends the request.";
                 self.conclude(
                     CauseKind::Conversation,
@@ -46,6 +54,23 @@ impl Investigation<'_> {
                 );
                 return Ok(true);
             }
+        }
+        // A small model does not always work out the right day. But without the date nobody can.
+        let needs_date = matches!(&self.lab.mistake, Mistake::Lacks(words)
+            if day_before(words).is_some() && !parts::has_words(&self.chat, words));
+        if is_about_time(&name) && needs_date {
+            let text = "Look why the app does not replace this placeholder before it sends the request.";
+            self.conclude(
+                CauseKind::Conversation,
+                format!(
+                    "{summary} So the model does not know the day, and no date in its answer can be right."
+                ),
+                advice(FixKind::Request, text, false),
+            );
+            if let Some(cause) = self.result.cause.as_mut() {
+                cause.level = Level::Likely;
+            }
+            return Ok(true);
         }
         self.result.also.push(summary);
         Ok(false)
@@ -258,6 +283,31 @@ fn day_before(date: &str) -> Option<String> {
     Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
+/// Whether the name of a placeholder speaks of the date or the time.
+fn is_about_time(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["date", "day", "now", "time"].iter().any(|word| name.contains(word))
+}
+
+/// What to write in place of a placeholder with this name: the value, or the day of the week if it asks for that.
+fn filling<'a>(name: &str, value: &'a str) -> &'a str {
+    let name = name.to_ascii_lowercase();
+    let is_day = name.contains("day") && !name.contains("today") && !name.contains("date");
+    weekday(value).filter(|_| is_day).unwrap_or(value)
+}
+
+/// The day of the week of a date such as 2026-11-18.
+fn weekday(date: &str) -> Option<&'static str> {
+    const NAMES: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    day_before(date)?;
+    let mut numbers = date.split('-').filter_map(|number| number.parse::<u32>().ok());
+    let (year, month, day) = (numbers.next()?, numbers.next()?, numbers.next()?);
+    // Zeller's congruence. January and February belong to the year before.
+    let (year, month) = if month < 3 { (year.checked_sub(1)?, month + 12) } else { (year, month) };
+    let days = day + 13 * (month + 1) / 5 + year + year / 4 + year / 400 - year / 100;
+    NAMES.get(usize::try_from((days + 6) % 7).ok()?).copied()
+}
+
 /// Whether two lines say the same with another value: apart from the words that were expected, one has a whole sentence of
 /// the other.
 pub(super) fn contradicts(right: &str, other: &str, words: &str) -> bool {
@@ -285,7 +335,7 @@ pub(super) fn contradicts(right: &str, other: &str, words: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{contradicts, day_before, placeholder, says_nothing};
+    use super::{contradicts, day_before, filling, placeholder, says_nothing};
 
     #[test]
     fn finds_what_a_program_did_not_fill_in() {
@@ -308,6 +358,9 @@ mod tests {
         }
         assert_eq!(day_before("10-11-12"), None);
         assert_eq!(day_before("2026-13-01"), None);
+        assert_eq!(filling("{{CURRENT_WEEKDAY}}", "2026-11-17"), "Tuesday");
+        assert_eq!(filling("{{day}}", "2024-02-29"), "Thursday");
+        assert_eq!(filling("{{TODAY}}", "2026-11-17"), "2026-11-17");
     }
 
     #[test]

@@ -21,7 +21,7 @@ use clap::error::ContextKind;
 use lmcheck_core::{InvalidOption, Level, Report};
 
 use arguments::{Arguments, Command, Format, OVERVIEW};
-use page::FAULT;
+use page::{FAULT, STRONG};
 use terminal::Terminal;
 use text::Asked;
 
@@ -54,6 +54,11 @@ fn main() -> ExitCode {
             ExitCode::from(BAD_ARGUMENTS)
         }),
         Err(mut message) => {
+            if let Some(command) = arguments::with_dashes(&message) {
+                let text = format!("to start an app, put -- in front of it\n\n  {STRONG}{command}{STRONG:#}");
+                let _ = writeln!(anstream::stderr(), "{FAULT}error:{FAULT:#} {text}");
+                return ExitCode::from(BAD_ARGUMENTS);
+            }
             // This would suggest to pass a mistyped option as the address.
             message.remove(ContextKind::Suggested);
             let _ = message.print();

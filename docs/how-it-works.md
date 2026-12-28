@@ -25,14 +25,32 @@ mistake by another does not count.
 ## What to keep in mind
 
 - It finds a change that is enough. There can be others, and the smallest one is not guaranteed.
-- Many changes are tried, and the 5 of 100 holds for each one. A cause that comes from the comparison in step 2 is
-  certain; one that comes from leaving parts out is likely. `--runs 20` makes it more certain and takes longer.
+- The steps of the search use only one to five answers each, so a step can be wrong. That can lead the search to a harmless
+  part, but rarely to a false result: the part that is found is counted again with new random numbers, and only this
+  count decides. `--runs 20` makes it more certain and takes longer.
+- What comes from the comparison in step 2 is certain in one respect only: that text did not reach the model. Whether that
+  is the reason is counted like everything else.
 - If the app asks for the likeliest answer (a temperature below 0.4), every answer would be the same. lmcheck then
   repeats it once as it was, and makes the comparison at temperature 0.4. The result says so.
 - Only a mistake that can be recognised can be counted. A call of a tool that does not exist, an empty answer or a call
   that arrives as text is recognised without help. For everything else, say which word should be in the answer or should
   not. Whether a program that the model wrote is correct cannot be judged.
 - "The model itself" is a possible result, and so is that no cause was found.
+
+## How often it finds the cause
+
+Someone who had not seen the code hid faults in recorded sessions of small models: in the template, the server, the
+settings, the tools, the conversation or a gateway in between. Each set has 8 sessions with a fault and 4 healthy ones.
+These are the results of the first try, before anything was changed because of them:
+
+| Set | Cause found | False alarms in healthy sessions |
+| --- | --- | --- |
+| 1 | 2 of 8 | 0 of 4 |
+| 2 | 1 of 8 | 0 of 4 |
+| 3 | 4 of 8, one of them only the place and not what is wrong there | 0 of 4 |
+
+lmcheck was extended after each set, so only a new set can be a test. The faults were meant to be hard to find, and are
+no sample of what goes wrong in practice.
 
 ## Time
 
@@ -46,5 +64,7 @@ after `--minutes`, and shows what it knows by then.
 Linux, `~/Library/Application Support/lmcheck/` on macOS and `%LOCALAPPDATA%\lmcheck\` on Windows. It contains the whole
 conversation, so also the files that your agent has read. On Linux and macOS only your account can read it. Keys and other
 headers are not kept. The next recording replaces it; delete it at any time.
+
+Next to it are the last result of `lmcheck why`, for `lmcheck report`, and a corrected chat template if there was one.
 
 lmcheck talks only to the server that you name. The recorder listens on this computer only.

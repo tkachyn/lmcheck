@@ -1,10 +1,10 @@
-//! `lmcheck report`: the last result of a search in a form for bug reports. It has names of tools and the words that the
-//! person asked about, but nothing else of the conversation.
+//! `lmcheck report`: the last result of a search in a form for bug reports. It has names of tools and
+//! arguments, but nothing that was said, and not the words that the person looked for.
 
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 
-use lmcheck_core::{CauseKind, Explanation, InvalidOption, clean};
+use lmcheck_core::{CauseKind, Explanation, InvalidOption, clean, group};
 
 use crate::output;
 use crate::page::{PLAIN, Page, QUIET};
@@ -47,7 +47,17 @@ pub fn last() -> Result<String, InvalidOption> {
 
 fn markdown(explanation: &Explanation) -> String {
     let cell = |text: &str| clean(text, 600).replace('|', "\\|");
-    let mistake = explanation.mistake.as_ref().map_or("made a mistake", |mistake| &mistake.summary);
+    let mistake = match &explanation.mistake {
+        // They can come from the conversation.
+        Some(mistake) if mistake.id == "contains-words" && mistake.summary.contains('"') => {
+            "wrote something wrong"
+        }
+        Some(mistake) if mistake.id == "lacks-words" && mistake.summary.contains('"') => {
+            "did not write what was expected"
+        }
+        Some(mistake) => &mistake.summary,
+        None => "made a mistake",
+    };
     let mut text = format!("**The model {}**\n\n| | |\n| --- | --- |\n", cell(mistake));
     let mut row = |name: &str, value: &str| text += &format!("| {name} | {} |\n", cell(value));
     if let Some(cause) = &explanation.cause {
@@ -57,16 +67,17 @@ fn markdown(explanation: &Explanation) -> String {
     }
     if let Some(fix) = &explanation.fix {
         let tried = if fix.tried { " Tried on this server." } else { "" };
-        row("Advice", &format!("{}{tried}", fix.summary));
-        if let Some(command) = &fix.command {
-            row("", &format!("`{command}`"));
-        }
+        let command = fix.command.as_ref().map(|command| format!(" `{command}`")).unwrap_or_default();
+        row("Advice", &format!("{}{tried}{command}", fix.summary));
     }
     if let Some(model) = &explanation.model {
         row("Model", model);
     }
     if let Some(engine) = &explanation.engine {
         row("Server", &format!("{} {}", engine.name, engine.version.as_deref().unwrap_or_default()));
+    }
+    if let Some(context) = explanation.context {
+        row("Context", &format!("{} tokens", group(context)));
     }
     row("lmcheck", &explanation.tool_version);
     if let Some(error) = &explanation.error {

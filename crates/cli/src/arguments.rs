@@ -5,10 +5,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::builder::{NonEmptyStringValueParser, Styles};
+use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 use lmcheck_core::{EngineChoice, InvalidOption, Options, Question, clean};
 use serde_json::Value;
 
+use crate::app::in_shell;
 use crate::page::{FAULT, STRONG};
 use crate::text::is_this_computer;
 
@@ -377,6 +379,20 @@ fn as_address(word: &str) -> Result<&str, InvalidOption> {
 
 pub fn unknown_word(word: &str) -> InvalidOption {
     InvalidOption::new(format!("'{}' is neither a command nor an address\n\n{OVERVIEW}", clean(word, 60)))
+}
+
+/// The command with `--` in front of the app, if that is what is missing from a call of `lmcheck record`.
+pub fn with_dashes(error: &clap::Error) -> Option<String> {
+    let words: Vec<_> = std::env::args_os().skip(1).collect();
+    if error.kind() != ErrorKind::UnknownArgument || words.first()? != "record" {
+        return None;
+    }
+    let Some(ContextValue::String(unexpected)) = error.get(ContextKind::InvalidArg) else { return None };
+    // An option of the app comes after its name, so an option in this place is one that lmcheck does not have.
+    let start = words.iter().position(|word| word == unexpected.as_str()).filter(|start| *start > 1)?;
+    let (own, app) = words.split_at(start);
+    let is_app = !unexpected.starts_with('-') && !own.iter().any(|word| word == "--");
+    is_app.then(|| format!("lmcheck {} -- {}", in_shell(own), in_shell(app)))
 }
 
 /// Whether the first word can be the start of a command line.

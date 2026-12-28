@@ -404,3 +404,15 @@ fn check_list() {
     assert_eq!(list[0]["id"], "tools-disabled");
     assert_eq!(list[0]["kind"], "quick");
 }
+
+#[test]
+fn an_app_without_dashes_is_answered_with_the_right_command() {
+    let outcome = lmcheck(&["record", "11434", "python3", "my agent.py", "--fast"]);
+    assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
+    assert_snapshot!(outcome.stderr, @r#"
+    error: to start an app, put -- in front of it
+
+      lmcheck record 11434 -- python3 "my agent.py" --fast
+    "#);
+    assert!(lmcheck(&["record", "11434", "--fast"]).stderr.contains("unexpected argument '--fast'"));
+}

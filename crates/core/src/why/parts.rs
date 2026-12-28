@@ -446,6 +446,18 @@ pub(crate) fn rule(chat: &Chat, unit: &Unit) -> Option<Rule> {
     Some(Rule { argument: format!("{} of {}", clean(&field, 60), clean(tool_name(tool)?, 60)), kind })
 }
 
+/// The arguments alone, without their tools, each name once.
+fn arguments_of_rules(chat: &Chat, units: &[Unit]) -> Vec<String> {
+    let mut names = Vec::new();
+    for rule in units.iter().filter_map(|unit| rule(chat, unit)) {
+        let name = rule.argument.split(" of ").next().unwrap_or_default().to_owned();
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
 impl Rule {
     fn name(&self) -> String {
         let argument = &self.argument;
@@ -589,7 +601,10 @@ pub(crate) fn brief_names(chat: &Chat, units: &[Unit]) -> String {
     }
     let rules = count(|unit| matches!(unit, Unit::Rules(..)));
     if rules > 0 {
-        names.push(format!("the rules for {rules} arguments of tools"));
+        names.push(match arguments_of_rules(chat, units).as_slice() {
+            some if some.len() <= NAMED => format!("the rules for {}", joined(some)),
+            _ => format!("the rules for {rules} arguments of tools"),
+        });
     }
     let descriptions = count(|unit| matches!(unit, Unit::Descriptions(_)));
     if descriptions > 0 {

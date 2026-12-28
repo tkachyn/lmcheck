@@ -170,6 +170,7 @@ fn a_result_can_go_into_a_bug_report() {
     | Advice | In the app, put the text of the system prompt at the start of the first user message. If you cannot change the app, use another model or correct the chat template. Tried on this server. |
     | Model | small |
     | Server | llama-server b1 |
+    | Context | 8,192 tokens |
     | lmcheck | VERSION |
 
     | Request | Wrong answers |
@@ -202,7 +203,7 @@ fn an_app_that_cannot_be_recorded_is_not_started() {
     let url = "http://127.0.0.1:1";
     let outcome = lmcheck(&["record", url, "--", app, "--version"]);
     assert_eq!((outcome.code, outcome.stdout.as_str()), (3, ""));
-    assert_snapshot!(outcome.stderr, @r"
+    assert_snapshot!(outcome.stderr.replace(app, "lmcheck"), @r"
     error: nothing was started, because lmcheck does not see where lmcheck gets the
     address of the server from
 
@@ -210,7 +211,7 @@ fn an_app_that_cannot_be_recorded_is_not_started() {
     lmcheck replaces it for this run:
 
       OPENAI_BASE_URL=http://127.0.0.1:1/v1 \
-        lmcheck record http://127.0.0.1:1 -- lmcheck
+        lmcheck record http://127.0.0.1:1 -- lmcheck --version
 
     Otherwise run this, and set the address it shows in lmcheck:
 

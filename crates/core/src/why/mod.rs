@@ -79,6 +79,9 @@ pub struct Explanation {
     /// The engine that answered, or null if none was recognised.
     pub engine: Option<EngineInfo>,
     pub model: Option<String>,
+    /// Tokens that one conversation can have on this server, if it says so.
+    #[serde(default)]
+    pub context: Option<u64>,
     /// The answer that is explained, counted from 1. Null if nothing is wrong with any of them, as far as can be seen.
     pub turn: Option<usize>,
     /// How many answers the session has.
@@ -205,6 +208,7 @@ pub fn explain_with(
         tool_version: VERSION.to_owned(),
         engine: None,
         model: None,
+        context: None,
         turn: question.turn.or_else(|| asked_about(session, question)).or_else(|| visibly_wrong(session)),
         turns: session.turns.len(),
         mistake: None,
@@ -300,6 +304,7 @@ fn investigate(
     }
     result.engine = Some(engine.info());
     result.model = engine.model();
+    result.context = engine.context().ok().map(|context| context.per_slot);
     let Some(number) = chosen else {
         progress(Progress::Step("comparing the requests with what the model receives"));
         let mut can_compare = false;

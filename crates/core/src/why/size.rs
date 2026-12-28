@@ -1,10 +1,13 @@
 //! How large a model is, by its name and by its file.
 
-/// The number of parameters that the name of a model promises, such as 3 billion for `qwen2.5-3b-instruct`.
+use crate::text::without_folders;
+
+/// The number of parameters that the name of a model promises, such as 3 billion for `qwen2.5-3b-instruct`. A small model
+/// that learned from a large one can have both in its name.
 pub(crate) fn size_in_name(name: &str) -> Option<u64> {
-    let name = name.to_lowercase();
-    let mut words = name.split(|letter: char| !letter.is_ascii_alphanumeric() && letter != '.');
-    words.find_map(size)
+    let name = without_folders(name).to_lowercase();
+    let words = name.split(|letter: char| !letter.is_ascii_alphanumeric() && letter != '.');
+    words.filter_map(size).min()
 }
 
 fn size(word: &str) -> Option<u64> {
@@ -43,6 +46,8 @@ mod tests {
             ("phi-3-mini-128k-4bit", None),
             ("gemma-3n-e4b", None),
             ("local", None),
+            ("/home/anna/llama-70b/SmolLM2-360M-Instruct.gguf", Some(360)),
+            ("deepseek-r1-671b-distill-qwen-1.5b", Some(1_500)),
             ("infb", None),
         ] {
             assert_eq!(size_in_name(name), millions.map(|millions: u64| millions * 1_000_000), "{name}");

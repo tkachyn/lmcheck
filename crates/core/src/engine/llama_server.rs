@@ -10,7 +10,7 @@ use super::{
 use crate::http::{Failure, Request, Transport};
 use crate::options::Options;
 use crate::report::{EngineInfo, ErrorCode, Fix, FixKind};
-use crate::text::clean;
+use crate::text::{clean, without_folders};
 
 /// Settings that every request can replace, and the values with which they do nothing or are what the program starts
 /// with.
@@ -162,7 +162,7 @@ impl Engine for LlamaServer<'_> {
         let name =
             asked.or_else(|| self.text_prop("model_alias")).or_else(|| self.text_prop("model_path"))?;
         let is_path = self.text_prop("model_path") == Some(name);
-        let name = if is_path { name.rsplit(['/', '\\']).next().unwrap_or(name) } else { name };
+        let name = if is_path { without_folders(name) } else { name };
         Some(clean(name, 200))
     }
 

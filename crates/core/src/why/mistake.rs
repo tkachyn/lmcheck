@@ -163,6 +163,19 @@ impl Mistake {
         }
     }
 
+    /// The same without the words that the person asked about, which can come from the conversation. Names of tools stay.
+    pub fn describe_without_words(&self, answer: &ModelAnswer, chat: &Chat) -> String {
+        match self {
+            Self::Contains(words) if !is_tool(chat, words) => {
+                "wrote words that should not be there".to_owned()
+            }
+            Self::Lacks(words) if !is_tool(chat, words) => {
+                "did not write the words that were expected".to_owned()
+            }
+            _ => self.describe_in(answer, chat),
+        }
+    }
+
     /// Permanent name for programs that read the result.
     pub fn id(&self) -> &'static str {
         match self {

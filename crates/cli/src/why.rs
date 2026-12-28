@@ -178,7 +178,13 @@ fn write_verdict(page: &mut Page, explanation: &Explanation, file: Option<&Path>
     let turns = explanation.turns;
     let answer = explanation.turn.map(|turn| format!("Answer {turn} of {turns}"));
     if let (Some(answer), Some(mistake)) = (&answer, &explanation.mistake) {
-        page.text(&[(STRONG, &format!("{answer}: the model {}.", clean(&mistake.summary, 300)))]);
+        page.text(&[(
+            STRONG,
+            &format!(
+                "{answer}: the model {}.",
+                clean(mistake.detail.as_ref().unwrap_or(&mistake.summary), 300)
+            ),
+        )]);
         return;
     }
     if explanation.error.is_some() {

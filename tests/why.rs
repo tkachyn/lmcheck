@@ -1,276 +1,18 @@
 //! Explains answers of a made-up model, whose mistakes have a known cause.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
-use std::time::Duration;
+#[path = "support/made_up.rs"]
+mod made_up;
+
+use std::cell::RefCell;
 
 use lmcheck_core::{
-    Call, CauseKind, ErrorCode, Explanation, Failure, FixKind, ModelAnswer, Options, Question, Reply,
-    Request, Session, Transport, Turn, explain_with,
+    CauseKind, ErrorCode, Explanation, FixKind, ModelAnswer, Options, Question, Session, explain_with,
+};
+use made_up::{
+    FakeServer, answer, ask, call, cause, counts, default_question, healthy, session, text, tool, words,
 };
 use serde_json::{Value, json};
-
-/// A server whose model answers by a rule, given the prompt and the seed.
-struct FakeServer {
-    template: fn(&Value) -> Result<String, &'static str>,
-    model: fn(&str, u64) -> Value,
-    /// What the server makes of the model's message.
-    reader: fn(Value) -> Value,
-    /// What a program in front of the server makes of a chat request.
-    layer: fn(&mut Value),
-    /// Texts that are one token for the model. All others have one token for each word.
-    marks: &'static [&'static str],
-    is_ollama: bool,
-    is_other: bool,
-    /// Whether a program in front of the server leaves out the server's name.
-    is_nameless: bool,
-    /// How many parameters the server says that the model has.
-    parameters: u64,
-    /// Whether the model knows simple things.
-    works: bool,
-    /// Answers that a program in front of the server keeps, by the last message of the user.
-    store: Option<RefCell<BTreeMap<String, String>>>,
-    answers: Cell<u32>,
-    max_answers: u32,
-    /// Of the model as it is loaded. Each request to Ollama can change it.
-    context: Cell<u64>,
-}
-
-impl FakeServer {
-    fn llama_server(
-        template: fn(&Value) -> Result<String, &'static str>,
-        model: fn(&str, u64) -> Value,
-    ) -> Self {
-        Self {
-            template,
-            model,
-            reader: |message| message,
-            layer: |_| {},
-            marks: &[],
-            is_ollama: false,
-            is_other: false,
-            is_nameless: false,
-            parameters: 0,
-            works: true,
-            store: None,
-            answers: Cell::new(0),
-            max_answers: u32::MAX,
-            context: Cell::new(4096),
-        }
-    }
-
-    /// Any other server with a chat completions API. It says only how long its prompts are.
-    fn other(template: fn(&Value) -> Result<String, &'static str>, model: fn(&str, u64) -> Value) -> Self {
-        Self { is_other: true, ..Self::llama_server(template, model) }
-    }
-
-    /// The first answer to the same last message of the user, if something keeps the answers.
-    fn stored(&self, request: &Request) -> Option<Reply> {
-        let body = request.body.as_ref()?;
-        let messages = body["messages"].as_array()?.iter();
-        let last = messages.rev().find(|message| message["role"] == "user")?["content"].to_string();
-        let mut store = self.store.as_ref()?.borrow_mut();
-        let count = store.len();
-        let id = store.entry(last).or_insert_with(|| format!("answer-{count}"));
-        let body = json!({"id": id, "choices": [{"message": call("read", "{\"path\": \"a\"}")}]});
-        id.ends_with("-0").then(|| Reply { status: 200, server: None, body: body.to_string().into_bytes() })
-    }
-
-    fn reply(&self, request: &Request) -> (u16, Value) {
-        let mut body = request.body.clone().unwrap_or_default();
-        if request.path == "/v1/chat/completions" {
-            (self.layer)(&mut body);
-        }
-        let refused = |message: &str| (400, json!({"error": {"message": message}}));
-        match request.path.as_str() {
-            path if self.is_other && path != "/v1/chat/completions" => (404, json!({"detail": "Not Found"})),
-            "/props" => (
-                200,
-                json!({"default_generation_settings": {"n_ctx": 4096}, "total_slots": 1, "model_alias": "fake",
-                       "endpoint_slots": false, "chat_template": "ORIGINAL"}),
-            ),
-            "/v1/models" => (
-                200,
-                json!({"data": [{"id": "fake", "meta": {"n_ctx_train": 32768, "n_params": self.parameters}}]}),
-            ),
-            "/apply-template" => match (self.template)(&body) {
-                Ok(prompt) => (200, json!({"prompt": prompt})),
-                Err(message) => refused(message),
-            },
-            "/v1/chat/completions" if self.works && body["messages"].to_string().contains("banana") => {
-                (200, json!({"choices": [{"message": text("Banana."), "finish_reason": "stop"}]}))
-            }
-            "/v1/chat/completions" => match (self.template)(&body) {
-                Ok(prompt) => {
-                    let message = (self.reader)((self.model)(&prompt, body["seed"].as_u64().unwrap()));
-                    let choices = json!([{"message": message, "finish_reason": "stop"}]);
-                    let length = prompt.split_whitespace().count();
-                    (200, json!({"choices": choices, "usage": {"prompt_tokens": length}}))
-                }
-                Err(message) => refused(message),
-            },
-            "/completion" => {
-                let message = (self.model)(body["prompt"].as_str().unwrap(), body["seed"].as_u64().unwrap());
-                let call = &message["tool_calls"][0]["function"];
-                let written = if call.is_null() {
-                    message["content"].as_str().unwrap().to_owned()
-                } else {
-                    format!(
-                        "<tool_call>{{\"name\": {}, \"arguments\": {}}}",
-                        call["name"],
-                        call["arguments"].as_str().unwrap()
-                    )
-                };
-                (200, json!({"content": "", "tokens": written.bytes().collect::<Vec<_>>()}))
-            }
-            "/api/generate" => {
-                let length = body["prompt"].as_str().unwrap().len() / LETTERS;
-                (200, json!({"response": "", "prompt_eval_count": length}))
-            }
-            "/tokenize" => {
-                let content = body["content"].as_str().unwrap();
-                let marks = self.marks.iter().map(|mark| content.matches(mark).count()).sum::<usize>();
-                let words = content.split_whitespace().filter(|_| marks == 0);
-                (200, json!({"tokens": vec![0; marks + words.count()]}))
-            }
-            "/detokenize" => {
-                let letters = body["tokens"].as_array().unwrap().iter();
-                let letters = letters.map(|token| u8::try_from(token.as_u64().unwrap()).unwrap()).collect();
-                (200, json!({"content": String::from_utf8(letters).unwrap()}))
-            }
-            "/api/version" => (200, json!({"version": "0.40.26"})),
-            "/api/show" => (
-                200,
-                json!({"capabilities": ["tools"], "model_info": {"general.architecture": "x",
-                "x.context_length": 32768}}),
-            ),
-            "/api/ps" => (200, json!({"models": [{"name": "fake", "context_length": self.context.get()}]})),
-            "/api/chat" => match (self.template)(&body) {
-                Ok(prompt) if body["_debug_render_only"] == true => {
-                    (200, json!({"_debug_info": {"rendered_template": prompt}}))
-                }
-                Ok(prompt) => {
-                    let seed = body["options"]["seed"].as_u64().unwrap();
-                    self.context.set(body["options"]["num_ctx"].as_u64().unwrap_or(4096));
-                    let prompt = fitting(&prompt, self.context.get());
-                    let message = (self.model)(prompt, seed);
-                    (
-                        200,
-                        json!({"message": message, "done": true, "done_reason": "stop",
-                               "prompt_eval_count": prompt.len() / LETTERS}),
-                    )
-                }
-                Err(message) => (400, json!({"error": message})),
-            },
-            _ => (404, json!({"error": {"message": "not found"}})),
-        }
-    }
-}
-
-/// Letters of every token of the made-up model.
-const LETTERS: usize = 4;
-
-/// The end of a prompt that is too long, and nothing about the rest, like Ollama.
-fn fitting(prompt: &str, context: u64) -> &str {
-    let context = usize::try_from(context).unwrap();
-    if prompt.len() / LETTERS <= context { prompt } else { &prompt[prompt.len() - context / 2 * LETTERS..] }
-}
-
-impl Transport for FakeServer {
-    fn send(&self, request: &Request) -> Result<Reply, Failure> {
-        if let Some(stored) = self.stored(request) {
-            return Ok(stored);
-        }
-        if request.uses_model {
-            self.answers.set(self.answers.get() + 1);
-            if self.answers.get() > self.max_answers {
-                return Err(Failure { code: ErrorCode::Timeout, message: "too long".to_owned() });
-            }
-        }
-        if self.is_ollama && request.path == "/" {
-            return Ok(Reply { status: 200, server: None, body: b"Ollama is running".to_vec() });
-        }
-        let (status, body) = self.reply(request);
-        let is_named = !self.is_ollama && !self.is_other && !self.is_nameless;
-        let server = is_named.then(|| "llama.cpp".to_owned());
-        Ok(Reply { status, server, body: body.to_string().into_bytes() })
-    }
-
-    fn pause(&self, _: Duration) -> Result<(), Failure> {
-        Ok(())
-    }
-}
-
-fn words(value: &Value) -> String {
-    value.as_str().map_or_else(String::new, |text| format!("{text}\n"))
-}
-
-/// Shows everything.
-fn healthy(body: &Value) -> Result<String, &'static str> {
-    let tools = body["tools"].as_array().into_iter().flatten().map(|tool| tool.to_string() + "\n");
-    let messages = body["messages"].as_array().unwrap().iter();
-    Ok(tools
-        .chain(messages.map(|message| format!("{}{}\n", words(&message["content"]), message["tool_calls"])))
-        .collect())
-}
-
-fn text(text: &str) -> Value {
-    json!({"content": text})
-}
-
-fn call(name: &str, arguments: &str) -> Value {
-    json!({"content": "", "tool_calls": [{"function": {"name": name, "arguments": arguments}}]})
-}
-
-fn tool(name: &str) -> Value {
-    json!({"type": "function", "function": {"name": name, "description": format!("Does {name}."),
-        "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "Where."}}}}})
-}
-
-fn answer(message: &Value) -> ModelAnswer {
-    let calls = message["tool_calls"].as_array().into_iter().flatten();
-    let field = |call: &Value, key: &str| call["function"][key].as_str().unwrap().to_owned();
-    ModelAnswer {
-        status: 200,
-        text: message["content"].as_str().unwrap_or_default().to_owned(),
-        calls: calls
-            .map(|call| Call { name: field(call, "name"), arguments: field(call, "arguments") })
-            .collect(),
-        ..ModelAnswer::default()
-    }
-}
-
-/// A session whose only answer is the first one of the model.
-fn session(server: &FakeServer, request: Value) -> Session {
-    let reply = (server.template)(&request).map(|prompt| answer(&(server.model)(&prompt, 1)));
-    let refused = |message: &str| ModelAnswer {
-        status: 400,
-        refusal: Some(message.to_owned()),
-        ..ModelAnswer::default()
-    };
-    let path = "/v1/chat/completions".to_owned();
-    let answer = Some(reply.unwrap_or_else(refused));
-    Session { server: None, turns: vec![Turn { path, request, answer, duration_ms: 1 }] }
-}
-
-fn ask(server: &FakeServer, request: Value, question: &Question) -> Explanation {
-    let options = Options::new("http://127.0.0.1:1").unwrap();
-    explain_with(server, &options, &session(server, request), question, &|_| {})
-}
-
-fn default_question() -> Question {
-    Question { runs: 5, ..Question::default() }
-}
-
-fn counts(explanation: &Explanation) -> Vec<(u32, u32)> {
-    explanation.trials.iter().map(|trial| (trial.mistakes, trial.answers)).collect()
-}
-
-fn cause(explanation: &Explanation) -> (CauseKind, &str) {
-    let cause = explanation.cause.as_ref().unwrap_or_else(|| panic!("{explanation:#?}"));
-    (cause.kind, &cause.summary)
-}
 
 /// Forgets the tools together with the system prompt.
 fn forgetful(body: &Value) -> Result<String, &'static str> {
@@ -412,10 +154,10 @@ fn words_say_what_was_wrong() {
     let request = json!({"messages": messages, "tools": [tool("run")]});
     let wrong = Question { wrong: Some("PyTest".to_owned()), ..default_question() };
     let explanation = ask(&server, request.clone(), &wrong);
-    assert_eq!(explanation.mistake.unwrap().summary, "wrote \"PyTest\"");
+    assert_eq!(explanation.mistake.unwrap().detail.unwrap(), "wrote \"PyTest\"");
     let expected = Question { expected: Some("just check".to_owned()), ..default_question() };
     let explanation = ask(&server, request, &expected);
-    assert_eq!(explanation.mistake.unwrap().summary, "did not write \"just check\"");
+    assert_eq!(explanation.mistake.unwrap().detail.unwrap(), "did not write \"just check\"");
     assert_eq!(explanation.cause.unwrap().kind, CauseKind::Model);
 }
 
@@ -800,13 +542,13 @@ fn a_definition_that_forbids_the_right_value_is_found() {
     let explanation = limited(&json!({"type": "integer", "description": "ZIP code"}));
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Tools);
-    assert!(summary.starts_with("Your app says that place of find_shop is an integer."), "{summary}");
+    assert!(summary.starts_with("Your app says that place of find_shop is an integer, and"), "{summary}");
     assert_eq!(explanation.trials[1].change, "Without the rule that place of find_shop is an integer");
     assert!(explanation.fix.unwrap().summary.contains("begin with 0"));
 
     let explanation = limited(&json!({"type": "string", "enum": ["boston", "cambridge"]}));
     let (_, summary) = cause(&explanation);
-    assert!(summary.starts_with("Your app allows only some values for place of find_shop."), "{summary}");
+    assert!(summary.starts_with("Your app allows only some values for place of find_shop, and"), "{summary}");
 }
 
 #[test]

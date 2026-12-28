@@ -1,7 +1,5 @@
 //! Parts of a request that never reached the model, and other ways to deliver them.
 
-use serde_json::Value;
-
 use super::lab::Lab;
 use super::parts::{self, joined, with_other_words};
 use super::shortened::Shortened;
@@ -14,7 +12,7 @@ use crate::count::Counter;
 use crate::engine::{Answer, Chat, Engine, Overflow, Remedy};
 use crate::http::{Failure, Transport};
 use crate::report::{Fix, FixKind};
-use crate::session::{Turn, role, text_of};
+use crate::session::{Turn, has_images, role, text_of};
 use crate::text::{clean, group};
 use crate::tools::{unusual_field, with_usual_field};
 
@@ -110,11 +108,7 @@ pub(crate) fn difference_in_tokens(
     chat: &Chat,
 ) -> Result<Option<i64>, Failure> {
     // The tokens of an image are not in the prompt that the server shows.
-    let has_images = chat.messages.iter().any(|message| {
-        let pieces = message.get("content").and_then(Value::as_array).into_iter().flatten();
-        pieces.into_iter().any(|piece| piece.get("text").is_none())
-    });
-    if has_images || may_cut(engine) || engine.cannot_render(chat).is_some() {
+    if has_images(&chat.messages) || may_cut(engine) || engine.cannot_render(chat).is_some() {
         return Ok(None);
     }
     let Ok(prompt) = engine.render(chat)? else { return Ok(None) };
@@ -147,6 +141,14 @@ pub(crate) struct Losses<'a> {
     details: Vec<usize>,
     messages: usize,
     tools: usize,
+}
+
+/// What became of the parts of a request.
+pub(crate) enum Arrival<'a> {
+    Lost(Losses<'a>),
+    All,
+    /// Nothing is known to be lost, but not every part could be followed.
+    Unknown,
 }
 
 /// A variation of the request with which everything arrives.
@@ -198,9 +200,8 @@ const MOVE_SYSTEM_PROMPT: &str = "\
 ";
 
 impl<'a> Losses<'a> {
-    /// Nothing if every part arrived, or if the server refuses this request.
-    pub fn find(sight: Sight<'a>, chat: &Chat) -> Result<Option<Self>, Failure> {
-        let Some(account) = sight.account(chat)? else { return Ok(None) };
+    pub fn find(sight: Sight<'a>, chat: &Chat) -> Result<Arrival<'a>, Failure> {
+        let Some(account) = sight.account(chat)? else { return Ok(Arrival::Unknown) };
         let details = missing_details(chat, &account);
         // Models are often trained without what an earlier answer said next to a tool call.
         let lost: Vec<_> = lost(&account, |part| part.tool.is_none() && part.role != Role::Remark)
@@ -208,9 +209,10 @@ impl<'a> Losses<'a> {
             .chain(details.iter().copied())
             .collect();
         if lost.is_empty() {
-            return Ok(None);
+            let is_unclear = |(part, fate): &(Part, Fate)| *fate != Fate::Arrived && part.is_said();
+            return Ok(if account.iter().any(is_unclear) { Arrival::Unknown } else { Arrival::All });
         }
-        Ok(Some(Self {
+        Ok(Arrival::Lost(Self {
             sight,
             account,
             lost,

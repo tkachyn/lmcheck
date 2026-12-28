@@ -3,12 +3,15 @@
 
 use serde_json::{Value, json};
 
-use super::{Turn, role, text_of};
+use super::{Turn, is_rules, role, text_of};
 
 /// Requests that are looked at, from the newest. An older one says less about what the app has just changed.
 const LOOKED_AT: usize = 8;
 /// Letters at the start of two system prompts that show that they come from the same conversation.
 const SAME_START: usize = 40;
+
+/// Letters that a summary has at least.
+const SUMMARY: usize = 100;
 
 /// A conversation as it would be if the app had only added to it.
 #[derive(Debug, PartialEq)]
@@ -47,18 +50,39 @@ fn is_same(one: &Value, other: &Value) -> bool {
 }
 
 fn is_same_conversation(before: &Turn, old: &[Value], turn: &Turn, new: &[Value]) -> bool {
-    let is_system = |message: &&Value| matches!(role(message), "system" | "developer");
+    if is_branch(old, new) {
+        return false;
+    }
     let start = |messages: &[Value]| {
-        let text = messages.iter().find(is_system).and_then(text_of)?;
+        let text = messages.iter().find(|message| is_rules(message)).and_then(text_of)?;
         (text.chars().count() >= SAME_START).then(|| text.chars().take(SAME_START).collect::<String>())
     };
     let shares_message = old
         .iter()
-        .filter(|message| !is_system(message))
+        .filter(|message| !is_rules(message))
         .any(|message| new.iter().any(|other| is_same(message, other)));
     before.model() == turn.model()
         && before.request.get("tools") == turn.request.get("tools")
         && (shares_message || start(old).is_some() && start(old) == start(new))
+}
+
+/// Whether the person has begun another conversation, or changed what they had said, so that nobody shortened anything.
+fn is_branch(old: &[Value], new: &[Value]) -> bool {
+    let rules = |messages: &[Value]| messages.iter().find(|message| is_rules(message)).and_then(text_of);
+    let (old_rules, new_rules) = (rules(old).unwrap_or_default(), rules(new).unwrap_or_default());
+    // Some apps write what they left out into the system prompt.
+    let is_added = new_rules.len() > old_rules.len() && new_rules.starts_with(old_rules.trim_end());
+    if is_added || new_rules.len() >= old_rules.len() + SUMMARY {
+        return false;
+    }
+    let said = |messages: &[Value]| -> Vec<Value> {
+        messages.iter().filter(|message| !is_rules(message)).cloned().collect()
+    };
+    let (old, new) = (said(old), said(new));
+    let shared = old.iter().zip(&new).take_while(|(old, new)| is_same(old, new)).count();
+    let question = new.iter().rposition(|message| role(message) == "user");
+    // The last thing that the person said is the first difference, and it stands in the place of something they said.
+    question == Some(shared) && old.get(shared).is_none_or(|message| role(message) == "user")
 }
 
 /// Adds what the model answered. A call without its result would not be a complete conversation.

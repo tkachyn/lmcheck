@@ -59,6 +59,16 @@ pub(crate) struct Part {
 }
 
 impl Part {
+    /// Servers can refuse a tool with another field name or value, but not one with another description.
+    fn is_plain(&self) -> bool {
+        self.role != Role::AllowedValue && matches!(self.place, Place::Text(_) | Place::Json(_))
+    }
+
+    /// Whether this is the text of a message, and not a remark next to a call, which many templates leave out.
+    pub fn is_said(&self) -> bool {
+        matches!(self.role, Role::System | Role::User | Role::Assistant | Role::ToolResult)
+    }
+
     /// The position of the message that this belongs to.
     pub fn message(&self) -> Option<usize> {
         let (Place::Text(pointer) | Place::Json(pointer) | Place::Number(pointer) | Place::Name(pointer, _)) =
@@ -105,12 +115,8 @@ pub(crate) fn account(chat: &Chat, render: Render) -> Result<Answer<Account>, Fa
     let parts = request.parts();
     let mut words = Words::unused_in(&request.0);
     let mut fates = vec![Fate::Unclear; parts.len()];
-    // Servers can refuse a tool with another field name or value, but not one with another description.
-    let is_plain = |part: &Part| {
-        part.role != Role::AllowedValue && matches!(part.place, Place::Text(_) | Place::Json(_))
-    };
     let all: Vec<usize> = (0..parts.len()).collect();
-    let plain = positions(&parts, is_plain);
+    let plain = positions(&parts, Part::is_plain);
     let mut suspects = Vec::new();
     for chosen in [&all, &plain] {
         let (changed, marks) = request.with_words(&parts, chosen, Change::LastWord, &mut words);
@@ -196,6 +202,15 @@ pub(crate) fn repairs(chat: &Chat, remedy: impl Fn(&Chat) -> Chat, render: Rende
 /// All parts of a request, in the order of its account.
 pub(crate) fn all_parts(chat: &Chat) -> Vec<Part> {
     Request::new(chat).parts()
+}
+
+/// The request with other words in place of all texts and names, or only in place of what a server never refuses.
+pub(crate) fn with_other_texts(chat: &Chat, only_plain: bool) -> Chat {
+    let request = Request::new(chat);
+    let parts = request.parts();
+    let mut words = Words::unused_in(&request.0);
+    let chosen = positions(&parts, |part| !only_plain || part.is_plain());
+    request.with_words(&parts, &chosen, Change::Everything, &mut words).0.into_chat(chat)
 }
 
 /// The request with `words` at the end of the chosen texts.

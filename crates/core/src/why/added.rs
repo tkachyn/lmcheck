@@ -11,8 +11,10 @@ const LONG_ENOUGH: usize = 8;
 /// Fewer words are only marks, such as the name of a role.
 const MIN_WORDS: usize = 3;
 
-/// Positions of the lines that have nothing from the request in them.
-pub(crate) fn lines(prompt: &str, chat: &Chat) -> Vec<usize> {
+/// Positions of the lines that have nothing from the request in them. `other` is the prompt for the same request with
+/// other words, because templates can write a text in another form than the app sent it.
+pub(crate) fn lines(prompt: &str, other: &str, chat: &Chat) -> Vec<usize> {
+    let stays: BTreeSet<_> = other.lines().collect();
     let mut known = BTreeSet::new();
     chat.messages.iter().chain(&chat.tools).for_each(|value| collect(value, &mut known));
     let is_own = |line: &str| {
@@ -20,7 +22,8 @@ pub(crate) fn lines(prompt: &str, chat: &Chat) -> Vec<usize> {
             text.contains(line) || (text.chars().count() >= LONG_ENOUGH && line.contains(text.as_str()))
         })
     };
-    let lines = prompt.lines().map(plain).enumerate();
+    let lines = prompt.lines().enumerate().filter(|(_, line)| stays.contains(line));
+    let lines = lines.map(|(index, line)| (index, plain(line)));
     lines
         .filter(|(_, line)| line.split_whitespace().count() >= MIN_WORDS && !is_own(line))
         .map(|(index, _)| index)
@@ -90,9 +93,11 @@ mod tests {
         };
         let prompt = "<|start|>system\nBe kind.\nToday is Monday.\nThe date is 26 Jul 2024<|end|>\n\
                       {\"name\": \"read_file\", \"description\": \"Reads a file.\"}\n<|start|>user\nGo on now please<|end|>\n";
-        let added = lines(prompt, &chat);
+        let added = lines(prompt, prompt, &chat);
         assert_eq!(texts(prompt, &added), ["The date is 26 Jul 2024"]);
         assert_eq!(without(prompt, &added), prompt.replace("The date is 26 Jul 2024", ""));
         assert_eq!(without(prompt, &[]), prompt);
+        let other = prompt.replace("The date is 26 Jul 2024", "The date is qzv");
+        assert!(lines(prompt, &other, &chat).is_empty());
     }
 }

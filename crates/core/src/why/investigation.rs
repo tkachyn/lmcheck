@@ -1,8 +1,8 @@
 //! The experiments, from the quickest and most certain to those that take many answers.
 
 use super::lab::Lab;
-use super::losses::{Losses, Sight, added_tokens, into_last_message};
-use super::mistake::Mistake;
+use super::losses::{Arrival, Losses, Sight, added_tokens, into_last_message};
+use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Unit};
 use super::refusal::{explain_length, explain_refusal};
 use super::sanity::{knows_simple_things, remembers_long_text};
@@ -14,8 +14,8 @@ use crate::engine::{Chat, Engine, Remedy};
 use crate::http::{Failure, Transport};
 use crate::options::tool_name;
 use crate::report::{ErrorCode, Fix, FixKind};
-use crate::session::{ModelAnswer, Turn, role};
-use crate::text::{clean, without_thoughts};
+use crate::session::{ModelAnswer, Turn, has_images, role};
+use crate::text::{group, model_name};
 
 /// Attempts for one search. Enough to find one message among a hundred.
 pub(super) const MAX_SEARCH: usize = 40;
@@ -23,7 +23,14 @@ pub(super) const MAX_SEARCH: usize = 40;
 /// Models with fewer parameters often fail at tasks with several steps.
 const SMALL: u64 = 10_000_000_000;
 
-pub(super) const EVERYTHING_ARRIVED: &str = "Everything that your app sent reached the model.";
+/// Says that nothing was lost, and no more than can be seen.
+pub(super) fn everything_arrived(chat: &Chat) -> &'static str {
+    if has_images(&chat.messages) {
+        "Every text that your app sent reached the model."
+    } else {
+        "Everything that your app sent reached the model."
+    }
+}
 
 pub(crate) struct Investigation<'a> {
     pub(super) engine: &'a dyn Engine,
@@ -35,6 +42,8 @@ pub(crate) struct Investigation<'a> {
     /// The requests before this one.
     pub(super) earlier: &'a [Turn],
     recorded: Option<ModelAnswer>,
+    /// Whether it was measured that the model gets everything.
+    has_arrived: bool,
     question: &'a Question,
     pub(super) result: &'a mut Explanation,
 }
@@ -55,10 +64,12 @@ impl<'a> Investigation<'a> {
         let dialect = turn.dialect().ok_or_else(|| {
             Failure::new(ErrorCode::BadSession, "only requests to a chat completions API can be explained")
         })?;
-        let lab = Lab::new(transport, turn, dialect, question.runs.max(1), progress);
+        let mut lab = Lab::new(transport, turn, dialect, question.runs.max(1), progress);
+        lab.server = engine.own_settings();
         let sight = Sight::of(engine, transport, turn, progress)?;
         let (chat, recorded) = (turn.chat(), turn.answer.clone());
-        Ok(Self { engine, lab, sight, chat, turn, earlier, recorded, question, result })
+        let has_arrived = false;
+        Ok(Self { engine, lab, sight, chat, turn, earlier, recorded, has_arrived, question, result })
     }
 
     /// Explains the answer that was asked about.
@@ -67,21 +78,26 @@ impl<'a> Investigation<'a> {
         if self.lab.mistake == Mistake::Refused {
             return explain_refusal(self.engine, &self.chat, &recorded, self.result);
         }
+        if self.has_filled_context(&recorded) {
+            return Ok(());
+        }
         self.say(Progress::Step("comparing the request with what the model receives"));
         let sight = self.sight.take();
-        let can_compare = sight.is_some();
         let is_replaced = match (&sight, &self.lab.mistake) {
             (Some(sight), Mistake::Lacks(words)) => sight.shows(&self.chat, words)? == Some(false),
             _ => false,
         };
-        let losses = sight.map(|sight| Losses::find(sight, &self.chat)).transpose()?.flatten();
-        let found = losses.as_ref().map(|losses| losses.describe(&self.chat));
-        if found.is_some() || can_compare {
-            self.say(Progress::Found(found.as_deref().unwrap_or(EVERYTHING_ARRIVED)));
+        let arrival = sight.map(|sight| Losses::find(sight, &self.chat)).transpose()?;
+        self.has_arrived = matches!(arrival, Some(Arrival::All));
+        let losses = if let Some(Arrival::Lost(losses)) = arrival { Some(losses) } else { None };
+        if let Some(losses) = &losses {
+            self.say(Progress::Found(&losses.describe(&self.chat)));
+        } else if self.has_arrived {
+            self.say(Progress::Found(everything_arrived(&self.chat)));
         }
         if self.is_fine() {
-            if can_compare && losses.is_none() {
-                self.rule_out(EVERYTHING_ARRIVED);
+            if self.has_arrived {
+                self.rule_out(everything_arrived(&self.chat));
             }
             return losses.map_or(Ok(()), |losses| self.report_loss(&losses));
         }
@@ -111,9 +127,12 @@ impl<'a> Investigation<'a> {
         }
         match &losses {
             Some(losses) if self.deliver(losses)? => return Ok(()),
-            None if can_compare => self.rule_out(EVERYTHING_ARRIVED),
+            None if self.has_arrived => self.rule_out(everything_arrived(&self.chat)),
             _ => {}
         }
+        // First what is certain or quick. What the server does comes before what the app says, because a request that is
+        // shorter can hide a fault of the server. A search that leaves out a whole part comes after those that only
+        // correct it, and the longest search comes last.
         if (is_replaced && self.explain_replaced()?)
             || self.try_usual_field()?
             || self.restore_history()?
@@ -131,6 +150,7 @@ impl<'a> Investigation<'a> {
             || self.search_tools()?
             || self.search_last_message()?
             || self.say_it_elsewhere()?
+            || self.search_system_prompt()?
         {
             return Ok(());
         }
@@ -178,7 +198,7 @@ impl<'a> Investigation<'a> {
     /// Whether the server answers with a much smaller model than the app asks for by name. Servers with one model take
     /// every name.
     fn is_smaller_model(&mut self) -> bool {
-        let asked = self.turn.model().and_then(|name| Some((clean(name, 100), size_in_name(name)?)));
+        let asked = self.turn.model().and_then(|name| Some((model_name(name), size_in_name(name)?)));
         let Some(((name, wanted), actual)) = asked.zip(self.engine.parameters()) else { return false };
         // Names round the size, and some count only a part of the model.
         if actual >= wanted / 2 {
@@ -264,7 +284,9 @@ impl<'a> Investigation<'a> {
             Some(answer) => answer,
             None => {
                 self.say(Progress::Step("sending the request"));
-                self.lab.answer(&self.chat, 0)?
+                let answer = self.lab.answer(&self.chat, 0)?;
+                self.lab.expect(&answer);
+                answer
             }
         };
         self.lab.mistake = match (&self.question.wrong, &self.question.expected) {
@@ -276,9 +298,40 @@ impl<'a> Investigation<'a> {
         let mistake = &self.lab.mistake;
         self.result.mistake = (!self.is_fine()).then(|| MistakeInfo {
             id: mistake.id().to_owned(),
-            summary: mistake.describe_in(&recorded, &self.chat),
+            summary: mistake.describe_without_words(&recorded, &self.chat),
+            detail: Some(mistake.describe_in(&recorded, &self.chat)),
         });
         Ok(recorded)
+    }
+
+    /// Whether the answer ended because there was no more room for it. Leaving out any text would give it more room.
+    fn has_filled_context(&mut self, recorded: &ModelAnswer) -> bool {
+        let (true, Some(prompt), Ok(context)) =
+            (recorded.is_cut_off, recorded.prompt_tokens, self.engine.context())
+        else {
+            return false;
+        };
+        let all: Vec<_> = parts::settings(&self.chat);
+        let limit = all.iter().find_map(|unit| parts::limit(&self.chat, std::slice::from_ref(unit)));
+        let own = self.chat.own_context().unwrap_or(context.per_slot);
+        let room = own.saturating_sub(prompt);
+        // Much shorter answers were ended by something else.
+        let is_long = recorded.pace.is_none_or(|pace| pace.written_tokens + 16 >= room);
+        if limit.is_some_and(|limit| limit < room) || !is_long {
+            return false;
+        }
+        let needed = (own + own / 2).next_multiple_of(1024);
+        self.conclude(
+            CauseKind::ContextFull,
+            format!(
+                "The context was full before the answer was complete. Each conversation gets {} tokens, and {} of them \
+                 were taken before the model wrote anything.",
+                group(own),
+                group(prompt)
+            ),
+            self.engine.fix(&Remedy::RaiseContext { needed, context }),
+        );
+        true
     }
 
     pub(super) fn rule_out(&mut self, what: &str) {
@@ -302,23 +355,33 @@ impl<'a> Investigation<'a> {
 
     /// Sends the request as it was. Returns whether the mistake comes up often enough to look for its cause.
     fn repeat(&mut self) -> Result<bool, Failure> {
-        if Lab::is_steady(&self.chat) {
+        if self.lab.is_steady(&self.chat) {
             // The app gets the same answer every time, so a second one is enough.
             let steady = self.ask_again("As your app sent it", 2, 2)?;
             self.judge("As your app sent it".to_owned(), steady);
             if steady.0 == 0 {
-                self.blame_chance(steady.0);
+                self.blame_chance(0);
                 return Ok(false);
             }
             self.lab.varies = true;
         }
         let runs = self.lab.runs;
-        let change = if self.lab.varies {
+        let change = if self.lab.is_numbered {
+            "With another number after the last message each time"
+        } else if self.lab.varies {
             "The same with a little variation, at temperature 0.4"
         } else {
             "As your app sent it"
         };
         self.lab.before = self.ask_again(change, runs, runs * 2)?;
+        // Copies of one answer say nothing about chance. Only servers that say nothing about themselves can hide this.
+        // Stored answers have the same name, and are looked at later.
+        let is_unknown =
+            !self.lab.is_numbered && self.engine.context().is_err() && self.lab.only_id().is_none();
+        if is_unknown && runs > 1 && self.lab.has_said_the_same() && self.lab.is_deterministic(&self.chat)? {
+            self.lab.is_numbered = true;
+            return self.repeat();
+        }
         self.lab.runs = self.lab.before.1;
         self.judge(change.to_owned(), self.lab.before);
         if is_fewer(self.lab.before, (0, self.lab.runs)) {
@@ -332,6 +395,7 @@ impl<'a> Investigation<'a> {
     /// answers before a difference means something.
     fn ask_again(&mut self, change: &str, runs: u32, most: u32) -> Result<(u32, u32), Failure> {
         self.lab.seeds.clear();
+        self.lab.said.take();
         let mut mistakes = 0;
         let mut done = 0;
         self.say(Progress::Trying(change));
@@ -362,7 +426,7 @@ impl<'a> Investigation<'a> {
             "The same request leads to the mistake only sometimes. A model picks its words partly by chance, and is \
              unsure here."
         };
-        let fix = if Lab::is_steady(&self.chat) {
+        let fix = if self.lab.is_steady(&self.chat) {
             advice(FixKind::Request, "Say in the last message more exactly what to do.", false)
         } else {
             let text = "A lower temperature makes the model choose the likeliest answer more often.";
@@ -374,21 +438,34 @@ impl<'a> Investigation<'a> {
 
     /// Whether other seeds and other questions still get the first answer.
     fn is_stored(&mut self) -> Result<bool, Failure> {
-        let ids = self.lab.ids.take();
-        let Some(Some(id)) = ids.first() else { return Ok(false) };
-        if ids.len() < 2 || ids.iter().any(|other| other.as_ref() != Some(id)) {
-            return Ok(false);
-        }
+        let Some(id) = self.lab.only_id() else { return Ok(false) };
+        self.lab.ids.take();
         // Some servers give every answer the same name.
         knows_simple_things(&self.lab)?;
-        if self.lab.ids.take().first() == Some(&Some(id.clone())) {
+        if self.lab.ids.take().first() == Some(&Some(id)) {
             return Ok(false);
         }
+        let was_given_before = self.earlier.iter().any(|turn| {
+            let is_same = |answer: &ModelAnswer, other: &ModelAnswer| {
+                (&answer.text, &answer.calls) == (&other.text, &other.calls)
+            };
+            let answers = turn.answer.as_ref().zip(self.turn.answer.as_ref());
+            turn.chat().messages != self.chat.messages
+                && answers.is_some_and(|(one, other)| is_same(one, other))
+        });
+        if !was_given_before && !matches!(self.lab.mistake, Mistake::Repeated(_)) {
+            // Then the model did write this answer, and only the attempts get a copy of it.
+            self.result.also.push(
+                "Something between your app and the model stores answers and gives the same one to the same request. So \
+                 every attempt had another number after the last message."
+                    .to_owned(),
+            );
+            self.lab.is_numbered = true;
+            return Ok(!self.repeat()?);
+        }
         let change = "With a number after the last message, for which no answer can be stored";
-        let counts = self.lab.count_with(change, |seed| {
-            let number = u64::from(std::process::id()) * 100 + u64::from(seed);
-            self.lab.fails(&parts::with_more_to_say(&self.chat, &format!(" ({number})")), seed)
-        })?;
+        let counts =
+            self.lab.count_with(change, |seed| self.lab.fails(&Lab::numbered(&self.chat, seed), seed))?;
         let summary = "The model was not asked. Something between your app and the model stores answers, and gave an old \
                        one, although the conversation had gone on.";
         if !self.judge(change.to_owned(), counts) {
@@ -414,7 +491,11 @@ impl<'a> Investigation<'a> {
         let summary = "The words that you expected are in the conversation, but the model gets something else in their \
                        place. Something between your app and the model replaces them.";
         if !self.judge(change.to_owned(), counts) {
-            self.result.also.push(summary.to_owned());
+            self.result.also.push(
+                "The words that you expected are in the conversation, but the model does not get them as they are. A plain \
+                 word in their place made no clear difference."
+                    .to_owned(),
+            );
             return Ok(false);
         }
         let fix = "Look for a filter between your app and the model server, such as one that hides private data. Let it \
@@ -473,24 +554,21 @@ impl<'a> Investigation<'a> {
 
     /// Reads what the model writes before the server turns it into an answer.
     fn compare_with_written(&mut self) -> Result<bool, Failure> {
-        // A word too much is not something that a server adds.
-        let is_fine = match self.lab.mistake {
-            Mistake::Contains(_) => None,
-            _ => self.judge_of_text(),
-        };
-        let Some(is_fine) = is_fine else { return Ok(false) };
+        let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
         let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
+        let added = added_tokens(self.engine, &self.lab, &self.chat)?;
+        // A server does not put words into an answer, but a program in between can put them into the request.
+        if added.is_none() && matches!(self.lab.mistake, Mistake::Contains(_)) {
+            return Ok(false);
+        }
         let change = "What the model wrote, before the server read it";
-        let counts = self.lab.count_with(change, |seed| {
-            let written = self.engine.write(&prompt, &self.lab.writing(&self.chat, seed))?;
-            Ok(!written.is_ok_and(|text| is_fine(without_thoughts(&prompt, &text))))
-        })?;
+        let counts = self.lab.count_with(change, |seed| self.writes_badly(&prompt, seed, &is_fine))?;
         if !is_fewer(self.lab.before, counts) {
             self.rule_out("The model itself wrote it like this, so the server did not change the answer.");
             return Ok(false);
         }
         self.judge(change.to_owned(), counts);
-        if let Some(added) = added_tokens(self.engine, &self.lab, &self.chat)? {
+        if let Some(added) = added {
             let amount = if added > 0 { "more" } else { "fewer" };
             self.say(Progress::Step("looking for the text that is changed"));
             let changed = self.find_changed_text()?.map(|unit| vec![unit]);
@@ -546,7 +624,18 @@ impl<'a> Investigation<'a> {
 
     /// Tries once more what a search has found. Returns whether it makes the difference.
     fn confirm(&mut self, found: &[Unit], kind: CauseKind, advice_text: &str) -> Result<bool, Failure> {
-        let summary = format!("The model is led to the mistake by {}.", parts::names(&self.chat, found));
+        let names = parts::names(&self.chat, found);
+        if let (Mistake::Contains(words), CauseKind::Conversation) = (&self.lab.mistake, kind)
+            && !is_tool(&self.chat, words)
+            && !parts::say(&self.chat, found, words)
+        {
+            // Without the numbers, a model cannot add them up wrongly. That does not make the numbers wrong.
+            let summary = format!("The mistake comes up only together with {names}.");
+            let text = "Look whether this text is right. If it is, the model draws the wrong conclusion from it: ask \
+                        again with --expected and the right answer, and lmcheck can look for what helps.";
+            return self.confirm_as(found, kind, summary, advice(FixKind::Request, text, false));
+        }
+        let summary = format!("The model is led to the mistake by {names}.");
         self.confirm_as(found, kind, summary, advice(FixKind::Request, advice_text, true))
     }
 
@@ -590,9 +679,7 @@ impl<'a> Investigation<'a> {
                 }
             }
             let advice = "Remove this from the request, or change its value, in the settings of the app.";
-            if self.confirm(&found, CauseKind::Settings, advice)? {
-                return Ok(true);
-            }
+            return self.confirm(&found, CauseKind::Settings, advice);
         }
         self.stays_without(&all);
         Ok(false)
@@ -630,15 +717,22 @@ impl<'a> Investigation<'a> {
             return Ok(self.confirm(&found, CauseKind::Conversation, advice)?
                 || (found != texts && self.confirm(&texts, CauseKind::Conversation, advice)?));
         }
-        // Without all of its instructions, a model can make the same mistake for another reason.
+        self.stays_without("everything that was said before the last question");
+        Ok(false)
+    }
+
+    /// Without all of its instructions, a model can make the same mistake for another reason. So only some of the lines
+    /// are left out at once, which takes the most steps of all searches.
+    fn search_system_prompt(&mut self) -> Result<bool, Failure> {
         let lines = parts::system_lines(&self.chat);
+        if lines.is_empty() {
+            return Ok(false);
+        }
         if let Some(found) = self.search_some(&lines)? {
             let advice = parts::advice_for_text(&self.chat, &found);
-            if self.confirm(&found, CauseKind::Conversation, advice)? {
-                return Ok(true);
-            }
+            return self.confirm(&found, CauseKind::Conversation, advice);
         }
-        self.stays_without("everything that was said before the last question");
+        self.stays_without("any part of the system prompt");
         Ok(false)
     }
 
@@ -732,14 +826,14 @@ impl<'a> Investigation<'a> {
             }
             let counts = self.lab.count(&chat, &change)?;
             if self.judge(change, counts) {
-                let summary =
-                    "The system prompt reached the model, but the model does not follow it from there.";
+                let summary = if self.has_arrived {
+                    "The system prompt reached the model, but the model does not follow it from there."
+                        .to_owned()
+                } else {
+                    format!("The model follows the system prompt only if it stands {place}.")
+                };
                 let fix = format!("In the app, put the instructions that matter {place}.");
-                self.conclude(
-                    CauseKind::Overlooked,
-                    summary.to_owned(),
-                    advice(FixKind::Request, &fix, true),
-                );
+                self.conclude(CauseKind::Overlooked, summary, advice(FixKind::Request, &fix, true));
                 return Ok(true);
             }
         }

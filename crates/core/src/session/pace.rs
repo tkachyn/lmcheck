@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Turn, role, text_of};
+use super::{Turn, is_rules, text_of};
 use crate::text::clean;
 
 /// Reading less than this again is not worth a word.
@@ -86,11 +86,8 @@ pub fn why_read_again(earlier: &[Turn], turn: &Turn) -> Option<String> {
     let changed = self::messages(before).iter().zip(messages).position(|(old, new)| old != new);
     if let Some(position) = changed {
         let (old, new) = (self::messages(before).get(position)?, messages.get(position)?);
-        let place = if matches!(role(new), "system" | "developer") {
-            "the system prompt".to_owned()
-        } else {
-            format!("message {}", position + 1)
-        };
+        let place =
+            if is_rules(new) { "the system prompt".to_owned() } else { format!("message {}", position + 1) };
         return Some(match first_new_line(old, new) {
             Some(line) => format!("your app changed {place}, first at \"{}\"", clean(&line, 60)),
             None => format!("your app changed {place}"),
@@ -110,7 +107,7 @@ fn messages(turn: &Turn) -> &[Value] {
 
 /// Whether both have a message in common at the same place that is not a system prompt.
 fn is_same_conversation(before: &Turn, turn: &Turn) -> bool {
-    let is_spoken = |message: &Value| !matches!(role(message), "system" | "developer");
+    let is_spoken = |message: &Value| !is_rules(message);
     before.model() == turn.model()
         && messages(before).iter().zip(messages(turn)).any(|(old, new)| old == new && is_spoken(new))
 }

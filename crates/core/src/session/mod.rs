@@ -159,6 +159,21 @@ pub(crate) fn role(message: &Value) -> &str {
 }
 
 /// The text of a message, which can consist of several pieces.
+/// Whether the prompt has more than text in it, which only the chat API passes on.
+pub(crate) fn has_images(messages: &[Value]) -> bool {
+    messages.iter().any(|message| {
+        let pieces = message.get("content").and_then(Value::as_array).into_iter().flatten();
+        let list = message.get("images").and_then(Value::as_array);
+        list.is_some_and(|images| !images.is_empty())
+            || pieces.into_iter().any(|piece| piece.get("text").is_none())
+    })
+}
+
+/// Whether the app wrote this message as instructions.
+pub(crate) fn is_rules(message: &Value) -> bool {
+    matches!(role(message), "system" | "developer")
+}
+
 pub(crate) fn text_of(message: &Value) -> Option<String> {
     match message.get("content")? {
         Value::String(text) => Some(text.clone()),

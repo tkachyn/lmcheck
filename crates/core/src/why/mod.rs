@@ -32,7 +32,7 @@ use crate::report::{EngineInfo, ErrorCode, Fix, RunError};
 use crate::session::{Session, Turn};
 use investigation::Investigation;
 use lab::Lab;
-use losses::{Losses, Sight};
+use losses::{Arrival, Losses, Sight};
 use mistake::Mistake;
 
 /// Version of the format of [`Explanation`].
@@ -118,6 +118,9 @@ pub struct MistakeInfo {
     pub id: String,
     /// Completes the sentence "The model ...".
     pub summary: String,
+    /// The same with the words that were asked about. For the person who asked, so it is not part of the JSON form.
+    #[serde(skip)]
+    pub detail: Option<String>,
 }
 
 /// Why the answer was wrong.
@@ -310,14 +313,15 @@ fn investigate(
     result.context = engine.context().ok().map(|context| context.per_slot);
     let Some(number) = chosen else {
         progress(Progress::Step("comparing the requests with what the model receives"));
-        let mut can_compare = false;
+        let mut has_arrived = Vec::new();
         let numbers =
             (1..=last).rev().filter(|number| turn(*number).is_some_and(|turn| turn.dialect().is_some()));
         for number in numbers.take(LOOKED_AT) {
             let Some(turn) = turn(number) else { continue };
             let Some(sight) = Sight::of(engine.as_ref(), transport, turn, progress)? else { continue };
-            can_compare = true;
-            if let Some(losses) = Losses::find(sight, &turn.chat())? {
+            let arrival = Losses::find(sight, &turn.chat())?;
+            has_arrived.push(matches!(arrival, Arrival::All));
+            if let Arrival::Lost(losses) = arrival {
                 result.turn = Some(number);
                 return Investigation::new(
                     engine.as_ref(),
@@ -330,8 +334,8 @@ fn investigate(
                 .explain_loss(&losses);
             }
         }
-        if can_compare {
-            result.ruled_out.push(investigation::EVERYTHING_ARRIVED.to_owned());
+        if !has_arrived.is_empty() && has_arrived.iter().all(|arrived| *arrived) {
+            result.ruled_out.push(investigation::everything_arrived(&any.chat()).to_owned());
         }
         return Ok(());
     };

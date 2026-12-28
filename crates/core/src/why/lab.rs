@@ -6,14 +6,20 @@ use serde_json::{Map, Value, json};
 
 use super::Progress;
 use super::mistake::Mistake;
+use super::parts::with_more_to_say;
 use super::search::is_fewer;
-use crate::engine::{Chat, Writing, native_message};
+use crate::engine::{Chat, OwnSetting, Writing, native_message};
 use crate::http::{Failure, Request, Transport};
 use crate::report::ErrorCode;
 use crate::session::{Dialect, ModelAnswer, Turn, reply_of};
 
 /// Below this, the answers hardly differ, and the same answer every time says nothing about chance.
 const LEAST_TEMPERATURE: f64 = 0.4;
+/// Settings that can make every answer the same, the least value that does not, and what to use instead.
+const STEADY: [(&str, f64, f64); 3] =
+    [("temperature", LEAST_TEMPERATURE, LEAST_TEMPERATURE), ("top_k", 2.0, 40.0), ("top_p", 0.3, 0.95)];
+/// The most that an attempt may write if nothing is known about the answer.
+const MOST_TOKENS: u64 = 8192;
 /// Seeds from here on are used only to count.
 const FRESH_SEEDS: u32 = 1000;
 
@@ -29,12 +35,19 @@ pub(crate) struct Lab<'a> {
     pub runs: u32,
     /// Mistakes and answers that the variations are compared with.
     pub before: (u32, u32),
-    /// Whether to raise a temperature at which every answer is the same.
+    /// Whether to change the settings with which every answer is the same.
     pub varies: bool,
+    /// Settings of the server that have this effect, for requests without their own.
+    pub server: Vec<OwnSetting>,
+    /// Whether every attempt gets another number after the last message. For servers that give the same answer to the
+    /// same request whatever the settings are.
+    pub is_numbered: bool,
     /// Seeds that gave the mistake with the request as it was.
     pub seeds: Vec<u32>,
     /// The names that the server gave to its answers.
     pub ids: RefCell<Vec<Option<String>>>,
+    /// The answers since this was emptied.
+    pub said: RefCell<Vec<String>>,
     /// The answer to a request that the server refuses now, although it once answered it.
     pub refused: RefCell<Option<ModelAnswer>>,
     pub progress: &'a dyn Fn(Progress),
@@ -52,14 +65,17 @@ impl<'a> Lab<'a> {
             transport,
             path: turn.path.clone(),
             dialect,
-            enough: enough_for(turn.answer.as_ref()),
+            enough: turn.answer.as_ref().map_or(MOST_TOKENS, enough_for),
             model: turn.model().map(str::to_owned),
             mistake: Mistake::Text,
             runs,
             before: (0, 0),
             varies: false,
+            server: Vec::new(),
+            is_numbered: false,
             seeds: Vec::new(),
             ids: RefCell::default(),
+            said: RefCell::default(),
             refused: RefCell::default(),
             progress,
         }
@@ -71,7 +87,7 @@ impl<'a> Lab<'a> {
         let reply = self.transport.send(&request)?;
         let id = reply.json().and_then(|answer| Some(answer.get("id")?.as_str()?.to_owned()));
         self.ids.borrow_mut().push(id);
-        match reply.status {
+        let answer = match reply.status {
             401 | 403 => Err(Failure::new(ErrorCode::Unauthorized, "the server needs a valid API key")),
             503 => Err(Failure::new(ErrorCode::NotReady, "the server is busy or still loading the model")),
             status => reply_of(status, &reply.body).ok_or_else(|| {
@@ -81,7 +97,22 @@ impl<'a> Lab<'a> {
                     format!("the server refused the request with status {status} and gave no reason")
                 })
             }),
-        }
+        }?;
+        self.said.borrow_mut().push(format!("{} {:?}", answer.text, answer.calls));
+        Ok(answer)
+    }
+
+    /// The name of the answers since this was last emptied, if they all had the same.
+    pub fn only_id(&self) -> Option<String> {
+        let ids = self.ids.borrow();
+        let first = ids.first()?.clone()?;
+        (ids.len() > 1 && ids.iter().all(|id| id.as_ref() == Some(&first))).then_some(first)
+    }
+
+    /// Whether the server gave the same answer every time.
+    pub fn has_said_the_same(&self) -> bool {
+        let said = self.said.borrow();
+        said.len() > 1 && said.windows(2).all(|pair| matches!(pair, [one, other] if one == other))
     }
 
     /// How long the prompt for a request is, if the server says so.
@@ -110,7 +141,45 @@ impl<'a> Lab<'a> {
         }
     }
 
+    /// Whether the app itself uses Ollama's own API.
+    pub fn is_native(&self) -> bool {
+        self.dialect == Dialect::Ollama
+    }
+
+    /// Allows answers that are much longer than this one.
+    pub fn expect(&mut self, answer: &ModelAnswer) {
+        self.enough = enough_for(answer);
+    }
+
+    /// The request with a number that no other attempt has.
+    pub fn numbered(chat: &Chat, seed: u32) -> Chat {
+        with_more_to_say(chat, &format!(" ({})", u64::from(std::process::id()) * 10_000 + u64::from(seed)))
+    }
+
+    /// Whether the server gives the same answers whatever the seed is, even if it is asked for something random.
+    pub fn is_deterministic(&self, chat: &Chat) -> Result<bool, Failure> {
+        const TOKENS: u32 = 24;
+        let question = "Write a random number with 12 digits, and nothing else.";
+        let messages = vec![json!({"role": "user", "content": question})];
+        let mut chat = Chat { messages, tools: Vec::new(), ..chat.clone() };
+        self.limit(&mut chat, TOKENS);
+        let first = self.answer(&chat, 1)?;
+        for seed in 2..=3 {
+            if self.answer(&chat, seed)?.text != first.text {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     fn request(&self, chat: &Chat, seed: u32) -> Request {
+        if self.is_numbered {
+            return self.request_as_it_is(&Self::numbered(chat, seed), seed);
+        }
+        self.request_as_it_is(chat, seed)
+    }
+
+    fn request_as_it_is(&self, chat: &Chat, seed: u32) -> Request {
         // Only Ollama's own API accepts another context and all other settings.
         let is_native = self.dialect == Dialect::Ollama || chat.context.is_some() || !chat.own.is_empty();
         let mut body = chat.extra.clone();
@@ -131,9 +200,14 @@ impl<'a> Lab<'a> {
         }
         let place = if is_native { &mut options } else { &mut body };
         place.insert("seed".into(), json!(seed));
-        let is_low = place.get("temperature").and_then(Value::as_f64).is_some_and(is_low);
-        if self.varies && is_low {
-            place.insert("temperature".into(), json!(LEAST_TEMPERATURE));
+        if self.varies {
+            for (name, least, usual) in STEADY {
+                let sent = place.get(name).and_then(Value::as_f64);
+                let own = || self.server.iter().find(|setting| setting.name == name)?.value.as_f64();
+                if sent.or_else(own).is_some_and(|value| is_low(name, least, value)) {
+                    place.insert(name.into(), json!(usual));
+                }
+            }
         }
         shorten(place, if is_native { "num_predict" } else { "max_tokens" }, self.enough);
         if is_native {
@@ -150,9 +224,12 @@ impl<'a> Lab<'a> {
         Request::post(path, Value::Object(body))
     }
 
-    /// Whether the app asks for answers that are always the same.
-    pub fn is_steady(chat: &Chat) -> bool {
-        setting(chat, "temperature").is_some_and(is_low)
+    /// Whether the settings of the app or of the server lead to answers that are always the same.
+    pub fn is_steady(&self, chat: &Chat) -> bool {
+        STEADY.iter().any(|(name, least, _)| {
+            let own = || self.server.iter().find(|setting| setting.name == *name)?.value.as_f64();
+            setting(chat, name).or_else(own).is_some_and(|value| is_low(name, *least, value))
+        })
     }
 
     /// Whether the server now refuses a request that it once answered. That says nothing about the model.
@@ -270,12 +347,13 @@ impl<'a> Lab<'a> {
     }
 }
 
-fn setting(chat: &Chat, name: &str) -> Option<f64> {
-    chat.extra.get(name).or_else(|| chat.extra.get("options")?.get(name)).and_then(Value::as_f64)
+fn is_low(name: &str, least: f64, value: f64) -> bool {
+    // Zero switches the filters off, but not the temperature.
+    value < least && (name == "temperature" || value > 0.0)
 }
 
-fn is_low(temperature: f64) -> bool {
-    temperature < LEAST_TEMPERATURE
+fn setting(chat: &Chat, name: &str) -> Option<f64> {
+    chat.extra.get(name).or_else(|| chat.extra.get("options")?.get(name)).and_then(Value::as_f64)
 }
 
 /// Allows no more than `enough` tokens. Apps often allow more than anyone waits for, and a single answer that never
@@ -296,13 +374,16 @@ fn shorten(settings: &mut Map<String, Value>, name: &str, enough: u64) {
     }
 }
 
-/// Room for answers that are much longer than the recorded one. A token has about four letters.
-fn enough_for(answer: Option<&ModelAnswer>) -> u64 {
-    let letters = answer.map_or(0, |answer| {
-        let calls = answer.calls.iter().map(|call| call.arguments.len()).sum::<usize>();
-        answer.text.len() + answer.reasoning.len() + calls
-    });
-    (letters as u64).max(512)
+/// Room for answers that are twice as long as the recorded one, or much longer if that one was cut off.
+fn enough_for(answer: &ModelAnswer) -> u64 {
+    let calls = answer.calls.iter().map(|call| call.arguments.len()).sum::<usize>();
+    let letters = answer.text.len() + answer.reasoning.len() + calls;
+    // A token has about four letters if the server does not say how many it wrote.
+    let written = answer.pace.map_or(letters as u64 / 4, |pace| pace.written_tokens);
+    if answer.is_cut_off {
+        return (written * 8).clamp(2048, MOST_TOKENS);
+    }
+    (written * 2).clamp(512, MOST_TOKENS)
 }
 
 /// The settings of the chat completions API in the words of Ollama's own.
@@ -318,6 +399,13 @@ fn native_settings(settings: &Map<String, Value>) -> Map<String, Value> {
             }
             "temperature" | "top_p" | "stop" | "frequency_penalty" | "presence_penalty" => {
                 options.insert(key.clone(), value.clone());
+            }
+            // Without this, more than one thing would be different.
+            "response_format" => {
+                let schema = value.pointer("/json_schema/schema").cloned();
+                if value.get("type").is_some_and(|kind| kind != "text") {
+                    body.insert("format".into(), schema.unwrap_or_else(|| json!("json")));
+                }
             }
             _ => {}
         }

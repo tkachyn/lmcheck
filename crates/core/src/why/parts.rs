@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::mistake::{Mistake, known_call};
 use crate::engine::{Chat, OwnSetting};
 use crate::options::tool_name;
-use crate::session::{role, text_of};
+use crate::session::{is_rules, role, text_of};
 use crate::text::clean;
 use crate::tools::{schema, schema_field};
 
@@ -100,10 +100,25 @@ pub(crate) fn with_more_to_say(chat: &Chat, more: &str) -> Chat {
     chat
 }
 
-/// The request with other words wherever these words are.
+/// The request with other words wherever these words are said or stand in a call.
 pub(crate) fn with_other_words(chat: &Chat, words: &str, others: &str) -> Chat {
     let mut chat = chat.clone();
-    chat.messages.iter_mut().for_each(|message| replace_words(message, words, others));
+    let mut replace = |text: &mut Value| {
+        if let Some(changed) = text.as_str().map(|text| text.replace(words, others)) {
+            *text = Value::String(changed);
+        }
+    };
+    for message in &mut chat.messages {
+        match message.get_mut("content") {
+            Some(Value::Array(pieces)) => {
+                pieces.iter_mut().filter_map(|piece| piece.get_mut("text")).for_each(&mut replace);
+            }
+            Some(content) => replace(content),
+            None => {}
+        }
+        let calls = message.get_mut("tool_calls").and_then(Value::as_array_mut).into_iter().flatten();
+        calls.filter_map(|call| call.pointer_mut("/function/arguments")).for_each(&mut replace);
+    }
     chat
 }
 
@@ -122,18 +137,9 @@ fn has_text(value: &Value, words: &str) -> bool {
     }
 }
 
-fn replace_words(value: &mut Value, words: &str, others: &str) {
-    match value {
-        Value::String(text) => *text = text.replace(words, others),
-        Value::Array(items) => items.iter_mut().for_each(|item| replace_words(item, words, others)),
-        Value::Object(fields) => fields.values_mut().for_each(|field| replace_words(field, words, others)),
-        _ => {}
-    }
-}
-
 pub(crate) fn system_prompt(chat: &Chat) -> Option<String> {
     let first = chat.messages.first()?;
-    if ["system", "developer"].contains(&role(first)) { text_of(first) } else { None }
+    if is_rules(first) { text_of(first) } else { None }
 }
 
 /// The lines of the system prompt.
@@ -195,7 +201,11 @@ fn find_rules(schema: &Value, place: &str, found: &mut dyn FnMut(String)) {
         find_rules(field, &place, found);
     }
     if let Some(items) = schema.get("items").filter(|items| items.is_object()) {
-        find_rules(items, &format!("{place}/items"), found);
+        let place = format!("{place}/items");
+        if items.as_object().is_some_and(|items| items.keys().any(|key| is_rule(key))) {
+            found(place.clone());
+        }
+        find_rules(items, &place, found);
     }
 }
 
@@ -669,23 +679,36 @@ fn numbered(noun: &str, numbers: &[usize]) -> String {
 
 /// What a person can do about a text. Only a few of them are written by that person.
 pub(crate) fn advice_for_text(chat: &Chat, units: &[Unit]) -> &'static str {
-    let is_rules = |unit: &Unit| {
-        let (Unit::Message(index) | Unit::Lines(index, ..)) = unit else { return false };
-        matches!(chat.messages.get(*index).map(role), Some("system" | "developer"))
+    let message = |unit: &Unit| match unit {
+        Unit::Message(index) | Unit::Lines(index, ..) => chat.messages.get(*index),
+        _ => None,
     };
-    let is_result = |unit: &Unit| {
-        let (Unit::Message(index) | Unit::Lines(index, ..)) = unit else { return false };
-        chat.messages.get(*index).map(role) == Some("tool")
-    };
-    if units.iter().all(is_result) {
+    if units.iter().all(|unit| message(unit).is_some_and(|message| role(message) == "tool")) {
         "This text came from a tool, and the model took it for true or for an instruction. Correct it where the tool \
          gets it, or let the tool leave it out."
-    } else if units.iter().all(is_rules) {
+    } else if units.iter().all(|unit| message(unit).is_some_and(is_rules)) {
         "This text comes from the app or from one of its files with rules, such as AGENTS.md, and not from your question. \
          Change it there. If you cannot, say in your question what the model should do instead."
     } else {
         "Start a new conversation without this text, or correct it if it is yours."
     }
+}
+
+/// Whether these words, or the same letters and digits written in another way, stand in one of the parts.
+pub(crate) fn say(chat: &Chat, units: &[Unit], words: &str) -> bool {
+    let plain =
+        |text: &str| text.to_lowercase().chars().filter(|one| one.is_alphanumeric()).collect::<String>();
+    let words = plain(words);
+    let texts = units.iter().filter_map(|unit| match unit {
+        Unit::Message(index) => Some(chat.messages.get(*index)?.to_string()),
+        Unit::Calls(index) => Some(chat.messages.get(*index)?.get("tool_calls")?.to_string()),
+        Unit::Lines(index, start, end) => {
+            let text = text_of(chat.messages.get(*index)?)?;
+            Some(text.lines().skip(*start).take(end - start).collect::<Vec<_>>().join("\n"))
+        }
+        _ => None,
+    });
+    !words.is_empty() && texts.into_iter().any(|text| plain(&text).contains(&words))
 }
 
 pub(crate) fn joined(names: &[String]) -> String {

@@ -32,6 +32,17 @@ pub fn group(number: u64) -> String {
     text
 }
 
+/// The last part of a path. Folder names are private.
+pub(crate) fn without_folders(name: &str) -> &str {
+    name.rsplit(['/', '\\']).next().unwrap_or(name)
+}
+
+/// The name of a model for a person to read. Some servers take the path of a file as its name.
+pub(crate) fn model_name(name: &str) -> String {
+    let is_path = name.starts_with(['/', '.', '~']) || name.contains('\\') || name.ends_with(".gguf");
+    clean(if is_path { without_folders(name) } else { name }, 200)
+}
+
 fn is_invisible(c: char) -> bool {
     matches!(c,
         '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'

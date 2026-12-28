@@ -6,7 +6,7 @@ use super::{Engine, EngineChoice};
 use crate::http::{Failure, Reply, Request, Transport};
 use crate::options::Options;
 use crate::report::ErrorCode;
-use crate::text::clean;
+use crate::text::model_name;
 
 /// Recognises the engine and reads the facts that all checks share.
 pub(crate) fn detect<'a>(
@@ -45,7 +45,7 @@ pub(crate) fn detect_any<'a>(
     let is_other = |code| matches!(code, ErrorCode::UnknownEngine | ErrorCode::UnsupportedEngine);
     match detect(transport, options) {
         Err(failure) if options.engine == EngineChoice::Auto && is_other(failure.code) => {
-            Ok(Box::new(Compatible { model: options.model.as_deref().map(|model| clean(model, 200)) }))
+            Ok(Box::new(Compatible { model: options.model.as_deref().map(model_name) }))
         }
         found => found,
     }

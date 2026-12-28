@@ -8,13 +8,14 @@ use super::mistake::{Mistake, is_tool};
 use super::parts::{self, Rule, RuleKind, Unit};
 use super::search::minimise;
 use super::{CauseKind, added, formats};
+use crate::account::with_other_texts;
 use crate::checks::contains_call;
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
 use crate::session::history::{Original, first_new_text, only_earlier, original, similar_word};
-use crate::session::{role, text_of};
+use crate::session::{has_images, is_rules, text_of};
 use crate::text::{clean, without_thoughts};
 use crate::tools::unusual_field;
 
@@ -55,7 +56,7 @@ impl Investigation<'_> {
         }
         let summary = format!(
             "The words that you expected were in the conversation until request {turn}, but this request does not have \
-             them any more. Your app left them out or changed them."
+             them any more."
         );
         let quote = clean(&text, 160);
         let change = format!("With the text of request {turn} that had the expected words");
@@ -180,6 +181,19 @@ impl Investigation<'_> {
         let settings = self.engine.own_settings().into_iter().filter(|setting| !is_sent(&setting.name));
         let units: Vec<_> = settings.map(Unit::OwnSetting).collect();
         let Some(found) = self.search_all(units, "the server's own settings")? else { return Ok(false) };
+        if !self.lab.is_native()
+            && found.iter().any(|unit| matches!(unit, Unit::OwnSetting(own) if own.is_native))
+        {
+            // The attempts went to another API of the server, so that alone must not make the difference.
+            let own = found.iter().filter_map(|unit| match unit {
+                Unit::OwnSetting(own) => Some((own.name.clone(), own.value.clone())),
+                _ => None,
+            });
+            let same = Chat { own: own.collect(), ..self.chat.clone() };
+            if self.lab.may_help(&same, "With the same settings, sent with the request")? {
+                return Ok(false);
+            }
+        }
         let values = found.iter().filter_map(|unit| match unit {
             Unit::OwnSetting(setting) => Some(format!("\"{}\": {}", setting.name, setting.neutral)),
             _ => None,
@@ -204,8 +218,8 @@ impl Investigation<'_> {
     /// Servers let the model write only what the definition of a tool allows, and a wrong definition forbids the right
     /// value.
     pub(super) fn search_rules(&mut self) -> Result<bool, Failure> {
-        // Without the definition, arguments that break it would look right.
-        if matches!(self.lab.mistake, Mistake::BadArguments { .. }) {
+        // Without the definition, arguments that break it would look right. So only words that the person knows count.
+        if !matches!(self.lab.mistake, Mistake::Lacks(_) | Mistake::Contains(_)) {
             return Ok(false);
         }
         let Some(found) =
@@ -217,8 +231,7 @@ impl Investigation<'_> {
         let (summary, text) = match only {
             Some(Rule { argument, kind: RuleKind::Type(name) }) => (
                 format!(
-                    "Your app says that {argument} is {name}. The model keeps to that, so it cannot give the right \
-                     value."
+                    "Your app says that {argument} is {name}, and that keeps the model from the right value."
                 ),
                 if ["an integer", "a number"].contains(&name) {
                     "Correct the type in the definition of the tool that the app sends. Codes that can begin with 0 \
@@ -229,8 +242,7 @@ impl Investigation<'_> {
             ),
             Some(Rule { argument, kind: RuleKind::Values }) => (
                 format!(
-                    "Your app allows only some values for {argument}. The model keeps to that, and the right one is \
-                     not among them."
+                    "Your app allows only some values for {argument}, and that keeps the model from the right one."
                 ),
                 "Add the missing value to the list in the definition of the tool that the app sends.",
             ),
@@ -275,13 +287,17 @@ impl Investigation<'_> {
         } else {
             ("", "In the app, say in the result of each tool what it is for.")
         };
-        let summary = format!("The model takes the results of tools for each other.{order}");
+        let summary = format!("The model does not see which result belongs to which call of a tool.{order}");
         self.conclude(CauseKind::Conversation, summary, advice(FixKind::Request, text, true));
         Ok(true)
     }
 
     /// Looks for the mistake in what the model writes before the server turns it into an answer.
+    /// Nothing if the server gives the model more than text, because then the prompt alone is another request.
     pub(super) fn judge_of_text(&self) -> Option<IsFine> {
+        if has_images(&self.chat.messages) {
+            return None;
+        }
         let tools: Vec<_> = self.chat.tools.iter().filter_map(tool_name).map(str::to_owned).collect();
         let contains = |text: &str, words: &str| text.to_lowercase().contains(&words.to_lowercase());
         Some(match self.lab.mistake.clone() {
@@ -313,27 +329,37 @@ impl Investigation<'_> {
         let Ok(shown) = self.engine.render(&self.chat)? else { return Ok(false) };
         let Some(format) = formats::unused(self.engine, &shown)? else { return Ok(false) };
         let prompt = format.write(&self.chat);
-        let fails = |seed: u32| {
-            let written = self.engine.write(&prompt, &self.lab.writing(&self.chat, seed))?;
-            Ok(!written.is_ok_and(|text| is_fine(without_thoughts(&prompt, &text))))
-        };
+        let fails = |seed: u32| self.writes_badly(&prompt, seed, &is_fine);
         let change = format!("With the conversation in the {} format, which the model knows", format.name);
         let summary = format!(
             "The chat template on the server is for another model. This model was trained with the {} format, and the \
              server does not use it.",
             format.name
         );
-        if !self.lab.may_help_with(&change, &fails)? {
-            self.result.also.push(summary);
+        if !self.lab.may_help_with(&change, &fails)? || self.helps_to_explain_tools()? {
             return Ok(false);
         }
         let counts = self.lab.count_with(&change, fails)?;
         if !self.judge(change, counts) {
-            self.result.also.push(summary);
             return Ok(false);
         }
         self.conclude(CauseKind::WrongFormat, summary, self.engine.fix(&Remedy::CorrectTemplate));
         Ok(true)
+    }
+
+    /// Whether a sentence on how to call a tool is enough. Then the form of the conversation is not what matters.
+    fn helps_to_explain_tools(&self) -> Result<bool, Failure> {
+        let words = formats::tools_in_words(&self.chat);
+        let Some(chat) = words.and_then(|words| into_last_message(&self.chat, &[words])) else {
+            return Ok(false);
+        };
+        self.lab.may_help(&chat, "With the tools explained in the last message")
+    }
+
+    /// Lets the model go on with a prompt, and tells whether that has the mistake.
+    pub(super) fn writes_badly(&self, prompt: &str, seed: u32, is_fine: &IsFine) -> Result<bool, Failure> {
+        let written = self.engine.write(prompt, &self.lab.writing(&self.chat, seed))?;
+        Ok(!written.is_ok_and(|text| is_fine(without_thoughts(prompt, &text))))
     }
 
     /// Leaves out what the chat template says by itself.
@@ -343,15 +369,18 @@ impl Investigation<'_> {
             return Ok(false);
         }
         let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
-        let added = added::lines(&prompt, &self.chat);
+        // Servers can refuse other names, but not other texts.
+        let mut other = self.engine.render(&with_other_texts(&self.chat, false))?;
+        if other.is_err() {
+            other = self.engine.render(&with_other_texts(&self.chat, true))?;
+        }
+        let Ok(other) = other else { return Ok(false) };
+        let added = added::lines(&prompt, &other, &self.chat);
         if added.is_empty() {
             return Ok(false);
         }
-        let fails = |lines: &[usize], seed: u32| {
-            let prompt = added::without(&prompt, lines);
-            let written = self.engine.write(&prompt, &self.lab.writing(&self.chat, seed))?;
-            Ok(!written.is_ok_and(|text| is_fine(without_thoughts(&prompt, &text))))
-        };
+        let fails =
+            |lines: &[usize], seed: u32| self.writes_badly(&added::without(&prompt, lines), seed, &is_fine);
         let is_gone = |lines: &[usize]| {
             let change = if lines.is_empty() {
                 "The prompt without a chat API"
@@ -361,7 +390,10 @@ impl Investigation<'_> {
             self.lab.may_help_with(change, &|seed| fails(lines, seed))
         };
         // The answers to the bare prompt can be better for another reason.
-        if is_gone(&[])? || !is_gone(&added)? {
+        if is_gone(&[])? {
+            return Ok(false);
+        }
+        if !is_gone(&added)? {
             self.stays_without("the text that the chat template adds");
             return Ok(false);
         }
@@ -393,9 +425,8 @@ impl Investigation<'_> {
 /// The messages with the system prompt that the app sent before it changed the conversation.
 fn with_old_rules(chat: &Chat, original: Option<&Original>) -> Vec<Value> {
     let mut messages = chat.messages.clone();
-    let is_rules = |message: &&Value| matches!(role(message), "system" | "developer");
-    let old = original.and_then(|original| original.messages.iter().find(is_rules));
-    let new = messages.iter_mut().find(|message| is_rules(&&**message));
+    let old = original.and_then(|original| original.messages.iter().find(|message| is_rules(message)));
+    let new = messages.iter_mut().find(|message| is_rules(message));
     if let Some((new, old)) = new.zip(old) {
         new.clone_from(old);
     }

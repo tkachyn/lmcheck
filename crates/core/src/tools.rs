@@ -13,8 +13,13 @@ pub(crate) fn schema_field(tool: &Value) -> Option<&str> {
     if function.contains_key(USUAL) {
         return Some(USUAL);
     }
-    let is_schema = |field: &Value| field.get("properties").is_some_and(Value::is_object);
-    function.iter().find(|(_, field)| is_schema(field)).map(|(name, _)| name.as_str())
+    let is_schema = |name: &str, field: &Value| {
+        let name = name.to_lowercase();
+        // Some tools also say what their result looks like.
+        let is_result = ["output", "response", "return", "result"].iter().any(|word| name.contains(word));
+        !is_result && field.get("properties").is_some_and(Value::is_object)
+    };
+    function.iter().find(|(name, field)| is_schema(name, field)).map(|(name, _)| name.as_str())
 }
 
 /// What the tool takes, whatever the app calls it.
@@ -67,5 +72,6 @@ mod tests {
     #[test]
     fn a_tool_without_arguments_has_no_schema() {
         assert_eq!(schema_field(&json!({"function": {"name": "now", "extra": {"a": 1}}})), None);
+        assert_eq!(schema_field(&tool("outputSchema")), None);
     }
 }

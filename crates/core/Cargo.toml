@@ -33,6 +33,10 @@ path = "../../tests/broken_replies.rs"
 name = "why"
 path = "../../tests/why.rs"
 
+[[test]]
+name = "false_causes"
+path = "../../tests/false_causes.rs"
+
 [[example]]
 name = "schema"
 path = "../../schema/generate.rs"

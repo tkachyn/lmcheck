@@ -653,7 +653,19 @@ pub(crate) fn native_message(message: &Value) -> Value {
 mod tests {
     use serde_json::json;
 
-    use super::{configured_context, is_cloud_model, is_same_model, native_message};
+    use super::{configured_context, is_cloud_model, is_same_model, native_message, next_larger};
+
+    #[test]
+    fn a_larger_file_is_not_always_a_larger_model() {
+        let model = |name: &str, size: u64, parameters: &str| json!({"name": name, "size": size, "details": {"parameter_size": parameters}});
+        let fp16 = model("qwen3:4b-fp16", 8_000, "4.0B");
+        let list = json!({"models": [model("qwen3:4b", 2_500, "4.0B"), fp16.clone(), model("qwen3:14b", 9_300, "14.8B")]});
+        assert_eq!(next_larger(&list, "qwen3:4b").as_deref(), Some("qwen3:14b"));
+        assert_eq!(next_larger(&json!({"models": [model("qwen3:4b", 2_500, "4.0B"), fp16]}), "qwen3:4b"), None);
+        // Older versions do not say how many parameters there are.
+        let old = json!({"models": [{"name": "small", "size": 2}, {"name": "large", "size": 5}]});
+        assert_eq!(next_larger(&old, "small").as_deref(), Some("large"));
+    }
 
     #[test]
     fn recognises_a_model_by_its_short_name() {

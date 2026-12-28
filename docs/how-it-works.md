@@ -21,11 +21,19 @@ lmcheck counts: it lets the model answer several times before and after each cha
    that an answer in words is allowed. Then it asks the model to call a tool, because a change after which no tool is
    called any more would be no fix.
 7. **Confirm.** What the search has found is counted once more, and only that count is shown.
+8. **Try to prove itself wrong.** A mistake can go away for other reasons than the change:
+   - A greeting or a word of thanks in the question must not be enough to end it. Otherwise the model is undecided, and
+     any change would look like the cause.
+   - Leaving out another part of the same size must not be enough either. If it is, and a text that says nothing is as
+     bad as the part that was left out, the conversation is simply too long for the model.
+   - The unchanged request, sent once more at the end, must still go wrong.
+   - A row of a table is not wrong because the model took its answer from there. If the right answer is in another row
+     of the same table, lmcheck says that the two were mixed up, and goes on searching.
 
 A change counts only if a difference that large would come up by luck in less than 1 of 100 cases (Fisher's exact
-test, one-sided). 5 wrong answers of 5 against 0 of 5 is enough. If a change helps, but not every time, it gets up to
-twice as many answers: 5 of 5 against 2 of 10 is enough, against 3 of 10 is not. A change that only replaces one
-mistake by another does not count.
+test, one-sided). 5 wrong answers of 5 against 0 of 5 is enough. If a change helps, but not every time, it gets
+twice as many answers: 5 of 5 against 2 of 10 is enough, against 3 of 10 is not. In between, the count is not looked at,
+because every look would be another chance for luck. A change that only replaces one mistake by another does not count.
 
 ## What to keep in mind
 

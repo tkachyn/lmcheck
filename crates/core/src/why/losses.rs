@@ -242,9 +242,15 @@ impl<'a> Losses<'a> {
         if self.lost_parts().any(|part| part.role == Role::User && part.message() == question) {
             names.push("your question".to_owned());
         }
-        let has = |wanted: fn(Role) -> bool| self.lost_parts().any(|part| wanted(part.role));
-        if has(|role| role == Role::System) {
+        let rules = self.lost_parts().filter(|part| part.role == Role::System).map(Part::message);
+        let rules: Vec<_> = rules.collect();
+        // Some templates take instructions only from the first message.
+        let later: Vec<_> = rules.iter().flatten().filter(|message| **message > 0).collect();
+        if rules.iter().any(|message| message.is_none_or(|message| message == 0)) {
             names.push("your system prompt".to_owned());
+        }
+        if let Some(first) = later.first() {
+            names.push(format!("message {} of {}, a later system prompt,", *first + 1, self.messages));
         }
         let mut messages: Vec<usize> =
             self.lost_parts().filter(|part| part.role != Role::System).filter_map(Part::message).collect();

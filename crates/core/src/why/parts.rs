@@ -581,6 +581,7 @@ pub(crate) fn name_of_message(chat: &Chat, index: usize) -> String {
     let Some(message) = chat.messages.get(index) else { return "a message".to_owned() };
     let number = index + 1;
     match role(message) {
+        "system" | "developer" if index > 0 => format!("message {number}, a later system prompt"),
         "system" | "developer" => "the system prompt".to_owned(),
         "user" if question(chat) == Some(index) => "the last message of the user".to_owned(),
         "user" => format!("message {number}, from the user"),

@@ -48,6 +48,33 @@ fn tools_that_never_arrive_are_the_cause() {
 }
 
 #[test]
+fn instructions_that_come_later_are_not_called_the_system_prompt() {
+    let template = |body: &Value| {
+        let mut body = body.clone();
+        let messages = body["messages"].as_array_mut().unwrap();
+        let mut index = 0;
+        messages.retain(|message| {
+            index += 1;
+            index == 1 || message["role"] != "system"
+        });
+        healthy(&body)
+    };
+    let server = FakeServer::llama_server(template, |prompt, _| {
+        text(if prompt.contains("costs 49") { "It is 49 EUR." } else { "It is 20 EUR." })
+    });
+    let request = json!({"messages": [
+        {"role": "system", "content": "Be kind."}, {"role": "user", "content": "Hi."},
+        {"role": "assistant", "content": "Hello."}, {"role": "system", "content": "A month costs 49 EUR."},
+        {"role": "user", "content": "What is the price?"}
+    ]});
+    let explanation =
+        ask(&server, request, &Question { expected: Some("49".to_owned()), ..default_question() });
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::NeverArrived);
+    assert!(summary.starts_with("Message 4 of 5, a later system prompt, never"), "{summary}");
+}
+
+#[test]
 fn a_server_that_only_counts_its_tokens_is_enough_to_see_a_loss() {
     let server = FakeServer::other(forgetful, reads_if_it_can);
     let explanation = ask(&server, careful_request(), &default_question());

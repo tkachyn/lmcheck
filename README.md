@@ -136,7 +136,16 @@ lmcheck 11434 --model qwen3:4b --deep     # Ollama
 ```
 
 Without a recorded session, lmcheck looks for [19 known faults](docs/checks.md) of a server, such as a template that
-loses your tools. [Apps and scripts](docs/integrate.md) can read the result as JSON.
+loses your tools.
+
+## In your own app
+
+An app can start lmcheck itself, for example when a person reports a wrong answer. It passes on the request that it sent,
+and gets the cause, the numbers and the fix as JSON, in a [format that stays the same](docs/integrate.md):
+
+```sh
+lmcheck why request.json --server 11434 --expected Paris --format json
+```
 
 ## Your data
 

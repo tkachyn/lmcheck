@@ -63,5 +63,51 @@ A run ends after about 30 seconds at the latest. `--timeout-ms` limits every req
 For JavaScript and TypeScript there is a [wrapper](../packages/npm), and for OpenCode a [plugin](../packages/opencode) that
 warns when the selected local model is set up wrong. Both will be available with the first release.
 
-`lmcheck why SESSION --format json` gives the result of a search in the same way, described by [another JSON
-schema](../schema/why.v1.json). Its exit code is 0 if the search was completed, whatever it found, and 2 if not.
+## Why an answer was wrong
+
+An app that has the request of a wrong answer can have the reason looked for. It writes the request to a file, exactly as
+it sent it to `/v1/chat/completions`, and starts:
+
+```sh
+lmcheck why request.json --server http://127.0.0.1:8080 --expected 02139 --minutes 5 --format json
+```
+
+`--expected` or `--wrong` tells right answers from wrong ones. Leave both out if the mistake can be seen in the answer
+itself, such as a call of a tool that does not exist. For the [request in the examples](../examples/zip-code.json), the
+result contains this:
+
+```json
+{
+  "mistake": { "id": "lacks-words", "summary": "did not write the words that were expected" },
+  "cause": {
+    "kind": "tools",
+    "summary": "Your app says that zip_code of find_shop is an integer, and that keeps the model from the right value."
+  },
+  "trials": [
+    { "change": "As your app sent it", "answers": 2, "mistakes": 2 },
+    { "change": "The same, with other harmless words at the end each time", "answers": 5, "mistakes": 5 },
+    { "change": "With zip_code of find_shop as a string", "answers": 5, "mistakes": 0 },
+    { "change": "As your app sent it, once more", "answers": 1, "mistakes": 1 }
+  ],
+  "fix": {
+    "kind": "request",
+    "summary": "Make it a string in the definition of the tool that the app sends. Codes that can begin with 0 are no numbers.",
+    "tried": true
+  }
+}
+```
+
+- The model has to answer many times, so this takes minutes and keeps the server busy. Start it only if a person asks.
+- `cause` is `null` if no cause was found. If there is a `fix` with `tried` nevertheless, that change helped, but it is not
+  known why.
+- `cause.summary` can name tools, parameters and settings, but never quotes the conversation.
+- The exit code is 0 if the search was completed, whatever it found, and 2 if not. `error` then says why, and the other
+  fields hold what was known by then.
+
+The format has [its own JSON schema](../schema/why.v1.json).
+
+## What stays the same
+
+The two JSON formats, the exit codes and the options on this page. Within a version of a format, fields and values are
+only added. The text for people can change at any time, so do not read it with a program. The Rust crate `lmcheck-core`
+is there for the program and can change with every version.

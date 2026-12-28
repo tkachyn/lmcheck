@@ -11,7 +11,7 @@ use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::FixKind;
-use crate::session::{is_rules, text_of};
+use crate::session::{is_rules, role, text_of};
 use crate::text::{clean, mentions};
 
 const FILL_IN: &str = "Look why the app does not replace this placeholder before it sends the request.";
@@ -77,6 +77,74 @@ impl Investigation<'_> {
         }
         self.result.also.push(summary);
         Ok(false)
+    }
+
+    /// Whether a part of the prompt has only a heading, such as a context without a document in it.
+    pub(super) fn has_empty_part(&mut self) -> Result<bool, Failure> {
+        let Mistake::Lacks(words) = self.lab.mistake.clone() else { return Ok(false) };
+        if is_tool(&self.chat, &words) || parts::has_words(&self.chat, &words) {
+            return Ok(false);
+        }
+        let question = parts::question(&self.chat);
+        let messages = self.chat.messages.iter().enumerate();
+        let mut written = messages.filter(|(index, message)| is_rules(message) || Some(*index) == question);
+        let found = written.find_map(|(index, message)| Some((index, empty_part(&text_of(message)?)?)));
+        let Some((index, line)) = found else { return Ok(false) };
+        let summary = format!(
+            "Line {} of {} announces something, and nothing follows. What you expected is nowhere in the request.",
+            line + 1,
+            parts::name_of_message(&self.chat, index)
+        );
+        let mut chat = self.chat.clone();
+        if let Some(message) = chat.messages.get_mut(index) {
+            let text = text_of(message).unwrap_or_default();
+            let lines = text.lines().enumerate().flat_map(|(at, text)| {
+                [Some(text), (at == line).then_some(words.as_str())].into_iter().flatten()
+            });
+            parts::set_text(message, &lines.collect::<Vec<_>>().join("\n"));
+        }
+        // A number can also be the result of a calculation, and then this would only give it away.
+        let can_be_calculated = words.chars().any(|letter| letter.is_ascii_digit())
+            && question.and_then(|index| text_of(self.chat.messages.get(index)?)).is_some_and(|text| {
+                text.split(|letter: char| !letter.is_ascii_digit()).filter(|part| !part.is_empty()).count()
+                    > 1
+            });
+        if can_be_calculated
+            || !self.try_change(&chat, "With what you expected in the empty part".to_owned())?
+        {
+            self.result.also.push(summary);
+            return Ok(false);
+        }
+        let text = "Look why the app left this part empty. A search in documents may have found nothing, for example.";
+        self.conclude(CauseKind::Conversation, summary, advice(FixKind::Request, text, false));
+        self.is_only_likely();
+        Ok(true)
+    }
+
+    /// Whether the conversation ends with an answer of the model, so that nobody has asked for what the person expected.
+    pub(super) fn has_no_question(&mut self) -> bool {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return false };
+        let Some(last) = self.chat.messages.last().filter(|message| role(message) == "assistant") else {
+            return false;
+        };
+        // Some apps write the beginning of the answer themselves. That is no whole sentence.
+        let is_whole = text_of(last).is_some_and(|text| text.trim_end().ends_with(['.', '!', '?', '。']));
+        if !is_whole || last.get("tool_calls").is_some() || parts::has_words(&self.chat, words) {
+            return false;
+        }
+        self.conclude(
+            CauseKind::Conversation,
+            "The last message of the request is an answer of the model, and no question comes after it. What you expected \
+             is nowhere in the request."
+                .to_owned(),
+            advice(
+                FixKind::Request,
+                "Look why the app did not send the last message of the user, or sent it in another request.",
+                false,
+            ),
+        );
+        self.is_only_likely();
+        true
     }
 
     /// Whether the model had to make up a value, because nothing says which ones there are. It knows the right one as soon as
@@ -185,13 +253,13 @@ impl Investigation<'_> {
             return Ok(false);
         }
         let what = if description.trim().is_empty() {
-            "has no description".to_owned()
+            "it has no description"
         } else {
-            format!("is described only as \"{}\"", clean(&description, 80))
+            "its description says no more than its name or its address"
         };
         self.conclude(
             CauseKind::Tools,
-            format!("The model cannot know what the tool {name} is for: it {what}."),
+            format!("The model cannot know what the tool {name} is for: {what}."),
             advice(FixKind::Request, "Write into the descriptions of the tools what each one is for.", true),
         );
         // The description that was tried speaks of this very question, which is more than an app can say.
@@ -257,6 +325,43 @@ fn placeholder(text: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The first line that is a heading or a tag for something that is not there.
+fn empty_part(text: &str) -> Option<usize> {
+    /// A longer line is a sentence.
+    const LONGEST: usize = 60;
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let level = |line: &str| line.chars().take_while(|letter| *letter == '#').count();
+    let mut is_code = false;
+    for (at, line) in lines.iter().enumerate() {
+        is_code ^= line.starts_with("```");
+        if is_code || line.is_empty() || line.chars().count() > LONGEST {
+            continue;
+        }
+        let next = lines.iter().skip(at + 1).find(|line| !line.is_empty());
+        let is_empty = if let Some(tag) = line.strip_prefix('<') {
+            let name = tag.split(|letter: char| !(letter.is_alphanumeric() || "_-".contains(letter))).next();
+            name.filter(|name| !name.is_empty()).is_some_and(|name| {
+                let end = format!("</{name}>");
+                next.is_some_and(|next| *next == end) && line.ends_with('>') || is_pair(line, &end)
+            })
+        } else if level(line) > 0 {
+            next.is_none_or(|next| (1..=level(line)).contains(&level(next)))
+        } else {
+            line.ends_with(':') && next.is_none_or(|next| level(next) > 0)
+        };
+        if is_empty {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// Whether a line is a tag and its end with nothing between them.
+fn is_pair(line: &str, end: &str) -> bool {
+    line.strip_suffix(end)
+        .is_some_and(|start| start.ends_with('>') && !start.trim_end_matches('>').contains('>'))
 }
 
 /// Whether these words are a name of which at least a part is nowhere in the request. Then nobody could work it out.
@@ -349,7 +454,7 @@ pub(super) fn contradicts(right: &str, other: &str, words: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{contradicts, day_before, filling, placeholder, says_nothing};
+    use super::{contradicts, day_before, empty_part, filling, placeholder, says_nothing};
 
     #[test]
     fn finds_what_a_program_did_not_fill_in() {
@@ -375,6 +480,23 @@ mod tests {
         assert_eq!(filling("{{CURRENT_WEEKDAY}}", "2026-11-17"), "Tuesday");
         assert_eq!(filling("{{day}}", "2024-02-29"), "Thursday");
         assert_eq!(filling("{{TODAY}}", "2026-11-17"), "2026-11-17");
+    }
+
+    #[test]
+    fn sees_a_part_with_nothing_in_it() {
+        for (text, line) in [
+            ("Answer from the context.\n<context>\n</context>\nBe short.", Some(1)),
+            ("Hi\n<context id=\"1\"></context>", Some(1)),
+            ("### Task\nAnswer.\n### Context\n\n### Style\nShort.", Some(2)),
+            ("Use only this:\nDocuments:\n", Some(1)),
+            ("# Rules\n## Style\nShort.", None),
+            ("Reply in this form:\n- name\n- age", None),
+            ("<context>\nThe shop opens at 9.\n</context>", None),
+            ("```\n# a\n# b\n```", None),
+            ("Use <br></br> between lines.", None),
+        ] {
+            assert_eq!(empty_part(text), line, "{text}");
+        }
     }
 
     #[test]

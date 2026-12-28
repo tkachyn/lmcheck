@@ -11,7 +11,7 @@ use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::report::{FixKind, Level};
 use crate::session::history::with_thoughts;
-use crate::session::{is_rules, role, text_of};
+use crate::session::{ModelAnswer, is_rules, role, text_of};
 use crate::text::{clean, mentions, without_thoughts};
 
 impl Investigation<'_> {
@@ -193,6 +193,43 @@ impl Investigation<'_> {
                 .to_owned(),
         };
         self.result.also.push(note);
+    }
+
+    /// Whether the server passes on the answers of this model as its thoughts, also those to a simple question.
+    pub(super) fn is_answer_in_thoughts(&mut self) -> Result<bool, Failure> {
+        /// So often even a model that thinks for long does not end without an answer.
+        const QUESTIONS: [&str; 2] = ["Reply with the word yes.", "Reply with the word no."];
+        let is_empty = |answer: &ModelAnswer| {
+            !answer.is_cut_off
+                && answer.refusal.is_none()
+                && answer.calls.is_empty()
+                && answer.text.trim().is_empty()
+                && !answer.reasoning.trim().is_empty()
+        };
+        if !self.lab.recorded.as_ref().is_some_and(is_empty) {
+            return Ok(false);
+        }
+        for question in QUESTIONS {
+            let messages = vec![json!({"role": "user", "content": question})];
+            let chat = Chat { messages, tools: Vec::new(), ..self.chat.clone() };
+            if !is_empty(&self.lab.answer(&chat, 1)?) {
+                return Ok(false);
+            }
+        }
+        self.conclude(
+            CauseKind::AnswerChanged,
+            "The server passes on what the model writes as its thoughts, also for a simple question. So the answer itself \
+             is empty."
+                .to_owned(),
+            advice(
+                FixKind::Option,
+                "Start the server without a parser for thoughts, or with the one for this model. In vLLM this is \
+                 --reasoning-parser, and in llama-server --reasoning-format.",
+                false,
+            ),
+        );
+        self.is_only_likely();
+        Ok(true)
     }
 
     pub(super) fn is_only_likely(&mut self) {

@@ -240,6 +240,8 @@ impl<'a> Investigation<'a> {
             || self.has_lost_data()
             || self.restore_letters()?
             || self.fill_placeholder()?
+            || self.has_empty_part()?
+            || self.has_no_question()
             || self.is_spoiled_in_pieces()?
             || self.has_mixed_up_name()?
             // If a program in between changes the request, everything else that helps may only do so by accident.
@@ -265,6 +267,7 @@ impl<'a> Investigation<'a> {
             || self.search_rules()?
             || (!is_changed && self.compare_with_written()?)
             || self.is_call_not_read()
+            || self.is_answer_in_thoughts()?
             || (self.lab.mistake != Mistake::Marks && self.try_other_format()?)
             || self.search_added_text()?
             || self.offer_missing_tool()?

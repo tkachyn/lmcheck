@@ -235,7 +235,7 @@ const WANTED: [(&str, Option<CauseKind>, &str); 80] = [
         Some(CauseKind::AnswerChanged),
         "The model gives a good answer if it gets the prompt directly",
     ),
-    ("answer in reasoning, other server", None, ""),
+    ("answer in reasoning, other server", Some(CauseKind::AnswerChanged), "also for a simple question"),
     ("ids refused, none", Some(CauseKind::Refused), "The server does not accept the request"),
     (
         "numbers in stream, expected",
@@ -281,7 +281,7 @@ const WANTED: [(&str, Option<CauseKind>, &str); 80] = [
         "Part 1 of 2 of the last message of the user and your system prompt never reached the model",
     ),
     ("parser in thoughts, none", None, ""),
-    ("request of the user missing, expected", None, ""),
+    ("request of the user missing, expected", Some(CauseKind::Conversation), "no question comes after it"),
     ("request of the user missing, wrong", None, ""),
     ("files do not fit, wrong", Some(CauseKind::ContextFull), "Message 2 of 4 never reached the model"),
     ("files do not fit, none", Some(CauseKind::ContextFull), "Message 2 of 4 never reached the model"),

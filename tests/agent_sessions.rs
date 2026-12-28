@@ -478,7 +478,7 @@ fn a_tool_that_nobody_describes_or_that_lost_its_values_is_to_blame() {
     let explanation = ask(&server, &request, &recorded, &expected("api_v1_records_get"));
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Tools);
-    assert!(summary.contains("described only as \"GET /api/v1/records\""), "{summary}");
+    assert!(summary.contains("says no more than its name"), "{summary}");
 
     let server = FakeServer::llama_server(healthy, |prompt, _| {
         // It likes its own name better, and would write the right one into any field that asks for it.
@@ -639,4 +639,22 @@ fn letters_that_got_garbled_are_found() {
     let summary = cause(&explanation).1;
     assert!(summary.contains("the result of read, with \"Ã¼\" in place of \"ü\""), "{summary}");
     assert!(explanation.fix.unwrap().tried);
+}
+
+#[test]
+fn a_part_of_the_prompt_with_nothing_in_it_is_found() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("60 pounds") { "Up to 60 pounds." } else { "I could not find it." })
+    });
+    let rules = "Use only the context.\n<context>\n</context>\nBe short.";
+    let explain = |question: &str| {
+        let request = agent(rules, question, Vec::new());
+        ask(&server, &request, &text("I could not find it."), &expected("60 pounds"))
+    };
+    let explanation = explain("How much for meals per day?");
+    assert_eq!(explanation.cause.as_ref().unwrap().level, Level::Likely);
+    assert!(cause(&explanation).1.contains("Line 2 of the system prompt announces something"));
+    // This one could be calculated.
+    let explanation = explain("I had 2 meals of 30 pounds. How much is that?");
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
 }

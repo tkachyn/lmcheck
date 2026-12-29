@@ -189,7 +189,11 @@ fn turn_at(server: &FakeServer, path: &str, request: Value) -> Turn {
 
 /// What `why` has to say about each of them: the kind of the cause and words from its summary, or that it cannot tell.
 const WANTED: [(&str, Option<CauseKind>, &str); 80] = [
-    ("collate drops calls, none", None, ""),
+    (
+        "collate drops calls, none",
+        Some(CauseKind::Conversation),
+        "The results of tools do not stand directly after the calls that they belong to",
+    ),
     (
         "tools vanish after results, expected",
         Some(CauseKind::NeverArrived),

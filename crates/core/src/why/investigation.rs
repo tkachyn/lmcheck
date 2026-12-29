@@ -205,6 +205,7 @@ impl<'a> Investigation<'a> {
             || self.try_usual_field()?
             || self.restore_thoughts()?
             || self.take_out_thoughts()?
+            || self.repair_form()?
             || self.try_without_empty_texts()?
             || self.search_settings()?
             || self.search_own_settings()?
@@ -230,6 +231,7 @@ impl<'a> Investigation<'a> {
             || self.restore_history()?
             || self.restore_thoughts()?
             || self.take_out_thoughts()?
+            || self.repair_form()?
             || self.restore_own_rules()?
             || self.search_settings()?
             || (self.is_very_small() && self.is_damaged()?)
@@ -271,6 +273,7 @@ impl<'a> Investigation<'a> {
             || self.restore_history()?
             || self.restore_thoughts()?
             || self.take_out_thoughts()?
+            || self.repair_form()?
             || self.try_without_empty_texts()?
             || self.restore_own_rules()?
             || self.search_settings()?

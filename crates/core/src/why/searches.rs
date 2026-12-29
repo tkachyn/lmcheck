@@ -220,8 +220,8 @@ impl Investigation<'_> {
 
     pub(super) fn search_settings(&mut self) -> Result<bool, Failure> {
         let mut settings = parts::settings(&self.chat);
-        if self.lab.mistake == Mistake::Marks {
-            // The limit only ends an answer that would go on forever.
+        if self.lab.mistake == Mistake::Marks || self.lab.mistake.unwanted_words().is_some() {
+            // The limit only ends the answer, which would get more of what is wrong without it.
             settings.retain(|unit| parts::limit(&self.chat, std::slice::from_ref(unit)).is_none());
         }
         if settings.is_empty() {

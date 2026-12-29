@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use super::investigation::advice;
+use super::normal;
 use super::parts::{self, Unit};
 use super::search::minimise;
 use super::{Cause, CauseKind, Explanation};
@@ -177,6 +178,15 @@ fn blame_part(
     for index in odd.take(most) {
         if takes(&[index])? {
             blame_messages(chat, &[index], result);
+            return Ok(true);
+        }
+    }
+    // Another form that says the same is the best answer, because nothing has to go.
+    for repair in normal::needed(chat) {
+        if accepts(&normal::repaired(chat, &[repair]))? {
+            let summary = format!("The server does not accept the form of the request. {}", repair.summary);
+            result.cause = refused(summary);
+            result.fix = Some(advice(FixKind::Request, repair.advice, true));
             return Ok(true);
         }
     }

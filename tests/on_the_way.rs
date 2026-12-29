@@ -318,3 +318,55 @@ fn thoughts_that_arrive_as_text_only_in_a_stream_are_named() {
         "{summary}"
     );
 }
+
+/// Reads only the messages, only the first system prompt, and only the last message of each side.
+fn narrow(body: &Value) -> Result<String, &'static str> {
+    let messages = body["messages"].as_array().unwrap();
+    let is_read = |(index, message): &(usize, &Value)| {
+        let next = messages.get(index + 1).map(|next| &next["role"]);
+        let is_first = *index == 0 || message["role"] != "system";
+        is_first && next != Some(&message["role"]) && message["content"].is_string()
+    };
+    let read = messages.iter().enumerate().filter(is_read);
+    healthy(
+        &json!({"messages": read.map(|(_, message)| message.clone()).collect::<Vec<_>>(), "tools": body["tools"]}),
+    )
+}
+
+#[test]
+fn a_form_that_the_server_does_not_read_is_found_among_several() {
+    let mut server = FakeServer::llama_server(narrow, |prompt, _| {
+        text(if prompt.contains("Answer in French.") { "Oui." } else { "Yes." })
+    });
+    // The server shows everything, so only an experiment can tell.
+    server.shown = |prompt| format!("Answer in French.\n{prompt}");
+    let request = json!({"messages": [say("system", "Be brief."), say("system", "Answer in French."),
+        say("user", "Is &quot;a&quot; &lt; &quot;b&quot;?"), say("assistant", ""), say("user", "Tell me.")]});
+    let explanation = ask(&server, request, &expected("Oui"));
+    let (_, summary) = cause(&explanation);
+    assert!(summary.contains("system prompt"), "{explanation:#?}");
+}
+
+#[test]
+fn a_request_in_another_form_is_accepted_or_not() {
+    let mut server = FakeServer::llama_server(healthy, |_, _| text("Yes."));
+    server.template = |body| {
+        let mut roles = body["messages"].as_array().unwrap().iter().map(|message| &message["role"]);
+        if roles.any(|role| role == "developer") { Err("Unexpected message role.") } else { healthy(body) }
+    };
+    let request = json!({"messages": [say("developer", "Be brief."), say("user", "Is it?")]});
+    let explanation = ask(&server, request, &default_question());
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Refused, "{explanation:#?}");
+    assert!(summary.contains("have a role that the chat template of this model does not know"), "{summary}");
+    assert!(explanation.fix.as_ref().unwrap().tried);
+}
+
+#[test]
+fn an_unusual_form_that_does_no_harm_is_not_blamed() {
+    let server = FakeServer::llama_server(healthy, |_, _| text("It is closed."));
+    let request = json!({"messages": [say("system", "Be brief."), say("system", "Be kind."),
+        say("user", "&lt;p&gt;Is it open?&lt;/p&gt;"), say("user", "Tell me.")]});
+    let explanation = ask(&server, request, &expected("open until six"));
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
+}

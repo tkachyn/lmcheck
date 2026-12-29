@@ -20,6 +20,7 @@ mod lab;
 mod losses;
 mod missing;
 mod mistake;
+mod normal;
 mod orders;
 mod parts;
 mod proof;

@@ -141,7 +141,9 @@ impl Mistake {
             return answer.calls.iter().any(|call| recorded.calls.iter().any(|old| old.name == call.name));
         }
         let (old, new) = (recorded.text.trim().chars().count(), answer.text.trim().chars().count());
-        answer.calls.is_empty() && new <= old * 4 + 60 && old <= new * 5 + 20
+        // An answer that had to be cut off went on for longer than it should.
+        let is_long_enough = old <= new * 5 + 20 || recorded.is_cut_off && new > 0;
+        answer.calls.is_empty() && new <= old * 4 + 60 && is_long_enough
     }
 
     /// Like [`is_corrected_by`](Self::is_corrected_by), if the model only got what the app had sent all along. Then an answer without a call can be the right one,

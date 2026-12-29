@@ -217,10 +217,14 @@ fn a_setting_is_found_although_the_answer_needs_another_one() {
         let warm = if body["temperature"].is_null() { "WARM" } else { "" };
         format!("{stop}{warm}")
     };
-    let request =
-        json!({"messages": [say("user", "A notice for the hut")], "temperature": 0.6, "stop": ["</s>"]});
-    let mut recorded = answer(&text("It is closed.<|eoa|>It is closed."));
-    recorded.prompt_tokens = Some(5);
+    let request = json!({"messages": [say("user", "A notice for the hut")], "temperature": 0.6, "max_tokens": 150,
+        "stop": ["</s>"]});
+    // It went on like this until the limit.
+    let recorded = ModelAnswer {
+        is_cut_off: true,
+        prompt_tokens: Some(5),
+        ..answer(&text(&"It is closed.<|eoa|>".repeat(20)))
+    };
     let explanation = explain(&server, vec![turn(request, recorded)], &wrong("eoa"));
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Settings, "{explanation:#?}");

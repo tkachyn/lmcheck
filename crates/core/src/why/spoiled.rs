@@ -97,8 +97,8 @@ impl Investigation<'_> {
                         clean(&cut.tool, 60),
                         name_of(cut.next)
                     ),
-                    "Update the server, or use another parser for tool calls if it has one. Until then, let the app compare \
-                     such a value with what the user said.",
+                    "Update the server, or use another parser for tool calls if it has one, and look at any program between it \
+                     and your app.",
                 )));
             }
         }

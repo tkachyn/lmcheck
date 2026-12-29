@@ -167,8 +167,8 @@ pub struct MistakeInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Cause {
     pub kind: CauseKind,
-    /// `proven` if the cause itself was seen. `likely` if a change there ended the mistake, because there can be other
-    /// reasons.
+    /// `proven` if the cause itself was seen, such as a text that never reached the model. `likely` if it explains the
+    /// mistake, but there can be other reasons, also if a change there ended the mistake.
     pub level: Level,
     /// Names the parts of the request, but never quotes them.
     pub summary: String,
@@ -182,9 +182,7 @@ impl Cause {
             | CauseKind::AnswerChanged
             | CauseKind::Refused
             | CauseKind::Stored
-            | CauseKind::Ignored
-            | CauseKind::OtherModel
-            | CauseKind::Chance => Level::Proven,
+            | CauseKind::Ignored => Level::Proven,
             CauseKind::Settings
             | CauseKind::Rewritten
             | CauseKind::Added
@@ -192,6 +190,8 @@ impl Cause {
             | CauseKind::Conversation
             | CauseKind::Tools
             | CauseKind::Broken
+            | CauseKind::OtherModel
+            | CauseKind::Chance
             | CauseKind::Model => Level::Likely,
         };
         Self { kind, level, summary }

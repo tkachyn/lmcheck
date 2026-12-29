@@ -1013,6 +1013,8 @@ impl<'a> Investigation<'a> {
         };
         if is_kept {
             self.conclude(CauseKind::Stored, STORED.to_owned(), advice(FixKind::Option, NO_STORE, false));
+            // Without a name, nothing shows that it is the same answer.
+            self.is_only_likely();
         }
         Ok(is_kept)
     }

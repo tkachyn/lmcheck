@@ -11,7 +11,7 @@ use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
 use crate::session::{ModelAnswer, role};
-use crate::text::clean;
+use crate::text::{clean, mentions};
 
 /// Settings that switch the thinking off, in the words of the different servers.
 const THINKING: [&str; 4] = ["think", "enable_thinking", "reasoning_effort", "chat_template_kwargs"];
@@ -266,7 +266,8 @@ impl Investigation<'_> {
             // A server that holds the model to the form does not let it leave out a field.
             Mistake::Lacks(words) => {
                 let order = Order::broken(recorded, &self.chat)?;
-                let is_in_form = matches!(&order, Order::Json(Some(schema)) if has_name(schema, words));
+                let is_in_form =
+                    matches!(&order, Order::Json(Some(schema)) if has_name(schema, words, &recorded.text));
                 is_in_form.then_some(order)
             }
             Mistake::Empty | Mistake::CutOff => Order::all(&self.chat)
@@ -338,15 +339,20 @@ fn json_order(settings: &Map<String, Value>) -> Option<Order> {
     }
 }
 
-/// Whether a schema has this name for one of its fields or values.
-fn has_name(schema: &Value, name: &str) -> bool {
+/// Whether a schema has this name for one of its fields, or for a value of which the answer has none. If it has another one
+/// of them, the form is not what is wrong.
+fn has_name(schema: &Value, name: &str, answer: &str) -> bool {
     match schema {
         Value::Object(fields) => {
             let properties = fields.get("properties").and_then(Value::as_object);
             properties.is_some_and(|properties| properties.contains_key(name))
-                || fields.values().any(|value| has_name(value, name))
+                || fields.get("enum").and_then(Value::as_array).is_some_and(|values| {
+                    values.iter().any(|value| value == name)
+                        && !values.iter().filter_map(Value::as_str).any(|value| mentions(answer, value))
+                })
+                || fields.values().any(|value| has_name(value, name, answer))
         }
-        Value::Array(values) => values.iter().any(|value| value == name || has_name(value, name)),
+        Value::Array(values) => values.iter().any(|value| has_name(value, name, answer)),
         _ => false,
     }
 }

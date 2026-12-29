@@ -84,6 +84,8 @@ pub(crate) struct Investigation<'a> {
     pub(super) outdated: Vec<(usize, usize)>,
     /// Whether this is only a short copy of the conversation that the search is about.
     pub(super) is_copy: bool,
+    /// Whether the form of the request and its thoughts were already tried without a result.
+    pub(super) has_tried_form: bool,
     pub(super) result: &'a mut Explanation,
 }
 
@@ -144,6 +146,7 @@ impl<'a> Investigation<'a> {
             data: Vec::new(),
             outdated: Vec::new(),
             is_copy: false,
+            has_tried_form: false,
             result,
         })
     }
@@ -435,8 +438,10 @@ impl<'a> Investigation<'a> {
             Area::Way => self.search_way((is_replaced, is_changed))? || self.blame_way()?,
             Area::Content => {
                 // Models of one family can have other forms for tools, and then nothing is good on the second way.
-                self.search_content()?
-                    || (!self.chat.tools.is_empty() && self.search_way((is_replaced, is_changed))?)
+                self.search_content()? || {
+                    self.has_tried_form = true;
+                    !self.chat.tools.is_empty() && self.search_way((is_replaced, is_changed))?
+                }
             }
             Area::Unknown => self.search_everywhere((is_replaced, is_changed))?,
         };

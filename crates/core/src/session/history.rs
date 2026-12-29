@@ -189,19 +189,25 @@ pub(crate) fn with_thoughts(earlier: &[Turn], messages: &[Value]) -> Option<Vec<
 pub(crate) fn without_spoken_thoughts(earlier: &[Turn], messages: &[Value]) -> Option<(Vec<Value>, bool)> {
     /// A shorter text can say what the call is for.
     const LONG: usize = 200;
+    /// A thought such as "Ok." can also be a part of any answer.
+    const LEAST: usize = 40;
     let thoughts: Vec<&str> = earlier
         .iter()
         .filter_map(|turn| turn.answer.as_ref())
         .map(|answer| answer.reasoning.trim())
-        .filter(|text| !text.is_empty())
+        .filter(|text| text.len() >= LEAST)
         .collect();
     let mut is_known = false;
     let mut spoken = messages.to_vec();
     for message in spoken.iter_mut().filter(|message| role(message) == "assistant") {
         let Some(text) = text_of(message) else { continue };
         if let Some(thought) = thoughts.iter().find(|thought| text.contains(**thought)) {
-            is_known = true;
-            set_content(message, text.replacen(*thought, "", 1).trim());
+            let rest = text.replacen(*thought, "", 1);
+            // Some servers take a whole answer for thoughts.
+            if !rest.trim().is_empty() || message.pointer("/tool_calls/0").is_some() {
+                is_known = true;
+                set_content(message, rest.trim());
+            }
         }
     }
     if is_known {

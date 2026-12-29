@@ -16,6 +16,18 @@ use crate::text::{clean, mentions};
 
 const FILL_IN: &str = "Look why the app does not replace this placeholder before it sends the request.";
 
+/// How the names of most tools begin.
+const VERBS: [&str; 32] = [
+    "add", "ask", "book", "call", "cancel", "change", "check", "close", "create", "delete", "edit",
+    "execute", "fetch", "find", "get", "list", "load", "look", "make", "open", "query", "read", "remove",
+    "run", "save", "search", "send", "set", "show", "start", "update", "write",
+];
+
+fn begins_with_verb(name: &str) -> bool {
+    !name.contains('.')
+        && name.split(['_', '-']).next().is_some_and(|word| VERBS.contains(&word.to_lowercase().as_str()))
+}
+
 impl Investigation<'_> {
     /// Fills in a placeholder that the app has left in the text, such as one for the date.
     pub(super) fn fill_placeholder(&mut self) -> Result<bool, Failure> {
@@ -325,13 +337,21 @@ impl Investigation<'_> {
     /// is one, nothing else is wrong.
     pub(super) fn offer_first_tool(&mut self) -> Result<bool, Failure> {
         let Mistake::Lacks(name) = self.lab.mistake.clone() else { return Ok(false) };
-        // Two words in one, because a single one can be any answer.
+        // Older apps send them in another field.
+        let has_others = self.chat.extra.get("functions").is_some_and(Value::is_array);
+        // Two words in one, because a single one can be any answer, and so can the name of a file or a program.
         let is_name = name.len() < 60
+            && (begins_with_verb(&name) || self.speaks_of_tools())
             && name.starts_with(char::is_alphabetic)
             && name.contains(['_', '-', '.'])
             && name.chars().all(|letter| letter.is_ascii_alphanumeric() || "-_.".contains(letter));
         let speaks = self.lab.recorded.as_ref().is_some_and(|answer| answer.calls.is_empty());
-        if !is_name || !speaks || !self.chat.tools.is_empty() || parts::has_words(&self.chat, &name) {
+        if !is_name
+            || !speaks
+            || has_others
+            || !self.chat.tools.is_empty()
+            || parts::has_words(&self.chat, &name)
+        {
             return Ok(false);
         }
         let mut chat = self.chat.clone();
@@ -347,14 +367,13 @@ impl Investigation<'_> {
         let change = "With a tool of the name that you expected";
         let helps = self.lab.may_help_with(change, &is_called)?;
         let counts = if helps { self.lab.count_with(change, is_called)? } else { self.lab.before };
-        let name = clean(&name, 60);
         if !helps || !self.judge(change.to_owned(), counts)? {
-            self.result.also.push(format!("{lacks}. If {name} is one of them, the model cannot call it."));
+            self.result.also.push(format!("{lacks}. If you expected one, the model cannot call it."));
             return Ok(false);
         }
         self.conclude(
             CauseKind::Tools,
-            format!("{lacks}, so the model cannot call {name}. If there is a tool of this name, it calls it."),
+            format!("{lacks}, so the model cannot call the one that you expected. If there is a tool of this name, it calls it."),
             advice(
                 FixKind::Request,
                 "Look why the app does not send its tools. They may be switched off, their server, such as an MCP server, may \
@@ -363,6 +382,20 @@ impl Investigation<'_> {
             ),
         );
         Ok(true)
+    }
+
+    /// Whether the conversation shows that the app has tools.
+    fn speaks_of_tools(&self) -> bool {
+        self.chat.messages.iter().any(|message| {
+            let text = if is_rules(message) {
+                text_of(message).unwrap_or_default().to_lowercase()
+            } else {
+                String::new()
+            };
+            role(message) == "tool"
+                || message.pointer("/tool_calls/0").is_some()
+                || [" tool", " function"].iter().any(|word| text.contains(word))
+        })
     }
 
     /// Whether every answer is a complete call that arrived as text. For servers that do not show what the model wrote.

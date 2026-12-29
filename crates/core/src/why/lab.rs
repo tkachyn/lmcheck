@@ -540,7 +540,7 @@ fn setting(chat: &Chat, name: &str) -> Option<f64> {
 
 /// Whether the server reports that it cannot read what the model wrote, like llama-server if the words do not match the form
 /// that it expects of a tool call.
-fn could_not_read(answer: &ModelAnswer) -> bool {
+pub(super) fn could_not_read(answer: &ModelAnswer) -> bool {
     const SIGNS: [&str; 3] =
         ["model produced output that does not match", "failed to parse input", "error parsing tool call"];
     let reason = answer.refusal.as_ref().filter(|_| answer.status >= 500).map(|reason| reason.to_lowercase());

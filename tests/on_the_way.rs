@@ -86,14 +86,17 @@ fn an_app_that_sends_no_tools_at_all_is_named() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
     assert!(
-        summary.contains("sent no tools with this request, so the model cannot call get_stock"),
+        summary
+            .contains("sent no tools with this request, so the model cannot call the one that you expected"),
         "{summary}"
     );
     // A model that does not call it has more than this against it.
     let server = FakeServer::llama_server(healthy, |_, _| text("I have no access to that."));
     let explanation = ask(&server, request(), &expected("get_stock"));
     assert_eq!(explanation.cause, None, "{explanation:#?}");
-    assert!(explanation.also.iter().any(|note| note.contains("If get_stock is one of them")));
+    assert!(
+        explanation.also.iter().any(|note| note.contains("If you expected one, the model cannot call it"))
+    );
 }
 
 /// The list was cut off by the app, and the conversation went on after that.
@@ -402,4 +405,134 @@ fn an_unusual_form_that_does_no_harm_is_not_blamed() {
         say("user", "&lt;p&gt;Is it open?&lt;/p&gt;"), say("user", "Tell me.")]});
     let explanation = ask(&server, request, &expected("open until six"));
     assert_eq!(explanation.cause, None, "{explanation:#?}");
+}
+
+#[test]
+fn an_expected_word_that_is_no_tool_needs_none() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        if prompt.contains("scikit") { call("scikit-learn", "{}") } else { text("Use numpy.") }
+    });
+    let messages = json!([say("user", "Which library is good for classification?")]);
+    let explanation = ask(&server, json!({"messages": messages}), &expected("scikit-learn"));
+    assert!(!format!("{explanation:?}").contains("sent no tools"), "{explanation:#?}");
+    // Older apps send their tools in another field.
+    let server = FakeServer::llama_server(healthy, looks_up);
+    let request = json!({"messages": messages, "functions": [{"name": "get_stock", "parameters": {}}]});
+    let explanation = ask(&server, request, &expected("get_stock"));
+    assert!(!format!("{explanation:?}").contains("sent no tools"), "{explanation:#?}");
+}
+
+#[test]
+fn words_that_the_model_itself_writes_sometimes_are_no_fault_of_the_server() {
+    const LONGER: &str = "Yes. Let me know if you need more.";
+    // One of the texts that culp asks for is without the words, and by chance no answer is.
+    let mut server =
+        FakeServer::llama_server(healthy, |_, seed| text(if seed == 1 { "Yes." } else { LONGER }));
+    server.reader = |_| text(LONGER);
+    let request = json!({"messages": [say("user", "Is it open?")]});
+    let explanation = explain(&server, vec![turn(request, answer(&text(LONGER)))], &wrong("Let me know"));
+    assert_eq!(explanation.error, None);
+    assert!(!format!("{explanation:?}").contains("the server goes on after that"), "{explanation:#?}");
+}
+
+#[test]
+fn a_model_that_never_stops_needs_no_higher_limit() {
+    let mut server = FakeServer::llama_server(healthy, |prompt, _| {
+        let times = if prompt.contains("ROOM") { 40 } else { 10 };
+        with(text(&"and so on ".repeat(times)), &json!({"is_cut_off": true}))
+    });
+    server.settings = |body| if body["max_tokens"].is_null() { "" } else { "ROOM" }.to_owned();
+    let request = json!({"messages": [say("user", "What about ticket 7?")]});
+    let recorded = answer(&text(&"and so on ".repeat(10)));
+    let recorded = ModelAnswer { is_cut_off: true, prompt_tokens: Some(5), ..recorded };
+    let explanation = explain(&server, vec![turn(request, recorded)], &default_question());
+    assert!(cause(&explanation).1.contains("The model does not stop"), "{explanation:#?}");
+}
+
+#[test]
+fn a_longer_answer_that_is_wrong_as_well_does_not_blame_the_limit() {
+    let mut server = FakeServer::llama_server(healthy, |prompt, _| {
+        if prompt.contains("ROOM") {
+            text(&"It could be on any day. ".repeat(20))
+        } else {
+            with(text(&"It could be on any day. ".repeat(5)), &json!({"is_cut_off": true}))
+        }
+    });
+    server.settings = |body| if body["max_tokens"].is_null() { "" } else { "ROOM" }.to_owned();
+    let request = json!({"messages": [say("user", "When does he come?")]});
+    let recorded = answer(&text(&"It could be on any day. ".repeat(5)));
+    let recorded = ModelAnswer { is_cut_off: true, prompt_tokens: Some(5), ..recorded };
+    let explanation = explain(&server, vec![turn(request, recorded)], &expected("Tuesday"));
+    let is_blamed = explanation.cause.as_ref().is_some_and(|cause| cause.kind == CauseKind::Settings);
+    assert!(
+        !is_blamed && explanation.also.iter().any(|note| note.contains("not the only reason")),
+        "{explanation:#?}"
+    );
+}
+
+#[test]
+fn a_server_that_fails_before_the_model_writes_can_read_its_answer() {
+    let mut server = FakeServer::llama_server(healthy, |_, _| text("It is open."));
+    server.error = |body| (!body["response_format"].is_null()).then_some("invalid grammar");
+    let request =
+        json!({"messages": [say("user", "Is it open?")], "response_format": {"type": "json_object"}});
+    let recorded = ModelAnswer { status: 500, ..ModelAnswer::default() };
+    let explanation = explain(&server, vec![turn(request, recorded)], &default_question());
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Refused, "{explanation:#?}");
+    assert!(summary.contains("response_format"), "{summary}");
+}
+
+#[test]
+fn an_old_result_that_was_cut_off_does_not_explain_what_everybody_knows() {
+    let server = FakeServer::llama_server(healthy, |_, _| text("In Java."));
+    let list = "One of the results of the search\n".repeat(12) + "and the next one is\u{2026}";
+    let asked = call("search", "{}")["tool_calls"].clone();
+    let request = json!({"tools": [tool("search")], "messages": [say("user", "Search for it."),
+        {"role": "assistant", "content": "", "tool_calls": asked}, say("tool", &list),
+        say("assistant", "Here they are."), say("user", "Which language is print(1) written in?")]});
+    let explanation = ask(&server, request, &expected("Python"));
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
+    assert!(
+        explanation.also.iter().any(|note| note.contains("the end seems to be missing")),
+        "{explanation:#?}"
+    );
+}
+
+#[test]
+fn another_value_that_the_schema_allows_is_no_fault_of_the_form() {
+    let schema = json!({"type": "object", "properties": {"label": {"enum": ["spam", "ham"]}}});
+    let form = json!({"type": "json_schema", "json_schema": {"name": "label", "schema": schema}});
+    let request = json!({"messages": [say("user", "You won a car!")], "response_format": form});
+    let server = FakeServer::llama_server(healthy, |_, _| text("```json\n{\"label\": \"ham\"}\n```"));
+    let explanation = ask(&server, request.clone(), &expected("spam"));
+    let is_blamed = |explanation: &Explanation| {
+        explanation.cause.as_ref().is_some_and(|cause| cause.kind == CauseKind::Ignored)
+    };
+    assert!(!is_blamed(&explanation), "{explanation:#?}");
+    // An answer with none of the values is one that the form would not let through.
+    let server = FakeServer::llama_server(healthy, |_, _| text("This is unwanted advertising."));
+    assert!(is_blamed(&ask(&server, request, &expected("spam"))));
+}
+
+#[test]
+fn a_wrong_value_in_thoughts_is_not_about_their_form() {
+    const PORT: &str = "Okay, the user asks for the port. I remember that the port is 8080, so I say that.";
+    let server = FakeServer::llama_server(healthy, |prompt, seed| {
+        if prompt.contains("I remember") { text(&format!("Port 8080. {seed}")) } else { text("Port 9000.") }
+    });
+    let start = vec![say("user", "Which port?")];
+    let first = turn(
+        json!({"messages": start}),
+        ModelAnswer { reasoning: PORT.to_owned(), ..answer(&text("I look it up.")) },
+    );
+    let messages =
+        json!([start[0], say("assistant", &format!("{PORT}\n\nI look it up.")), say("user", "And?")]);
+    let last = turn(json!({"messages": messages}), answer(&text("Port 8080.")));
+    let explanation = explain(&server, vec![first, last], &wrong("8080"));
+    let summary = cause(&explanation).1;
+    assert!(
+        summary.contains("leads the model to the mistake") && !summary.contains("among"),
+        "{explanation:#?}"
+    );
 }

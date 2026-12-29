@@ -172,8 +172,10 @@ impl PartialEq for Repair {
 impl Investigation<'_> {
     pub(super) fn repair_form(&mut self) -> Result<bool, Failure> {
         const ALL: &str = "With the same request in its usual form";
+        /// Letters less that could already make a difference by themselves.
+        const MUCH: usize = 400;
         let all = needed(&self.chat);
-        if all.is_empty() || !self.lab.may_help(&repaired(&self.chat, &all), ALL)? {
+        if self.has_tried_form || all.is_empty() || !self.lab.may_help(&repaired(&self.chat, &all), ALL)? {
             return Ok(false);
         }
         let count = all.len();
@@ -182,6 +184,10 @@ impl Investigation<'_> {
         let change = format!("With {}", parts::joined(&changes));
         let chat = repaired(&self.chat, &found);
         if !self.try_change(&chat, change)? {
+            return Ok(false);
+        }
+        let letters = |chat: &Chat| chat.messages.iter().map(|one| one.to_string().len()).sum::<usize>();
+        if letters(&self.chat) > letters(&chat) + MUCH && !self.is_good_at_full_length(&chat)? {
             return Ok(false);
         }
         let Some(first) = found.first() else { return Ok(false) };
@@ -280,10 +286,13 @@ fn single_messages(chat: &mut Chat) {
     while length > 0 {
         let is_twice = |start: &usize| {
             let run = chat.messages.get(*start..start + length);
-            // A person can say "yes" twice, or "go on".
-            let is_long =
-                run.is_some_and(|run| run.len() > 1 || run.iter().any(|one| one.to_string().len() > 80));
-            is_long && run == chat.messages.get(start + length..start + 2 * length)
+            let is_by_app = run.is_some_and(|run| match run {
+                // A person can say "yes" twice, or "go on".
+                [one] => one.to_string().len() > 80 && !has_calls(one),
+                // An agent can call the same tool again and get the same result.
+                _ => run.iter().any(|one| role(one) == "user" || is_rules(one)),
+            });
+            is_by_app && run == chat.messages.get(start + length..start + 2 * length)
         };
         match (0..chat.messages.len()).find(is_twice) {
             Some(start) => _ = chat.messages.drain(start..start + length),
@@ -358,9 +367,19 @@ fn no_empty_messages(chat: &mut Chat) {
             Some(_) => is_text_only(message) && text_of(message).is_none_or(|text| text.trim().is_empty()),
         };
         // A result without a text says at least that the call is done.
-        let can_go = role(message) != "tool" && !has_calls(message) && index - 1 < last;
+        let can_go = role(message) != "tool" && !says_more(message) && index - 1 < last;
         !(is_empty && can_go)
     });
+}
+
+/// Whether a message has more than a text, such as calls in the form of older apps.
+fn says_more(message: &Value) -> bool {
+    let is_nothing =
+        |value: &Value| value.is_null() || value == "" || value.as_array().is_some_and(Vec::is_empty);
+    let fields = message.as_object().into_iter().flatten();
+    fields
+        .into_iter()
+        .any(|(name, value)| !["role", "content", "name"].contains(&name.as_str()) && !is_nothing(value))
 }
 
 fn single_rules(chat: &mut Chat) {
@@ -562,6 +581,21 @@ mod tests {
             (messages[3]["content"].as_str(), messages[4]["content"].as_str()),
             (Some("one"), Some("two"))
         );
+    }
+
+    #[test]
+    fn what_an_agent_really_did_stays() {
+        let call = json!([{"id": "a", "function": {"name": "check_status", "arguments": "{}"}}]);
+        let step = [
+            json!({"role": "assistant", "content": null, "tool_calls": call}),
+            json!({"role": "tool", "tool_call_id": "a", "content": "pending"}),
+        ];
+        let start = say("user", "Tell me when it is done.");
+        let twice = after(json!([start, step[0], step[1], step[0], step[1]]));
+        assert_eq!((twice.0.contains(&"every message only once"), twice.1.len()), (false, 5));
+        // Calls in the form of older apps.
+        let old = json!({"role": "assistant", "content": null, "function_call": {"name": "read", "arguments": "{}"}});
+        assert_eq!(after(json!([start, old, say("user", "Go on.")])).1.len(), 3);
     }
 
     #[test]

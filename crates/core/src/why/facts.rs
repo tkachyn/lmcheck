@@ -198,13 +198,11 @@ impl Investigation<'_> {
         true
     }
 
-    /// Whether these words have a number or a name in them that is nowhere in the request. Then the model cannot know it.
+    /// Whether these words have a number in them that is nowhere in the request. Then the model cannot know it. A name can
+    /// also be an answer that everybody knows.
     fn asks_for_unknown(&self, words: &str) -> bool {
-        let is_name = |word: &str| {
-            word.chars().any(|letter| letter.is_ascii_digit())
-                || word.chars().next().is_some_and(char::is_uppercase)
-        };
-        words.split_whitespace().any(|word| is_name(word) && !parts::has_words(&self.chat, word))
+        let has_number = |word: &str| word.chars().any(|letter| letter.is_ascii_digit());
+        words.split_whitespace().any(|word| has_number(word) && !parts::has_words(&self.chat, word))
     }
 
     /// Whether the last result of a tool has no data, or only a part of it. A tool that only does something has nothing to

@@ -17,6 +17,9 @@ use crate::text::{clean, mentions, without_thoughts};
 impl Investigation<'_> {
     /// Puts back what the model thought before its earlier calls. Some models need it until the question is answered.
     pub(super) fn restore_thoughts(&mut self) -> Result<bool, Failure> {
+        if self.has_tried_form {
+            return Ok(false);
+        }
         let Some(messages) = with_thoughts(self.earlier, &self.chat.messages) else { return Ok(false) };
         let chat = Chat { messages, ..self.chat.clone() };
         if !self
@@ -39,6 +42,9 @@ impl Investigation<'_> {
 
     /// Takes out what the model thought before its earlier answers, if the app sends it back as if it had been said.
     pub(super) fn take_out_thoughts(&mut self) -> Result<bool, Failure> {
+        if self.has_tried_form {
+            return Ok(false);
+        }
         let Some((messages, is_known)) = without_spoken_thoughts(self.earlier, &self.chat.messages) else {
             return Ok(false);
         };
@@ -58,7 +64,24 @@ impl Investigation<'_> {
         {
             return Ok(false);
         }
-        let (summary, text) = if is_known {
+        let is_about_form = match &self.lab.mistake {
+            Mistake::CallAsText(_) | Mistake::NoTool | Mistake::Empty => true,
+            Mistake::Lacks(words) => is_tool(&self.chat, words),
+            _ => false,
+        };
+        let (summary, text) = if is_known && !is_about_form {
+            (
+                "Your app sends back what the model thought before its earlier answers as if it had said it aloud. That \
+                 leads the model to the mistake.",
+                "Send the thoughts back in the field reasoning_content, or leave them out. They do not belong in content.",
+            )
+        } else if !is_about_form {
+            (
+                "The model is led to the mistake by the long texts that stand beside its earlier calls of tools. They look \
+                 like thoughts.",
+                "If these are thoughts of the model, send them back in the field reasoning_content, or leave them out.",
+            )
+        } else if is_known {
             (
                 "Your app sends back what the model thought before its earlier answers as if it had said it aloud. The model \
                  goes on like that, and puts its next answer or call among its thoughts.",

@@ -4,6 +4,7 @@
 use serde_json::Value;
 
 use super::investigation::{Investigation, advice};
+use super::lab::could_not_read;
 use super::mistake::{contains, said};
 use super::{CauseKind, parts};
 use crate::http::Failure;
@@ -55,9 +56,21 @@ impl Investigation<'_> {
         if longer.pace.is_none_or(|pace| pace.written_tokens < limit + MORE) {
             return Ok(false);
         }
+        // With a higher limit, a model that never stops only writes more.
+        if longer.is_cut_off && self.never_stops()? {
+            return Ok(true);
+        }
         self.note(EXACT, (2, 2));
         let is_wrong = longer.is_cut_off || !self.lab.mistake.is_corrected_by(&longer, &self.chat);
         self.note(RAISED, (u32::from(is_wrong), 1));
+        if is_wrong && !longer.is_cut_off {
+            self.result.also.push(format!(
+                "The server ends every answer after {} tokens, and your app sets no limit. A longer answer was wrong as well, \
+                 so this is not the only reason.",
+                group(limit)
+            ));
+            return Ok(false);
+        }
         let thoughts = if share_of_thoughts(recorded).is_some_and(|share| share > 50) {
             " The model thinks first, and its thoughts count as well."
         } else {
@@ -122,10 +135,17 @@ impl Investigation<'_> {
                 return Ok(false);
             }
         }
+        let mut is_named = false;
         for seed in 1..=SAMPLES {
-            if self.lab.answer(&self.chat, seed)?.status < 500 {
+            let answer = self.lab.answer(&self.chat, seed)?;
+            if answer.status < 500 {
                 return Ok(false);
             }
+            is_named |= could_not_read(&answer);
+        }
+        // A server that refuses the request itself does so before the first word.
+        if !is_named && self.lab.shortest_answer(&self.chat)?.refusal.is_some() {
+            return Ok(false);
         }
         self.note("As your app sent it", (SAMPLES, SAMPLES));
         self.note(CHANGE, (0, SAMPLES));
@@ -145,7 +165,10 @@ impl Investigation<'_> {
     /// respect, and some lose it, such as when a smaller model drafts several words at once.
     pub(super) fn goes_on_after_end(&mut self) -> Result<bool, Failure> {
         const CHANGE: &str = "What the model wrote, before the server read it";
+        /// More than for other questions, because the model may write these words only sometimes.
+        const SAMPLES: u32 = 5;
         let Some(words) = self.lab.mistake.unwanted_words().map(str::to_owned) else { return Ok(false) };
+        let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
         if self.engine.cannot_render(&self.chat).is_some() || !self.chat.tools.is_empty() {
             return Ok(false);
         }
@@ -154,6 +177,9 @@ impl Investigation<'_> {
         for seed in 1..=SAMPLES {
             let writing = self.lab.writing(&self.chat, seed, true);
             let Ok(text) = self.engine.write(&prompt, &writing)? else { return Ok(false) };
+            if !is_fine(&text) {
+                return Ok(false);
+            }
             written.push(text);
         }
         // Exactly the same request, because the model may write another word after another question.

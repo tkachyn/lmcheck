@@ -5,6 +5,7 @@
 
 mod agents;
 mod chats;
+mod invented;
 #[path = "../support/made_up.rs"]
 mod made_up;
 
@@ -92,6 +93,10 @@ pub fn named(summary: &str, lengths: &[usize]) -> Vec<(usize, usize)> {
             "system" => vec![1],
             _ => continue,
         };
+        // "The last message" has no number.
+        if messages.is_empty() {
+            continue;
+        }
         match lines.take() {
             Some(lines) => found.extend(lines.into_iter().map(|line| (messages[0], line))),
             None => found.extend(messages.into_iter().flat_map(whole)),

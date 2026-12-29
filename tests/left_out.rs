@@ -6,8 +6,8 @@ mod made_up;
 
 use culp_core::{CauseKind, Explanation, Level};
 use made_up::{
-    FakeServer, answer, ask, call, cause, default_question, expected, explain, healthy, say, text, tool,
-    turn, wrong,
+    FakeServer, answer, ask, call, cause, chat_ml, default_question, expected, explain, healthy, say, text,
+    tool, turn, wrong,
 };
 use serde_json::{Value, json};
 
@@ -445,4 +445,32 @@ fn an_old_version_of_a_text_is_blamed_although_it_has_the_expected_words() {
         let has_copy = explanation.trials.iter().any(|trial| trial.change.starts_with("In a short copy"));
         assert_eq!(has_copy, times > 5);
     }
+}
+
+/// A program in front of the server takes a call at the end for the beginning of an answer, and keeps only its text.
+#[test]
+fn a_call_at_the_end_is_missed_and_an_answer_that_speaks_of_the_tool_is_good() {
+    let mut server = FakeServer::llama_server(chat_ml, |prompt, _| {
+        if prompt.contains("Done.") {
+            text("I used undo_edit on notes.txt.")
+        } else {
+            call("undo_edit", "{\"path\": \"notes.txt\"}")
+        }
+    });
+    server.layer = |body| {
+        let messages = body["messages"].as_array_mut().unwrap();
+        if messages.last().is_some_and(|message| !message["tool_calls"].is_null()) {
+            messages.pop();
+        }
+    };
+    let mut last = call("undo_edit", "{\"path\": \"notes.txt\"}");
+    last["role"] = json!("assistant");
+    last["tool_calls"][0]["id"] = json!("1");
+    let request =
+        json!({"messages": [say("user", "Undo the last edit."), last], "tools": [tool("undo_edit")]});
+    let explanation = ask(&server, request, &wrong("undo_edit"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::NeverArrived, "{explanation:#?}");
+    assert!(summary.starts_with("The tool call in message 2 of 2 never reached"), "{summary}");
+    assert!(explanation.fix.unwrap().summary.contains("send the result of the call"));
 }

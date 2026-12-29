@@ -24,6 +24,8 @@ pub(crate) enum Role {
     Remark,
     ToolArguments,
     ToolResult,
+    /// A message with a role that is not in the API, so that many templates have no place for it.
+    Other,
     ToolDescription,
     FieldName(Level),
     FieldDescription(Level),
@@ -66,7 +68,7 @@ impl Part {
 
     /// Whether this is the text of a message, and not a remark next to a call, which many templates leave out.
     pub fn is_said(&self) -> bool {
-        matches!(self.role, Role::System | Role::User | Role::Assistant | Role::ToolResult)
+        matches!(self.role, Role::System | Role::User | Role::Assistant | Role::ToolResult | Role::Other)
     }
 
     /// The position of the message that this belongs to.
@@ -232,13 +234,39 @@ pub(crate) fn longer(chat: &Chat, chosen: &[usize], words: &str) -> Chat {
     let mut request = Request::new(chat);
     let parts = request.parts();
     for part in chosen.iter().filter_map(|index| parts.get(*index)) {
-        if let Place::Text(pointer) = &part.place
-            && let Some(Value::String(text)) = request.0.pointer_mut(pointer)
-        {
-            text.push_str(words);
+        match &part.place {
+            Place::Text(pointer) => {
+                if let Some(Value::String(text)) = request.0.pointer_mut(pointer) {
+                    text.push_str(words);
+                }
+            }
+            Place::Json(pointer) => {
+                if let Some(Value::String(text)) = request.0.pointer_mut(pointer)
+                    && let Ok(mut arguments) = serde_json::from_str::<Value>(text)
+                    && let Some(inner) = first_text(&mut arguments)
+                {
+                    inner.push_str(words);
+                    *text = arguments.to_string();
+                }
+            }
+            Place::Number(_) | Place::Name(..) => {}
         }
     }
     request.into_chat(chat)
+}
+
+/// Whether [`longer`] has an effect on this part.
+pub(crate) fn can_be_longer(chat: &Chat, part: &Part) -> bool {
+    match &part.place {
+        Place::Text(_) => true,
+        Place::Json(pointer) => {
+            let request = Request::new(chat);
+            let text = request.0.pointer(pointer).and_then(Value::as_str);
+            let arguments = text.and_then(|text| serde_json::from_str::<Value>(text).ok());
+            arguments.is_some_and(|mut arguments| first_text(&mut arguments).is_some())
+        }
+        Place::Number(_) | Place::Name(..) => false,
+    }
 }
 
 fn all_arrive(
@@ -524,8 +552,9 @@ fn add_message(parts: &mut Vec<Part>, at: &str, message: &Value) {
         Some("user") => Role::User,
         Some("assistant") if calls.is_some_and(|calls| !calls.is_empty()) => Role::Remark,
         Some("assistant") => Role::Assistant,
-        Some("tool") => Role::ToolResult,
-        _ => return,
+        Some("tool" | "function") => Role::ToolResult,
+        Some(_) => Role::Other,
+        None => return,
     };
     let mut add = |role, place| parts.push(Part { role, tool: None, field: String::new(), place });
     match message.get("content") {

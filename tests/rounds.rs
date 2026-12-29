@@ -4,7 +4,7 @@
 #[path = "support/made_up.rs"]
 mod made_up;
 
-use culp_core::{CauseKind, ModelAnswer};
+use culp_core::{CauseKind, ModelAnswer, Turn};
 use made_up::{
     FakeServer, answer, ask, call, cause, chat_ml, default_question, expected, explain, say, text, tool, turn,
 };
@@ -231,4 +231,27 @@ fn a_cleared_result_is_found_although_the_app_has_added_a_tool() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Rewritten, "{explanation:#?}");
     assert!(summary.contains("Your app changed the earlier conversation"), "{summary}");
+}
+
+#[test]
+fn an_app_can_give_up_before_the_answer_is_there() {
+    let server = FakeServer::llama_server(chat_ml, |_, _| text("It sorts a list."));
+    let request = || json!({"messages": [say("user", QUESTION)]});
+    let late = || Turn { answer: None, duration_ms: 60_020, ..turn(request(), ModelAnswer::default()) };
+    let explanation = explain(&server, vec![late()], &default_question());
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
+    assert!(
+        summary.starts_with("The connection was closed after 60 seconds, before any answer"),
+        "{summary}"
+    );
+    assert_eq!(explanation.mistake.unwrap().id, "unfinished");
+    // Also if later requests went well, as after another try.
+    let turns = vec![late(), turn(request(), answer(&text("It sorts a list.")))];
+    let explanation = explain(&server, turns, &default_question());
+    assert_eq!((explanation.turn, explanation.cause.is_some()), (Some(1), true));
+    // Nobody knows why it was closed after another time.
+    let turns = vec![Turn { duration_ms: 23_400, ..late() }];
+    let explanation = explain(&server, turns, &default_question());
+    assert_eq!((explanation.error, explanation.cause), (None, None));
 }

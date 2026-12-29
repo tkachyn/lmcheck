@@ -102,3 +102,29 @@ fn a_model_with_its_own_form_for_tools_does_not_hide_a_fault_of_the_server() {
     assert_eq!(second_way(&explanation).0, second_way(&explanation).1);
     assert_eq!(cause(&explanation).0, CauseKind::AnswerChanged, "{explanation:#?}");
 }
+
+/// The form that a model was trained with can have the same line, so a mistake on both ways does not clear the template.
+#[test]
+fn a_line_about_tools_is_corrected_although_both_ways_have_one() {
+    const ORDER: &str = "Given the following functions, please respond with a call of one of them.";
+    let template = |body: &Value| {
+        let has_tools = body["tools"].as_array().is_some_and(|tools| !tools.is_empty());
+        Ok(if has_tools { format!("{ORDER}\n{}", chat_ml(body)?) } else { chat_ml(body)? })
+    };
+    let mut server = server(template, |prompt, _| {
+        let may_answer = !prompt.contains("search") || prompt.contains("answer it in plain words");
+        let is_asked = prompt.contains("Call the tool search");
+        if may_answer && !is_asked { text("Paris.") } else { call("search", "{\"path\": \"France\"}") }
+    });
+    server.own_template =
+        "Given the following functions, please respond with a call of one of them.\n{{ rest }}";
+    let request =
+        json!({"messages": [say("user", "What is the capital of France?")], "tools": [tool("search")]});
+    let explanation = ask(&server, request, &expected("Paris"));
+    assert_eq!(second_way(&explanation), (3, 3));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
+    assert!(summary.contains(ORDER), "{summary}");
+    assert!(explanation.fix.unwrap().summary.contains("still called a tool"));
+    assert!(explanation.corrected_template.unwrap().contains("answer it in plain words"));
+}

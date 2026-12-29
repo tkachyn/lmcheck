@@ -65,7 +65,7 @@ pub(crate) fn starts_with(new: &[Value], old: &[Value]) -> bool {
 }
 
 /// Whether two messages say the same. Apps add and remove fields that say nothing.
-fn is_same(one: &Value, other: &Value) -> bool {
+pub(crate) fn is_same(one: &Value, other: &Value) -> bool {
     let calls = |message: &Value| -> Vec<Value> {
         let calls = message.get("tool_calls").and_then(Value::as_array).into_iter().flatten();
         calls.filter_map(|call| call.get("function").cloned()).collect()

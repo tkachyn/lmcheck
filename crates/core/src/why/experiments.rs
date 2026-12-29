@@ -18,7 +18,9 @@ use crate::engine::{Chat, OwnSetting, Remedy, Writing};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
-use crate::session::history::{Original, first_new_text, lost_tools, only_earlier, original, similar_word};
+use crate::session::history::{
+    Original, first_new_text, is_same, lost_tools, only_earlier, original, similar_word,
+};
 use crate::session::{ModelAnswer, has_images, is_rules, role, text_of};
 use crate::text::{clean, mentions, mentions_in_json, mentions_inside, without_thoughts};
 use crate::tools::unusual_field;
@@ -37,6 +39,46 @@ fn written_words(text: &str, words: &str) -> bool {
 type IsFine = Box<dyn Fn(&str) -> bool>;
 
 impl Investigation<'_> {
+    /// A sentence on how the conversation is different from what it was, with which the model gives a good answer.
+    fn what_was_changed(&mut self, before: &[Value]) -> Result<String, Failure> {
+        let rules =
+            |messages: &[Value]| messages.first().filter(|message| is_rules(message)).and_then(text_of);
+        let (old, new) = (rules(before), rules(&self.chat.messages));
+        if old != new
+            && let Some(old) = old
+        {
+            let mut messages = self.chat.messages.clone();
+            if new.is_some() {
+                messages.remove(0);
+            }
+            messages.splice(0..0, before.first().cloned());
+            let change = "With only the system prompt as it was";
+            if self.lab.may_help(&Chat { messages, ..self.chat.clone() }, change)? {
+                let length = |text: &str| text.chars().count();
+                return Ok(match new {
+                    Some(new) => format!(
+                        "The system prompt is another one: it has {} characters now, and had {}. The old one alone is \
+                         enough for a good answer.",
+                        length(&new),
+                        length(&old)
+                    ),
+                    None => "The system prompt is gone, and with it alone, the answer is good.".to_owned(),
+                });
+            }
+        }
+        let mut pairs = before.iter().zip(&self.chat.messages);
+        let first = pairs
+            .position(|(old, new)| !is_same(old, new))
+            .unwrap_or(before.len().min(self.chat.messages.len()));
+        let gone = before.len().saturating_sub(self.chat.messages.len());
+        let name = parts::name_of_message(&self.chat, first);
+        Ok(match gone {
+            0 => format!("The first difference is in {name}."),
+            1 => format!("One message is gone, and the first difference is in {name}."),
+            _ => format!("{gone} messages are gone, and the first difference is in {name}."),
+        })
+    }
+
     /// Puts back what the app changed or left out of the earlier conversation.
     pub(super) fn restore_history(&mut self) -> Result<bool, Failure> {
         let original = original(self.earlier, self.turn);
@@ -46,9 +88,10 @@ impl Investigation<'_> {
             if self.try_change(&chat, format!("With the earlier conversation as it was in {place}"))? {
                 let quote = first_new_text(&original.messages, &self.chat.messages);
                 self.result.quote = quote.map(|text| clean(&text, 160));
+                let what = self.what_was_changed(&original.messages)?;
                 self.blame_app_for_history(format!(
                     "Your app changed the earlier conversation after {place}. Something that the model needs was \
-                     lost or came out wrong."
+                     lost or came out wrong. {what}"
                 ));
                 return Ok(true);
             }
@@ -827,16 +870,28 @@ impl Investigation<'_> {
     /// The prompt, and what the chat template itself says about tools. Nothing if the bare prompt does not lead to the
     /// mistake.
     fn orders(&self) -> Result<(String, Vec<String>), Failure> {
-        if !self.has_mistake_in_prompt.get() {
+        let Some((prompt, added)) = self.added_lines()? else { return Ok(Default::default()) };
+        if !self.is_wrong_without_api(&prompt)? {
             return Ok(Default::default());
         }
-        let Some((prompt, added)) = self.added_lines()? else { return Ok(Default::default()) };
         let mut orders: Vec<_> = added::texts(&prompt, &added).into_iter().map(str::to_owned).collect();
         // What follows a colon belongs to it.
         orders.retain(|text| is_about_tools(text) && !text.ends_with(':'));
         // The longest ones say what to do, and the others only name things.
         orders.sort_by_key(|text| Reverse(text.len()));
         Ok((prompt, orders))
+    }
+
+    /// Whether the model also makes the mistake if it gets the prompt without a chat API. Asks only once.
+    fn is_wrong_without_api(&self, prompt: &str) -> Result<bool, Failure> {
+        if let Some(is_wrong) = self.has_mistake_in_prompt.get() {
+            return Ok(is_wrong);
+        }
+        let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
+        let change = "The prompt without a chat API";
+        let is_wrong = !self.lab.may_help_with(change, &|seed| self.writes_badly(prompt, seed, &is_fine))?;
+        self.has_mistake_in_prompt.set(Some(is_wrong));
+        Ok(is_wrong)
     }
 
     /// Some models take what the chat template says about tools as an order to call one. Adds to one of these `orders`
@@ -941,18 +996,13 @@ impl Investigation<'_> {
             |lines: &[usize], seed: u32| self.writes_badly(&added::without(&prompt, lines), seed, &is_fine);
         let is_gone = |lines: &[usize]| {
             let change = match lines.len() {
-                0 => "The prompt without a chat API".to_owned(),
                 count if count == all => format!("Without the {lines_of_template} that the template adds"),
                 count => format!("Without {count} of the {all} {lines_of_template} that the template adds"),
             };
             self.lab.may_help_with(&change, &|seed| fails(lines, seed))
         };
         // The answers to the bare prompt can be better for another reason.
-        if is_gone(&[])? {
-            return Ok(false);
-        }
-        self.has_mistake_in_prompt.set(true);
-        if added.is_empty() {
+        if !self.is_wrong_without_api(&prompt)? || added.is_empty() {
             return Ok(false);
         }
         if !is_gone(&added)? {

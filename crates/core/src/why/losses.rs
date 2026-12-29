@@ -9,7 +9,8 @@ use super::{CauseKind, Progress};
 use serde_json::{Value, json};
 
 use crate::account::{
-    Account, Fate, Part, Role, account, helps, lost, missing_details, repeat_in_tool_descriptions,
+    Account, Fate, Part, Role, account, can_be_longer, helps, lost, missing_details,
+    repeat_in_tool_descriptions,
 };
 use crate::checks::into_first_user_message;
 use crate::count::Counter;
@@ -231,8 +232,16 @@ impl<'a> Losses<'a> {
             .chain(details.iter().copied())
             .collect();
         if lost.is_empty() {
-            let is_unclear = |(part, fate): &(Part, Fate)| *fate != Fate::Arrived && part.is_said();
-            return Ok(if account.iter().any(is_unclear) { Arrival::Unknown } else { Arrival::All });
+            let is_checked = |part: &Part| {
+                part.is_said() || (part.role == Role::ToolArguments && can_be_longer(chat, part))
+            };
+            let is_unclear = |(part, fate): &(Part, Fate)| *fate != Fate::Arrived && is_checked(part);
+            let last = chat.messages.len().checked_sub(1);
+            let is_silent = |(part, _): &(Part, Fate)| {
+                part.role == Role::ToolArguments && part.message() == last && !can_be_longer(chat, part)
+            };
+            let is_unknown = account.iter().any(|entry| is_unclear(entry) || is_silent(entry));
+            return Ok(if is_unknown { Arrival::Unknown } else { Arrival::All });
         }
         let mut lost_before = Vec::new();
         if let Sight::Length(_, Some(engine)) = &sight
@@ -342,8 +351,12 @@ impl<'a> Losses<'a> {
         if let Some(first) = later.first() {
             names.push(format!("message {} of {}, a later system prompt,", *first + 1, self.messages));
         }
-        let mut messages: Vec<usize> =
-            whole.iter().filter(|part| part.role != Role::System).filter_map(|part| part.message()).collect();
+        let said = whole.iter().filter(|part| part.is_said() && part.role != Role::System);
+        let mut messages: Vec<usize> = said.filter_map(|part| part.message()).collect();
+        let calls = whole.iter().filter(|part| part.role == Role::ToolArguments);
+        let mut calls: Vec<usize> = calls.filter_map(|part| part.message()).collect();
+        calls.dedup();
+        calls.retain(|message| !messages.contains(message));
         messages.dedup();
         messages.retain(|message| Some(*message) != question);
         match messages.as_slice() {
@@ -353,6 +366,11 @@ impl<'a> Losses<'a> {
                 names.push(format!("messages {} to {} of {}", first + 1, last + 1, self.messages));
             }
             many => names.push(format!("{} of {} messages", many.len(), self.messages)),
+        }
+        match calls.as_slice() {
+            [] => {}
+            [one] => names.push(format!("the tool call in message {} of {}", one + 1, self.messages)),
+            many => names.push(format!("the tool calls in {} of {} messages", many.len(), self.messages)),
         }
         let tools = self.lost_tools();
         match tools.len() {
@@ -421,6 +439,17 @@ impl<'a> Losses<'a> {
         }
     }
 
+    /// The first message that got lost and has a role that is not in the API, with the name of the role.
+    fn unknown_role(&self, chat: &Chat) -> Option<(usize, String)> {
+        let index = self.lost_parts().find(|part| part.role == Role::Other)?.message()?;
+        Some((index, clean(role(chat.messages.get(index)?), 40)))
+    }
+
+    fn has_lost_last_call(&self, chat: &Chat) -> bool {
+        let last = chat.messages.len().checked_sub(1);
+        self.lost_parts().any(|part| part.role == Role::ToolArguments && part.message() == last)
+    }
+
     /// What the missing messages say.
     pub fn texts(&self, chat: &Chat) -> Vec<String> {
         let mut messages: Vec<_> = self.lost_parts().filter_map(Part::message).collect();
@@ -456,6 +485,56 @@ impl<'a> Losses<'a> {
                 change: "With the parts of each message joined into one text".to_owned(),
                 kind: CauseKind::NeverArrived,
                 fix: request("In the app, send the content of each message as one text.", otherwise),
+                template: None,
+                summary: None,
+            }));
+        }
+        if let Some(other) = self.unknown_role(chat)
+            && works(&with_known_roles)?
+        {
+            let (index, name) = other;
+            return Ok(Some(Delivery {
+                chat: with_known_roles(chat),
+                change: format!("With the role user in place of {name}"),
+                kind: CauseKind::NeverArrived,
+                fix: request(
+                    &format!("In the app, send this message with the role user in place of {name}."),
+                    if self.is_lost_before() {
+                        "If you cannot change the app, look at the settings of the program between it and the model server."
+                    } else {
+                        "If you cannot change the app, let the chat template write messages with this role as well."
+                    },
+                ),
+                template: None,
+                summary: Some(format!(
+                    "Message {} of {} never reached the model. It has the role {name}, which {} does not know and leaves out \
+                     without telling your app.",
+                    index + 1,
+                    self.messages,
+                    if self.is_lost_before() {
+                        "a program between your app and the server"
+                    } else {
+                        "the chat template"
+                    }
+                )),
+            }));
+        }
+        if self.has_lost_last_call(chat) && works(&with_result_of_last_call)? {
+            return Ok(Some(Delivery {
+                chat: with_result_of_last_call(chat),
+                change: "With a result after the tool call in the last message".to_owned(),
+                kind: CauseKind::NeverArrived,
+                fix: request(
+                    "The conversation ends with a call of the model. Some servers and programs in front of them take that for \
+                     the beginning of an answer that is to go on, and keep only its text. In the app, send the result of the \
+                     call as the next message.",
+                    if self.is_lost_before() {
+                        "If you cannot change the app, look at the settings of the program between it and the model server."
+                    } else {
+                        "If you cannot change the app, update the server or switch this off, in llama-server with \
+                         --no-prefill-assistant."
+                    },
+                ),
                 template: None,
                 summary: None,
             }));
@@ -531,6 +610,31 @@ impl<'a> Losses<'a> {
             needed *= 2;
         }
     }
+}
+
+/// The request with every message that has a role of its own as one of the user.
+fn with_known_roles(chat: &Chat) -> Chat {
+    const KNOWN: [&str; 6] = ["system", "developer", "user", "assistant", "tool", "function"];
+    let mut chat = chat.clone();
+    for message in chat.messages.iter_mut().filter(|message| !KNOWN.contains(&role(message))) {
+        if let Some(fields) = message.as_object_mut() {
+            fields.insert("role".to_owned(), "user".into());
+        }
+    }
+    chat
+}
+
+/// The request with a short result for each call of the last message.
+fn with_result_of_last_call(chat: &Chat) -> Chat {
+    let mut chat = chat.clone();
+    let calls = chat.messages.last().and_then(|message| message.get("tool_calls")?.as_array().cloned());
+    chat.messages.extend(
+        calls
+            .into_iter()
+            .flatten()
+            .map(|call| json!({"role": "tool", "tool_call_id": call.get("id"), "content": "Done."})),
+    );
+    chat
 }
 
 /// The request with every message that consists only of texts as one text.

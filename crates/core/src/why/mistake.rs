@@ -151,9 +151,20 @@ impl Mistake {
 
     /// Like [`is_corrected_by`](Self::is_corrected_by), if the model only got what the app had sent all along. Then an answer without a call can be the right one,
     /// such as to a greeting. After leaving something out, that would prove nothing: without its tools, a model calls none.
-    pub fn is_corrected_by_delivery(&self, answer: &ModelAnswer, chat: &Chat) -> bool {
-        let is_wrong_call =
-            matches!(self, Self::CallAsText(_) | Self::UnknownTool(_) | Self::BadArguments { .. });
+    pub fn is_corrected_by_delivery(
+        &self,
+        answer: &ModelAnswer,
+        chat: &Chat,
+        recorded: Option<&ModelAnswer>,
+    ) -> bool {
+        let is_wrong_call = match self {
+            Self::CallAsText(_) | Self::UnknownTool(_) | Self::BadArguments { .. } => true,
+            // To speak about what a tool has done is something else than to call it once more.
+            Self::Contains(words) if is_tool(chat, words) => {
+                recorded.is_some_and(|recorded| recorded.calls.iter().any(|call| call.name == *words))
+            }
+            _ => false,
+        };
         let speaks = || !answer.is_cut_off && Self::whatever_was_ordered(answer, chat) == Self::NoTool;
         self.is_corrected_by(answer, chat) || (is_wrong_call && speaks())
     }

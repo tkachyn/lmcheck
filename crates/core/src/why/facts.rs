@@ -200,7 +200,7 @@ impl Investigation<'_> {
 
     /// Whether these words have a number in them that is nowhere in the request. Then the model cannot know it. A name can
     /// also be an answer that everybody knows.
-    fn asks_for_unknown(&self, words: &str) -> bool {
+    pub(super) fn asks_for_unknown(&self, words: &str) -> bool {
         let has_number = |word: &str| word.chars().any(|letter| letter.is_ascii_digit());
         words.split_whitespace().any(|word| has_number(word) && !parts::has_words(&self.chat, word))
     }

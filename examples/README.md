@@ -14,7 +14,7 @@ ollama pull qwen2.5-coder:7b
 culp why examples/greeting.jsonl
 ```
 
-It takes about 6 minutes on 4 processor cores without a graphics card, and less with one.
+It takes about 8 minutes on 4 processor cores without a graphics card, and less with one.
 
 ## A config file that is overwritten
 
@@ -29,7 +29,7 @@ ollama pull qwen2.5:3b
 culp why 3 examples/overwritten-config.jsonl --wrong write
 ```
 
-It takes 2 to 3 minutes on 4 processor cores without a graphics card, and less with one.
+It takes about 5 minutes on 4 processor cores without a graphics card, and less with one.
 
 Ollama gives models a longer context if the graphics card has 24 GB or more, and then neither mistake comes up. Start
 it with `OLLAMA_CONTEXT_LENGTH=4096` to see it.
@@ -74,4 +74,12 @@ With `llama-server` from [llama.cpp](https://github.com/ggml-org/llama.cpp) and 
 ```sh
 llama-server -hf Qwen/Qwen2.5-3B-Instruct-GGUF:Q4_K_M --jinja -c 8192 --port 9931
 culp why examples/zip-code.json --server 9931 --expected 02139
+```
+
+To test an idea of your own, write it as a change to the request:
+
+```sh
+culp show 1 --session examples/zip-code.json          # the parts of the request
+echo '{"in": "t4", "set": "/function/parameters/properties/zip_code/type", "to": "string"}' > edit.json
+culp try 1 edit.json --session examples/zip-code.json --server 9931 --expected 02139
 ```

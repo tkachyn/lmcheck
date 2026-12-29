@@ -23,7 +23,7 @@ culp why                         # looks for the reason of a wrong answer
 <img src="docs/greeting.svg" alt="The output of culp why. The model called write, but the call arrived as ordinary text. As the app sent the request, that happened 5 of 5 times. With a context of 16384 instead of 4096 tokens, 0 of 5 times. Sent unchanged once more, it goes wrong again. The reason: the system prompt and 4 of 10 tools never reached the model, because the server kept only the last 2,050 of about 6,500 tokens and did not tell the app. The fix: start Ollama with OLLAMA_CONTEXT_LENGTH=16384, which worked in the count.">
 
 The model never saw its instructions. Ollama had cut them off, which only a line in its log says. With the setting that
-culp suggests, the same model says hello, in OpenCode too. The search took about 6 minutes on 4 processor cores,
+culp suggests, the same model says hello, in OpenCode too. The search took about 8 minutes on 4 processor cores,
 without a graphics card. It repeats the request, but never runs the tools that the model asks for.
 
 ## If the reason is not a known one, it searches
@@ -43,6 +43,37 @@ and writes the corrected model file.
 To test that file, we asked both models [five questions](examples/README.md#a-question-that-becomes-a-web-search), five
 times each. The corrected one answered in words or called a tool, whichever was right, 25 of 25 times, the original 17
 of 25 times. culp brings the sentence along, but it knows neither this model nor the line that needs it.
+
+## Test your own idea, or that of a coding agent
+
+A coding agent that reads the conversation quickly has an idea what went wrong. Often it is a wrong one that sounds
+right. `culp try` takes the idea as a change to the request and tests it on your model. In [one of the
+examples](examples/README.md#a-zip-code-that-becomes-0), the assistant of a book shop gets the ZIP code 02139 wrong. The
+first idea is to tell it "Take numbers exactly as the customer writes them":
+
+```
+No        The mistake stays with this change.
+
+Wrong  2 of 2  As your app sent it
+       5 of 5  The same, with other harmless words at the end each time
+       3 of 3  With the change
+```
+
+The second idea is that the app declares the ZIP code as an integer. Declared as a string:
+
+```
+Likely    The mistake is gone with this change and comes back without it. No
+          control had the same effect.
+
+Wrong  2 of 2  As your app sent it
+       5 of 5  The same, with other harmless words at the end each time
+       0 of 5  With the change
+       1 of 1  As your app sent it, once more
+```
+
+A change can also end the mistake because it gives the answer away. Then a control fails, and culp says so. In a test
+with 45 ideas of an AI, 1 of the 25 wrong ones was called a likely cause, and none after a repair. Of the 20 right ones,
+13 were. [How to use it](docs/integrate.md#testing-an-idea-about-the-cause)
 
 ## How often is it right?
 

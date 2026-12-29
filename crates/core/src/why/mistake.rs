@@ -125,6 +125,15 @@ impl Mistake {
             Self::ContainsInside(words) => !mentions_inside(said(answer), words) && !other.is_certain(),
             Self::Ignores(order) => !order.is_broken_by(answer) && !other.is_certain(),
             Self::NoTool | Self::UnknownTool(_) => matches!(other, Self::Calls(_)),
+            // Without a field of their own, the others can still be inside the text, in other words than before.
+            Self::BadArguments { tool, problem: Problem::Swallowed(_, others) } => {
+                let has_others = |call: &Call| {
+                    let arguments = serde_json::from_str::<Value>(&call.arguments).unwrap_or_default();
+                    others.iter().any(|field| arguments.get(field).is_some())
+                };
+                matches!(other, Self::Calls(_))
+                    && answer.calls.iter().any(|call| call.name == *tool && has_others(call))
+            }
             // Another tool that is easier to call does not show that the model can call this one now.
             Self::CallAsText(tool) | Self::BadArguments { tool, .. } => {
                 matches!(other, Self::Calls(_)) && answer.calls.iter().any(|call| call.name == *tool)

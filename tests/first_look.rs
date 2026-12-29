@@ -167,15 +167,18 @@ fn a_definition_can_lack_the_fields_that_its_description_names() {
 
 #[test]
 fn a_server_can_take_the_fields_of_a_tool_only_in_its_own_order() {
-    let model = |prompt: &str, _: u64| {
+    let model = |prompt: &str, seed: u64| {
         let place = |name: &str| prompt.find(&format!("\"{name}\""));
         let is_sorted = place("place") < place("priority") && place("priority") < place("title");
         call(
             "booking",
             if is_sorted {
                 "{\"place\": \"hall\", \"priority\": \"high\", \"title\": \"Lamp\"}"
-            } else {
+            } else if seed == 1 {
                 "{\"title\": \"Lamp, place: hall, priority: high\"}"
+            } else {
+                // The same mistake in other words.
+                "{\"title\": \"Dark lamp in the hall, urgent\"}"
             },
         )
     };

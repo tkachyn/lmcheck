@@ -391,6 +391,7 @@ fn a_model_that_any_change_tips_shows_no_cause() {
     let explanation = explain(&server, turns, &expected("Alice"));
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Chance, "{explanation:#?}");
+    assert_eq!(explanation.cause.as_ref().unwrap().level, Level::Likely);
     assert!(summary.starts_with("The model is undecided here: a word of thanks"), "{summary}");
     assert!(!explanation.fix.unwrap().tried);
 }

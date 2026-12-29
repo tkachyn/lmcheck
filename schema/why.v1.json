@@ -226,7 +226,7 @@
         },
         "level": {
           "$ref": "#/$defs/Level",
-          "description": "`proven` if the cause itself was seen. `likely` if a change there ended the mistake, because there can be other\nreasons."
+          "description": "`proven` if the cause itself was seen, such as a text that never reached the model. `likely` if it explains the\nmistake, but there can be other reasons, also if a change there ended the mistake."
         },
         "summary": {
           "type": "string",

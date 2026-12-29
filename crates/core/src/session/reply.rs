@@ -56,6 +56,13 @@ pub(crate) fn reply_of(status: u16, body: &[u8]) -> Option<ModelAnswer> {
     for piece in &pieces {
         is_known |= answer.add(piece);
     }
+    // Many small servers name what they do not accept in a field of its own.
+    if let ([piece], false, 400 | 422) = (pieces.as_slice(), is_known, status)
+        && let Some(detail) = piece.get("detail").filter(|detail| !detail.is_null())
+    {
+        answer.refusal = Some(reason_of(detail));
+        is_known = true;
+    }
     let has_ended = |piece: &Value| {
         let reason = piece.pointer("/choices/0/finish_reason").or_else(|| piece.get("error"));
         reason.is_some_and(|reason| !reason.is_null()) || piece.get("done") == Some(&Value::Bool(true))
@@ -133,6 +140,14 @@ mod tests {
 
     fn call(name: &str, arguments: &str) -> Call {
         Call { name: name.to_owned(), arguments: arguments.to_owned() }
+    }
+
+    #[test]
+    fn reads_a_refusal_in_a_field_of_its_own() {
+        let body = b"{\"detail\":[{\"msg\":\"Extra inputs are not permitted\"}]}";
+        let refusal = reply_of(422, body).and_then(|answer| answer.refusal);
+        assert!(refusal.is_some_and(|refusal| refusal.contains("Extra inputs")));
+        assert!(reply_of(404, b"{\"detail\":\"Not Found\"}").is_none());
     }
 
     #[test]

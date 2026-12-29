@@ -174,7 +174,10 @@ impl Order {
             }
             Self::NoThoughts => {
                 let mut more = chat.extra.get("chat_template_kwargs").and_then(Value::as_object).cloned();
-                more.get_or_insert_with(Map::new).insert("enable_thinking".into(), json!(false));
+                let more = more.get_or_insert_with(Map::new);
+                for name in ["enable_thinking", "thinking"] {
+                    more.insert(name.into(), json!(false));
+                }
                 vec![
                     with("chat_template_kwargs", json!(more)),
                     with("think", json!(false)),
@@ -182,7 +185,9 @@ impl Order {
                 ]
             }
         };
-        ways.into_iter().filter(|(name, _)| *name != sent).collect()
+        // The name of a setting that is not in the request, or that asks for thoughts, is as good as any other.
+        let is_free = *self == Self::NoThoughts && !chat.extra.get(sent).is_some_and(is_thinking_off);
+        ways.into_iter().filter(|(name, _)| is_free || *name != sent).collect()
     }
 
     /// The order in words, for the end of the question.

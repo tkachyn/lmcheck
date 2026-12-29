@@ -416,37 +416,67 @@ impl Investigation<'_> {
     /// The same for a server that does not tell its settings. A penalty for words that were said before spoils names and
     /// numbers, and to send the neutral value does nothing except on a server that has another one.
     pub(super) fn search_hidden_settings(&mut self) -> Result<bool, Failure> {
-        const NEUTRAL: [(&str, f64); 4] = [
-            ("repetition_penalty", 1.0),
-            ("repeat_penalty", 1.0),
-            ("frequency_penalty", 0.0),
-            ("presence_penalty", 0.0),
+        /// Each server reads one or two of these names. With the value for no penalty, and one that nobody can miss.
+        const PENALTIES: [(&str, f64, f64); 4] = [
+            ("repetition_penalty", 1.0, 1.8),
+            ("repeat_penalty", 1.0, 1.8),
+            ("frequency_penalty", 0.0, 2.0),
+            ("presence_penalty", 0.0, 2.0),
         ];
-        if !self.engine.own_settings().is_empty() || self.engine.cannot_render(&self.chat).is_none() {
+        // The engines with a name of their own tell what they use.
+        if self.engine.template(false).is_some() || self.engine.cannot_render(&self.chat).is_none() {
             return Ok(false);
         }
-        for (name, value) in NEUTRAL {
-            if self.chat.extra.contains_key(name) {
+        let mut names: Vec<_> =
+            PENALTIES.into_iter().filter(|(name, ..)| !self.chat.extra.contains_key(*name)).collect();
+        let whole = self.chat.clone();
+        let with = |settings: &[(&str, f64)]| {
+            let mut chat = whole.clone();
+            chat.extra.extend(settings.iter().map(|(name, value)| ((*name).to_owned(), json!(value))));
+            chat
+        };
+        let neutral = |names: &[(&'static str, f64, f64)]| {
+            with(&names.iter().map(|(name, neutral, _)| (*name, *neutral)).collect::<Vec<_>>())
+        };
+        if names.is_empty()
+            || !self.lab.may_help(&neutral(&names), "Without any penalty for repeated words")?
+        {
+            // Some servers refuse a name that they do not know, and then the others have to go alone.
+            names.retain(|(name, ..)| *name != "repetition_penalty" && *name != "repeat_penalty");
+            if names.is_empty()
+                || !self.lab.may_help(&neutral(&names), "Without a penalty for frequent words")?
+            {
+                return Ok(false);
+            }
+        }
+        for (name, value, strong) in names {
+            if !self.lab.may_help(&with(&[(name, value)]), &format!("With \"{name}\": {value}"))? {
                 continue;
             }
-            let mut chat = self.chat.clone();
-            chat.extra.insert(name.to_owned(), value.into());
-            if self.try_change(&chat, format!("With \"{name}\": {value}, which means no penalty"))? {
-                self.conclude(
-                    CauseKind::Settings,
-                    format!(
-                        "The server gives the model a penalty for words that were said before ({name}), although your app does \
-                         not ask for one. So the model avoids the right words."
-                    ),
-                    advice(
-                        FixKind::Option,
-                        "Start the server without this default, or let the app send the neutral value. In vLLM, defaults come \
-                         from the generation_config.json of the model.",
-                        true,
-                    ),
-                );
-                return Ok(true);
+            // A field that the server does not read cannot be what helped.
+            let [usual, other] = [value, strong].map(|value| self.lab.answer(&with(&[(name, value)]), 1));
+            let (usual, other) = (usual?, other?);
+            if other.refusal.is_none() && (&usual.text, &usual.calls) == (&other.text, &other.calls) {
+                continue;
             }
+            let change = format!("With \"{name}\": {value}, which means no penalty");
+            if !self.try_change(&with(&[(name, value)]), change)? {
+                return Ok(false);
+            }
+            self.conclude(
+                CauseKind::Settings,
+                format!(
+                    "The server gives the model a penalty for words that were said before ({name}), although your app does \
+                     not ask for one. So the model avoids the right words."
+                ),
+                advice(
+                    FixKind::Option,
+                    "Take this default out of the settings of the server or the model, or let the app send the neutral \
+                     value. vLLM takes its defaults from the generation_config.json of the model.",
+                    true,
+                ),
+            );
+            return Ok(true);
         }
         Ok(false)
     }

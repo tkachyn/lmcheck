@@ -8,9 +8,10 @@ use super::investigation::{Investigation, advice};
 use super::mistake::{Mistake, is_tool};
 use super::orders::Order;
 use super::parts::{self, REASONING, Unit};
-use crate::checks::names_in_calls;
+use crate::checks::{contains_call, names_in_calls};
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
+use crate::options::tool_name;
 use crate::report::{FixKind, Level};
 use crate::session::history::{with_thoughts, without_spoken_thoughts};
 use crate::session::{ModelAnswer, is_rules, role, text_of};
@@ -298,8 +299,18 @@ impl Investigation<'_> {
         let Some(recorded) = self.lab.recorded.clone() else { return Ok(false) };
         let has_answer =
             !without_thoughts("", &recorded.text).trim().is_empty() || !recorded.calls.is_empty();
-        let call = names_in_calls(&recorded.reasoning).into_iter().find(|name| is_tool(&self.chat, name));
-        let Some(name) = call.filter(|_| !has_answer && !recorded.is_cut_off) else { return Ok(false) };
+        if has_answer || recorded.is_cut_off {
+            return Ok(false);
+        }
+        let thoughts = format!("{}\n{}", recorded.reasoning, recorded.text);
+        let mut tools = self.chat.tools.iter().filter_map(tool_name);
+        let Some(name) = tools.find(|name| contains_call(&thoughts, name)).map(str::to_owned) else {
+            return Ok(false);
+        };
+        // A server that takes everything for thoughts is another fault.
+        if self.is_answer_in_thoughts()? {
+            return Ok(true);
+        }
         for (setting, chat) in Order::NoThoughts.other_ways(&self.chat) {
             // Servers ignore a setting that they do not know.
             let answer = self.lab.answer(&chat, 1)?;

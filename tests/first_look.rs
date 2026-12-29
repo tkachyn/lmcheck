@@ -335,6 +335,9 @@ fn a_small_model_only_understands_a_clear_error() {
 
 /// Writes its call where it thinks, except if it must not think.
 fn calls_in_its_thoughts(prompt: &str, _: u64) -> Value {
+    if !prompt.contains("a.rs") {
+        return text("Yes.");
+    }
     if prompt.contains("QUIET") {
         call("read", "{\"path\": \"a.rs\"}")
     } else {
@@ -349,7 +352,7 @@ fn a_call_in_the_thoughts_arrives_without_them() {
     server.settings =
         |body| if body["chat_template_kwargs"]["enable_thinking"] == false { "QUIET" } else { "" }.to_owned();
     let request = json!({"messages": [say("user", "What does a.rs do?")], "tools": [tool("read")]});
-    let message = calls_in_its_thoughts("", 1);
+    let message = calls_in_its_thoughts("a.rs", 1);
     let recorded = ModelAnswer {
         reasoning: message["reasoning_content"].as_str().unwrap().to_owned(),
         ..answer(&message)
@@ -394,4 +397,67 @@ fn a_model_that_is_wrong_without_a_penalty_has_none() {
     let explanation = ask(&server, request, &expected("a.rs"));
     assert_eq!(explanation.error, None);
     assert!(explanation.cause.is_none_or(|cause| !cause.summary.contains("penalty")));
+}
+
+#[test]
+fn a_server_that_takes_everything_for_thoughts_is_not_the_fault_of_the_model() {
+    let mut server = FakeServer::llama_server(chat_ml, calls_in_its_thoughts);
+    server.settings =
+        |body| if body["chat_template_kwargs"]["enable_thinking"] == false { "QUIET" } else { "" }.to_owned();
+    server.reader = |message| {
+        let said = message["content"].as_str().unwrap_or_default();
+        if said.is_empty() { message } else { json!({"content": "", "reasoning_content": said}) }
+    };
+    let request = json!({"messages": [say("user", "What does a.rs do?")], "tools": [tool("read")]});
+    let message = calls_in_its_thoughts("a.rs", 1);
+    let recorded = ModelAnswer {
+        reasoning: message["reasoning_content"].as_str().unwrap().to_owned(),
+        ..answer(&message)
+    };
+    let explanation = explain(&server, vec![turn(request, recorded)], &expected("read"));
+    let (_, summary) = cause(&explanation);
+    assert!(summary.contains("passes on what the model writes as its thoughts"), "{summary}");
+}
+
+#[test]
+fn a_penalty_that_the_server_does_not_read_is_not_blamed() {
+    // Right by chance as soon as anything is in the request.
+    let model = |prompt: &str, _: u64| {
+        let path = if prompt.contains("PENALTY") { "src/report-builder.rs" } else { "src/report/report.rs" };
+        call("read", &json!({"path": path}).to_string())
+    };
+    let mut server = FakeServer::other(chat_ml, model);
+    server.settings = |body| if body["repetition_penalty"].is_null() { "PENALTY" } else { "" }.to_owned();
+    let request = json!({"messages": [say("user", "Read src/report/report.rs.")], "tools": [tool("read")]});
+    let recorded = answer(&call("read", "{\"path\": \"src/report-builder.rs\"}"));
+    let explanation = explain(&server, vec![turn(request, recorded)], &expected("src/report/report.rs"));
+    assert_eq!(explanation.error, None);
+    assert!(explanation.cause.is_none_or(|cause| !cause.summary.contains("penalty")));
+}
+
+#[test]
+fn a_template_that_writes_nothing_for_null_has_been_tested_already() {
+    // Only the way through the chat API is at fault, whatever the template writes.
+    let template = |body: &Value| {
+        let mut body = body.clone();
+        for message in body["messages"].as_array_mut().unwrap() {
+            if message["content"] == "" {
+                message["content"] = "None\n".into();
+            }
+        }
+        chat_ml(&body)
+    };
+    let model = |prompt: &str, _: u64| {
+        if prompt.contains("LAYER") { text("Done.") } else { call("assign", "{}") }
+    };
+    let mut server = FakeServer::llama_server(template, model);
+    server.settings = |body| if body["messages"].is_null() { "" } else { "LAYER" }.to_owned();
+    let mut messages = step("get_ticket", &json!({}), "Ticket 7 is open.");
+    messages[1]["content"] = "".into();
+    messages.push(say("user", "Assign it to Ada."));
+    let request = json!({"messages": messages, "tools": [tool("get_ticket"), tool("assign")]});
+    let recorded = answer(&text("Done."));
+    let explanation = explain(&server, vec![turn(request, recorded)], &expected("assign"));
+    assert_eq!(explanation.error, None);
+    assert!(explanation.cause.is_none_or(|cause| !cause.summary.contains("writes None")));
 }

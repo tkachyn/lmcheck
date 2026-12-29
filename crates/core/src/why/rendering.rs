@@ -154,14 +154,21 @@ impl Investigation<'_> {
         let Some((sent, written)) = arguments.find_map(|arguments| other_form(&arguments, &prompt)) else {
             return Ok(false);
         };
+        let is_coded = written.as_ref().is_some_and(|written| written.contains("\\u"));
         self.result.quote = Some(match written {
-            Some(written) => format!("{} became {written}", clean(&sent, 80)),
+            Some(written) => format!("{} became {}", clean(&sent, 80), clean(&written, 80)),
             None => clean(&sent, 120),
         });
         self.result.ruled_out.retain(|text| !text.starts_with("Everything that your app sent"));
+        let how = if is_coded {
+            " Letters outside of plain English become codes such as \\u811a there, and the model cannot write such codes \
+             from memory."
+        } else {
+            ""
+        };
         let summary = format!(
             "The server changes earlier calls when it writes them into the prompt, and the model imitates that. It is about \
-             {}.",
+             {}.{how}",
             parts::names(&self.chat, found)
         );
         let fix = self.engine.fix(&Remedy::CorrectTemplate);
@@ -302,6 +309,9 @@ fn other_form(arguments: &Value, prompt: &str) -> Option<(String, Option<String>
             (is_written(python) && !is_written(&value.to_string()))
                 .then(|| (format!("{key}: {value}"), Some(python.to_owned())))
         }
+        Value::String(text) if !text.is_ascii() && prompt.contains(&as_codes(text)) => {
+            (!prompt.contains(text)).then(|| (text.clone(), Some(as_codes(text))))
+        }
         Value::String(text) if text.contains(['\n', '"', '\\']) => {
             let escaped = Value::from(text.trim()).to_string();
             let escaped = escaped.trim_matches('"');
@@ -313,6 +323,15 @@ fn other_form(arguments: &Value, prompt: &str) -> Option<(String, Option<String>
         }
         _ => None,
     })
+}
+
+/// A text as some programs write it in JSON, with the number of each letter that is not in ASCII.
+fn as_codes(text: &str) -> String {
+    let code = |letter: char| {
+        let mut units = [0; 2];
+        letter.encode_utf16(&mut units).iter().map(|unit| format!("\\u{unit:04x}")).collect::<String>()
+    };
+    text.chars().map(|letter| if letter.is_ascii() { letter.to_string() } else { code(letter) }).collect()
 }
 
 #[cfg(test)]
@@ -329,6 +348,10 @@ mod tests {
         }
         assert!(other_form(&code, "{\"code\": \"x = 1\\\nprint(\\\"x\\\")\"}").is_some());
         assert!(other_form(&code, "{\\\"code\\\": \\\"x = 1\\\\nprint(\\\\\\\"x\\\\\\\")\\\"}").is_some());
+        let brakes = json!({"keyword": "\u{811a}\u{8e0f} 1"});
+        assert_eq!(other_form(&brakes, "{\"keyword\": \"\u{811a}\u{8e0f} 1\"}"), None);
+        let (_, written) = other_form(&brakes, "{\"keyword\": \"\\u811a\\u8e0f 1\"}").unwrap_or_default();
+        assert_eq!(written.as_deref(), Some("\\u811a\\u8e0f 1"));
         let hidden = json!({"hidden": true});
         assert_eq!(other_form(&hidden, "{\"hidden\": true}"), None);
         assert_eq!(

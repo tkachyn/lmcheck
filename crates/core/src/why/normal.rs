@@ -431,15 +431,28 @@ fn change_texts(chat: &mut Chat, change: impl Fn(&str) -> Option<String>) {
     }
 }
 
+/// The codes of letters in a text, such as the four digits after \u.
+fn codes_of_letters(text: &str) -> Vec<&str> {
+    let codes = text.split("\\u").skip(1).filter_map(|piece| piece.get(..4));
+    codes.filter(|code| code.chars().all(|letter| letter.is_ascii_hexdigit())).collect()
+}
+
 fn without_codes(chat: &mut Chat) {
     /// Fewer can be an example in a text about code.
     const LEAST: usize = 3;
+    for call in
+        chat.messages.iter_mut().filter_map(|message| message.get_mut("tool_calls")?.as_array_mut()).flatten()
+    {
+        if let Some(arguments) = call.pointer_mut("/function/arguments")
+            && let Some(text) = arguments.as_str().filter(|text| !codes_of_letters(text).is_empty())
+            && let Ok(value) = serde_json::from_str::<Value>(text)
+        {
+            *arguments = value.to_string().into();
+        }
+    }
     change_texts(chat, |text| {
         let has_no_lines = !text.trim().contains('\n') && text.matches("\\n").count() >= LEAST;
-        let is_code = |piece: &str| {
-            piece.get(..4).is_some_and(|code| code.chars().all(|letter| letter.is_ascii_hexdigit()))
-        };
-        let has_letters = text.split("\\u").skip(1).filter(|piece| is_code(piece)).count() >= LEAST;
+        let has_letters = codes_of_letters(text).len() >= LEAST;
         // JSON has them for a reason, and models know it.
         if !(has_no_lines || has_letters) || serde_json::from_str::<Value>(text).is_ok() {
             return None;
@@ -591,6 +604,9 @@ mod tests {
         assert_eq!(text("one\\ntwo \\\"x\\\"\\nthree\\nfour", "user"), "one\ntwo \"x\"\nthree\nfour");
         assert_eq!(text("Gr\\u00fc\\u00dfe\\u002e", "user"), "Gr\u{fc}\u{df}e.");
         assert_eq!(text("&lt;b&gt; &amp;lt;", "tool"), "<b> &lt;");
+        let call = json!([{"id": "a", "function": {"name": "find", "arguments": "{\"word\": \"\\u811a\"}"}}]);
+        let (_, messages) = after(json!([{"role": "assistant", "content": null, "tool_calls": call}]));
+        assert_eq!(messages[0]["tool_calls"][0]["function"]["arguments"], "{\"word\":\"\u{811a}\"}");
         assert_eq!(text("\u{1b}[31mred\u{1b}[0m", "tool"), "red");
         assert_eq!(text("pass\u{200b}word\u{feff}", "user"), "password");
     }

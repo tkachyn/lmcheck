@@ -310,7 +310,8 @@ fn other_form(arguments: &Value, prompt: &str) -> Option<(String, Option<String>
                 .then(|| (format!("{key}: {value}"), Some(python.to_owned())))
         }
         Value::String(text) if !text.is_ascii() && prompt.contains(&as_codes(text)) => {
-            (!prompt.contains(text)).then(|| (text.clone(), Some(as_codes(text))))
+            // The same words can stand in a message as they are.
+            Some((text.clone(), Some(as_codes(text))))
         }
         Value::String(text) if text.contains(['\n', '"', '\\']) => {
             let escaped = Value::from(text.trim()).to_string();

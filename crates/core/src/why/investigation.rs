@@ -330,7 +330,10 @@ impl<'a> Investigation<'a> {
     fn find_cause(&mut self) -> Result<(), Failure> {
         let recorded = self.find_mistake()?;
         if self.lab.mistake == Mistake::Refused {
-            if recorded.status >= 500 && self.fails_at_limit()? {
+            if recorded.status >= 500 && explain_length(self.engine, &recorded, self.result) {
+                return Ok(());
+            }
+            if recorded.status >= 500 && (self.fails_at_reading()? || self.fails_at_limit()?) {
                 return Ok(());
             }
             // The first token is enough to see whether the server takes a request.
@@ -1351,11 +1354,7 @@ impl<'a> Investigation<'a> {
         if self.lab.unreadable.get() >= self.lab.before.1 {
             // Then this is no longer a note about some of the attempts.
             self.lab.unreadable.set(0);
-            let summary = "The model writes a good answer, but the server cannot read it and sends an error in its place, every \
-                           time. So asking again does not help.";
-            let text = "Update the server, or go back to the last version that worked. If you have changed its chat template \
-                        or its parser for tool calls, take the usual ones for this model.";
-            self.conclude(CauseKind::AnswerChanged, summary.to_owned(), advice(FixKind::Option, text, false));
+            self.blame_reader();
             return Ok(true);
         }
         if let Some((summary, text)) = self.describe_spoiled(&prompt)? {

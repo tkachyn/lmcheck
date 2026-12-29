@@ -284,6 +284,15 @@ fn a_server_that_fails_at_every_call_is_named() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
     assert!(summary.contains("sends an error in its place, every time"), "{summary}");
+    // The session has the error itself, or only its status.
+    for refusal in [Some("The model produced output that does not match".to_owned()), None] {
+        let recorded = ModelAnswer { status: 500, refusal, ..ModelAnswer::default() };
+        let request = json!({"tools": [tool("read")], "messages": [say("user", "Read a")]});
+        let explanation = explain(&server, vec![turn(request, recorded)], &default_question());
+        let (kind, summary) = cause(&explanation);
+        assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
+        assert!(summary.contains("sends an error in its place, every time"), "{summary}");
+    }
 }
 
 #[test]

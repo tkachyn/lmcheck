@@ -8,7 +8,7 @@ use super::mistake::{contains, said};
 use super::{CauseKind, parts};
 use crate::http::Failure;
 use crate::report::FixKind;
-use crate::session::{Call, ModelAnswer};
+use crate::session::{Call, ModelAnswer, has_images};
 use crate::text::{clean, group};
 
 /// How many answers a comparison reads.
@@ -103,6 +103,42 @@ impl Investigation<'_> {
             }
         }
         Ok(None)
+    }
+
+    /// Whether the server sends an error every time because it cannot read what the model wrote, although the model came to
+    /// the end of its answer.
+    pub(super) fn fails_at_reading(&mut self) -> Result<bool, Failure> {
+        const CHANGE: &str = "What the model wrote, before the server read it";
+        if self.engine.cannot_render(&self.chat).is_some() || has_images(&self.chat.messages) {
+            return Ok(false);
+        }
+        let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
+        for seed in 1..=SAMPLES {
+            let writing = self.lab.writing(&self.chat, seed, true);
+            let Ok(text) = self.engine.write(&prompt, &writing)? else { return Ok(false) };
+            let Some(tokens) = self.engine.count(&text)? else { return Ok(false) };
+            // An answer that reached the limit ended in the middle, and that is another reason.
+            if text.trim().is_empty() || tokens + 16 >= writing.max_tokens {
+                return Ok(false);
+            }
+        }
+        for seed in 1..=SAMPLES {
+            if self.lab.answer(&self.chat, seed)?.status < 500 {
+                return Ok(false);
+            }
+        }
+        self.note("As your app sent it", (SAMPLES, SAMPLES));
+        self.note(CHANGE, (0, SAMPLES));
+        self.blame_reader();
+        Ok(true)
+    }
+
+    pub(super) fn blame_reader(&mut self) {
+        let summary = "The model writes an answer to the end, but the server cannot read it and sends an error in its place, \
+                       every time. So asking again does not help.";
+        let text = "Update the server, or go back to the last version that worked. If you have changed its chat template or \
+                    its parser for tool calls, take the usual ones for this model.";
+        self.conclude(CauseKind::AnswerChanged, summary.to_owned(), advice(FixKind::Option, text, false));
     }
 
     /// Whether the text goes on behind the end of what the model wrote. The end is a token of its own that the server has to

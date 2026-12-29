@@ -170,6 +170,14 @@ impl Mistake {
         }
     }
 
+    /// The words that the person did not want to see.
+    pub fn unwanted_words(&self) -> Option<&str> {
+        match self {
+            Self::Contains(words) | Self::ContainsInside(words) => Some(words),
+            _ => None,
+        }
+    }
+
     /// Completes the sentence "The model ...".
     pub fn describe(&self) -> String {
         let name = |name: &str| clean(name, 60);

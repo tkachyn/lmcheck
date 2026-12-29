@@ -393,7 +393,7 @@ impl Investigation<'_> {
     /// value.
     pub(super) fn search_rules(&mut self) -> Result<bool, Failure> {
         // Without the definition, arguments that break it would look right. So only words that the person knows count.
-        if !matches!(self.lab.mistake, Mistake::Lacks(_) | Mistake::Contains(_)) {
+        if !matches!(self.lab.mistake, Mistake::Lacks(_)) && self.lab.mistake.unwanted_words().is_none() {
             return Ok(false);
         }
         let Some(found) =

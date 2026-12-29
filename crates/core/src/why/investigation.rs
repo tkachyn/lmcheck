@@ -1281,7 +1281,7 @@ impl<'a> Investigation<'a> {
         let added = added_tokens(self.engine, &self.lab, &self.chat)?;
         // A server does not put words into an answer except behind its end, but a program in between can put them into the
         // request.
-        if added.is_none() && matches!(self.lab.mistake, Mistake::Contains(_)) {
+        if added.is_none() && self.lab.mistake.unwanted_words().is_some() {
             return self.goes_on_after_end();
         }
         let change = "What the model wrote, before the server read it";

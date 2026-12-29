@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use super::investigation::{Investigation, advice};
-use super::mistake::{Mistake, contains, said};
+use super::mistake::{contains, said};
 use super::{CauseKind, parts};
 use crate::http::Failure;
 use crate::report::FixKind;
@@ -33,7 +33,7 @@ impl Investigation<'_> {
         const MORE: u64 = 16;
         let all = parts::settings(&self.chat);
         let has_limit = all.iter().any(|unit| parts::limit(&self.chat, std::slice::from_ref(unit)).is_some());
-        if !recorded.is_cut_off || has_limit || matches!(self.lab.mistake, Mistake::Contains(_)) {
+        if !recorded.is_cut_off || has_limit || self.lab.mistake.unwanted_words().is_some() {
             return Ok(false);
         }
         let mut limit = None;
@@ -109,7 +109,7 @@ impl Investigation<'_> {
     /// respect, and some lose it, such as when a smaller model drafts several words at once.
     pub(super) fn goes_on_after_end(&mut self) -> Result<bool, Failure> {
         const CHANGE: &str = "What the model wrote, before the server read it";
-        let Mistake::Contains(words) = self.lab.mistake.clone() else { return Ok(false) };
+        let Some(words) = self.lab.mistake.unwanted_words().map(str::to_owned) else { return Ok(false) };
         if self.engine.cannot_render(&self.chat).is_some() || !self.chat.tools.is_empty() {
             return Ok(false);
         }

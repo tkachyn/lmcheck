@@ -636,7 +636,7 @@ impl Investigation<'_> {
     /// Searches once more for words that should not be there, now with every answer that does not have them. Before, one of
     /// another kind did not count, because it can also mean that the model no longer knows its task.
     pub(super) fn search_other_forms(&mut self) -> Result<bool, Failure> {
-        if !matches!(self.lab.mistake, Mistake::Contains(_)) {
+        if self.lab.mistake.unwanted_words().is_none() {
             return Ok(false);
         }
         self.lab.takes_any_form = true;

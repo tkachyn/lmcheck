@@ -267,7 +267,7 @@ fn a_server_that_goes_on_after_the_end_of_an_answer_is_named() {
         with(text("plumberassistant\n\n<form>"), &json!({"raw": "plumber"}))
     });
     let request = json!({"messages": [say("user", "The tap drips. Which trade?")]});
-    let explanation = ask(&server, request, &wrong("<form>"));
+    let explanation = ask(&server, request, &wrong("assistant"));
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
     assert!(summary.contains("ends its answer in the right place"), "{summary}");

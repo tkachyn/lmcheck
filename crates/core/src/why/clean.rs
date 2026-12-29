@@ -8,7 +8,6 @@ use serde_json::{Map, Value, json};
 use super::CauseKind;
 use super::formats::are_known;
 use super::investigation::{Investigation, advice};
-use super::mistake::Mistake;
 use super::parts::{self, Unit};
 use super::search::is_fewer;
 use crate::checks::calls_in;
@@ -64,7 +63,7 @@ impl Investigation<'_> {
         }
         // The makers of Gemma name no form for tools, and other words are not always missing for a reason.
         let is_unsure_form = family == Family::Gemma && !self.chat.tools.is_empty();
-        let is_about_absence = matches!(self.lab.mistake, Mistake::Contains(_));
+        let is_about_absence = self.lab.mistake.unwanted_words().is_some();
         Ok(if is_fewer(self.lab.before, counts) && !is_about_absence {
             Area::Way
         } else if counts.0 == counts.1 && !is_unsure_form {
@@ -224,7 +223,7 @@ impl Investigation<'_> {
             return None;
         }
         let recorded = self.lab.recorded.as_ref()?;
-        if matches!(self.lab.mistake, Mistake::Contains(_)) && !recorded.calls.is_empty() {
+        if self.lab.mistake.unwanted_words().is_some() && !recorded.calls.is_empty() {
             // Without a call, the words are only gone because the model does something else.
             let names: Vec<_> = recorded.calls.iter().map(|call| call.name.clone()).collect();
             let (mistake, chat) = (self.lab.mistake.clone(), self.chat.clone());

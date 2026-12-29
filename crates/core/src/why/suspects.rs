@@ -44,7 +44,7 @@ pub(crate) fn places_of_words(
         }
         _ => return Vec::new(),
     };
-    let most_places = if matches!(mistake, Mistake::Contains(_)) { usize::MAX } else { MOST_PLACES };
+    let most_places = if mistake.unwanted_words().is_some() { usize::MAX } else { MOST_PLACES };
     let pieces = parts::pieces(chat);
     let said = parts::said_by_each(chat, &pieces);
     let places = |word: &str| {

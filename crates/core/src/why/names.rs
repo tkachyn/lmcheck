@@ -318,7 +318,8 @@ fn subjects(text: &str) -> Vec<String> {
     parts.flat_map(|part| names_in(part.rsplit_once(". ").map_or(part, |(_, last)| last))).collect()
 }
 
-fn names_in(question: &str) -> Vec<String> {
+/// The names in a text: words in quotation marks, and those that begin with a capital letter inside a sentence.
+pub(super) fn names_in(question: &str) -> Vec<String> {
     const LEAST: usize = 4;
     let mut found = Vec::new();
     for mark in ['`', '"'] {

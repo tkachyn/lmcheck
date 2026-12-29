@@ -478,6 +478,9 @@ impl<'a> Investigation<'a> {
             || self.has_empty_part()?
             || self.look_first()?
             || (is_long(&self.chat) && self.restore_history()?)
+            || self.correct_form()?
+            || self.says_otherwise()?
+            || self.is_never_sent()
             || self.search_short_copy()?
         {
             return Ok(());
@@ -577,6 +580,7 @@ impl<'a> Investigation<'a> {
                 && parts().any(|part| part.contains(char::is_alphabetic))
         }
 
+        let mut is_absent = false;
         if let Mistake::Lacks(words) = &self.lab.mistake
             && !parts::has_words(&self.chat, words)
         {
@@ -584,6 +588,7 @@ impl<'a> Investigation<'a> {
             let can_ask = !self.chat.tools.is_empty()
                 && self.lab.recorded.as_ref().is_some_and(|answer| answer.calls.is_empty());
             let is_unknown = is_code(words) && !can_ask && !has_images(&self.chat.messages);
+            is_absent = true;
             self.rule_out(
                 "The words that you expected are nowhere in the request, so the model has to work them out by itself.",
             );
@@ -608,6 +613,12 @@ impl<'a> Investigation<'a> {
                  stored as {}, which keeps very little of them. If the answer is still wrong, the reason is another one.",
                 crate::text::clean(name, 20)
             ),
+            None if is_absent => {
+                "Look whether your app should have sent what you expected. It is nowhere in the request. If the model can \
+                 work it out or has to know it, send the same request to a larger model. If its answer is good, this step \
+                 is too hard for the model that you use."
+                    .to_owned()
+            }
             None => "Send the same request to a larger model. If its answer is good, this step is too hard for the model \
                      that you use. If it is wrong too, the fault is somewhere else."
                 .to_owned(),

@@ -18,7 +18,7 @@ const OBJECT: &str = "[object Object]";
 const NO_DATA: [&str; 8] =
     [OBJECT, "[object Promise]", "[object Response]", "undefined", "null", "None", "NaN", "<nil>"];
 
-enum Gap {
+pub(super) enum Gap {
     /// The result is only this, which says nothing.
     Placeholder(&'static str),
     Object,
@@ -294,7 +294,7 @@ fn is_long_number(words: &str) -> bool {
 
 /// The length of a text that somebody cut off: JSON that ends too early, or a round number of characters that does not end
 /// where a sentence, a line or a list does.
-fn length_if_cut(text: &str) -> Option<usize> {
+pub(super) fn length_if_cut(text: &str) -> Option<usize> {
     /// Shorter results can have such a length by chance.
     const LEAST: usize = 200;
     /// The dots that a program puts in the place of the rest.
@@ -316,7 +316,7 @@ fn length_if_cut(text: &str) -> Option<usize> {
     (ends_inside && (is_marked || lengths.into_iter().any(is_round))).then_some(length)
 }
 
-fn gap(text: &str) -> Option<Gap> {
+pub(super) fn gap(text: &str) -> Option<Gap> {
     let text = text.trim();
     if text.is_empty() {
         return Some(Gap::Empty);

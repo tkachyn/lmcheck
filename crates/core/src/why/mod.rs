@@ -4,6 +4,7 @@
 //! that never reached the model are delivered in another way, and parts of the conversation are left out. A change that
 //! makes the mistake go away more often than luck would is the cause.
 
+mod absent;
 mod added;
 mod clean;
 mod compare;

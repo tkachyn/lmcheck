@@ -20,10 +20,10 @@ culp record 11434 -- opencode    # 11434 is the port of the model server
 culp why                         # looks for the reason of a wrong answer
 ```
 
-<img src="docs/greeting.svg" alt="The output of culp why. The model called write, but the call arrived as ordinary text. As the app sent the request, that happened 5 of 5 times. With a context of 16384 instead of 4096 tokens, 0 of 5 times. Sent unchanged once more, it goes wrong again. The reason: the system prompt and 4 of 10 tools never reached the model, because the server kept only the last 2,050 of about 6,500 tokens and did not tell the app. The fix: start Ollama with OLLAMA_CONTEXT_LENGTH=16384, which worked in the count.">
+<img src="docs/greeting.svg" alt="The output of culp why. The model called write, but the call arrived as ordinary text. As the app sent the request, that happened 2 of 2 times, and 5 of 5 times with other harmless words at the end. With a context of 16384 instead of 4096 tokens, 0 of 5 times. Sent unchanged once more, it goes wrong again. The reason: the system prompt and 4 of 10 tools never reached the model, because the server kept only the last 2,050 of about 6,500 tokens and did not tell the app. The fix: start Ollama with OLLAMA_CONTEXT_LENGTH=16384, which worked in the count.">
 
 The model never saw its instructions. Ollama had cut them off, which only a line in its log says. With the setting that
-culp suggests, the same model says hello, in OpenCode too. The search took about 8 minutes on 4 processor cores,
+culp suggests, the same model says hello, in OpenCode too. The search took about 10 minutes on 4 processor cores,
 without a graphics card. It repeats the request, but never runs the tools that the model asks for.
 
 ## Install
@@ -43,7 +43,7 @@ search. It calls one of them, although the system prompt says "Use a tool only i
 [reported this since 2024](https://github.com/ollama/ollama/issues/6127). Such an answer does not look broken, so you
 tell culp what should have been in it. Nothing was lost on the way, so it tries one change after another:
 
-<img src="docs/capital.svg" alt="The output of culp why. Everything that the app sent reached the model. As the app sent the request, the answer is wrong 5 of 5 times. Without the system prompt, without the descriptions of the tools and without either tool it stays wrong, and so it does with a few harmless words more. Without any tools it is good, and so it is with one more sentence in the chat template. Asked to call get_weather, the model still does. The likely reason: the chat template tells the model to call a tool, and not that it may also answer in words. The fix is a command that creates a model with the corrected template. It worked 5 of 5 times, and the unchanged request went wrong again after that.">
+<img src="docs/capital.svg" alt="The output of culp why. Everything that the app sent reached the model. As the app sent the request, the answer is wrong 2 of 2 times, and 5 of 5 times with other harmless words at the end. Without the system prompt, without the descriptions of the tools and without either tool it stays wrong. Without any tools it is good, and so it is with one more sentence in the chat template. Asked to call get_weather, the model still does. The likely reason: the chat template tells the model to call a tool, and not that it may also answer in words. The fix is a command that creates a model with the corrected template. It worked 5 of 5 times, and the unchanged request went wrong again after that.">
 
 The likely reason is a line that is neither in the app nor in its settings: the chat template of the model adds it to
 every question. Taking away that line alone does not help, and without all its lines about tools the model calls none at

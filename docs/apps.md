@@ -87,6 +87,7 @@ conversation. For the greeting in the [examples](../examples/README.md#a-greetin
 >
 > | Request | Wrong answers |
 > | --- | --- |
-> | As your app sent it | 5 of 5 |
+> | As your app sent it | 2 of 2 |
+> | The same, with other harmless words at the end each time | 5 of 5 |
 > | With a context of 16384 instead of 4096 tokens | 0 of 5 |
 > | As your app sent it, once more | 1 of 1 |

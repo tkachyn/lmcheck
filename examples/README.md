@@ -14,7 +14,7 @@ ollama pull qwen2.5-coder:7b
 culp why examples/greeting.jsonl
 ```
 
-It takes about 8 minutes on 4 processor cores without a graphics card, and less with one.
+It takes about 10 minutes on 4 processor cores without a graphics card, and less with one.
 
 ## A config file that is overwritten
 
@@ -50,7 +50,7 @@ ollama pull llama3.1:8b
 culp why examples/capital.json --server 11434 --expected Paris
 ```
 
-It takes 4 to 5 minutes on 4 processor cores without a graphics card, and less with one. culp then prints the command
+It takes about 9 minutes on 4 processor cores without a graphics card, and less with one. culp then prints the command
 that creates a corrected model next to the original one. With the same two tools, both models were then asked these
 questions, five times each with different random numbers:
 

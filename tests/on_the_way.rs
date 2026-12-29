@@ -284,3 +284,27 @@ fn a_server_that_fails_at_every_call_is_named() {
     assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
     assert!(summary.contains("sends an error in its place, every time"), "{summary}");
 }
+
+#[test]
+fn thoughts_that_arrive_as_text_only_in_a_stream_are_named() {
+    let mut server = FakeServer::llama_server(healthy, |_, _| {
+        with(
+            text("At 14:25."),
+            &json!({"reasoning_content": "Let me see which ferry comes next. ".repeat(20)}),
+        )
+    });
+    server.pieces = |message| {
+        let thoughts = message["reasoning_content"].as_str().unwrap();
+        text(&format!("thought\n{thoughts}{}", message["content"].as_str().unwrap()))
+    };
+    let request = json!({"messages": [say("user", "When is the next ferry?")], "stream": true,
+                         "stream_options": {"include_usage": true}});
+    let recorded = answer(&(server.pieces)((server.model)("", 1)));
+    let explanation = explain(&server, vec![turn(request, recorded)], &wrong("thought"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
+    assert!(
+        summary.contains("the thoughts of the model arrive as if they were part of the answer"),
+        "{summary}"
+    );
+}

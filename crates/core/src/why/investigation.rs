@@ -1097,20 +1097,33 @@ impl<'a> Investigation<'a> {
         }
         let change = "With the answer in one piece instead of a stream";
         self.lab.streams = false;
+        // The request is the same, so an answer of another length is still an answer to it.
+        let takes_any_form = std::mem::replace(&mut self.lab.takes_any_form, true);
+        let whole = self.lab.answer(&self.chat, 1);
         let counts = self
             .lab
             .may_help(&self.chat, change)
             .and_then(|helps| helps.then(|| self.lab.count(&self.chat, change)).transpose());
         self.lab.streams = true;
+        self.lab.takes_any_form = takes_any_form;
         let Some(counts) = counts? else { return Ok(false) };
         if !self.judge(change.to_owned(), counts)? {
             return Ok(false);
         }
+        let has_thoughts = |answer: &ModelAnswer| !answer.reasoning.trim().is_empty();
+        let mixes_thoughts =
+            has_thoughts(&whole?) && self.lab.recorded.as_ref().is_some_and(|answer| !has_thoughts(answer));
+        let what = if mixes_thoughts {
+            "In the pieces, the thoughts of the model arrive as if they were part of the answer: the server, or a program \
+             between it and your app, does not tell them apart."
+        } else {
+            "Then it arrives wrong: the server, or a program between it and your app, does not put them together right."
+        };
         self.conclude(
             CauseKind::AnswerChanged,
-            "The answer is good if the server sends it in one piece. Your app asks for it in pieces, as a stream, and \
-             then it arrives wrong: the server, or a program between it and your app, does not put them together right."
-                .to_owned(),
+            format!(
+                "The answer is good if the server sends it in one piece. Your app asks for it in pieces, as a stream. {what}"
+            ),
             advice(
                 FixKind::Request,
                 "Switch off streaming in the app, and look for a newer version of the server and of any program in \

@@ -8,7 +8,7 @@ use super::CauseKind;
 use super::facts::{Gap, gap, length_if_cut};
 use super::investigation::{Investigation, advice};
 use super::missing::can_be_calculated;
-use super::mistake::{Mistake, is_tool};
+use super::mistake::{Mistake, contains, is_tool};
 use super::names::names_in;
 use super::parts;
 use crate::engine::Chat;
@@ -39,6 +39,9 @@ impl Investigation<'_> {
             found = Some((index, form.to_owned()));
         }
         let Some((index, form)) = found else { return self.correct_tool_name(&words) };
+        if self.has_other_spelling(&form, &words) {
+            return Ok(true);
+        }
         let place = parts::name_of_message(&self.chat, index);
         let summary = format!(
             "What you expected is in {place}, but written in another way: \"{}\" in place of \"{}\".",
@@ -49,8 +52,11 @@ impl Investigation<'_> {
             self.result.also.push(summary);
             return Ok(false);
         }
-        let text = "Look at how the app reads and writes this text. A conversion on its way into the request changes the \
-                    letters.";
+        let text = if is_damaged(&form) {
+            "Look at how the app reads and writes this text. A conversion on its way into the request changes the letters."
+        } else {
+            "Look which of the two is right, and correct the other one."
+        };
         self.conclude(CauseKind::Conversation, summary, advice(FixKind::Request, text, true));
         Ok(true)
     }
@@ -62,6 +68,9 @@ impl Investigation<'_> {
         let Some((index, form)) = found.map(|(index, form)| (index, form.to_owned())) else {
             return Ok(false);
         };
+        if self.has_other_spelling(&form, words) {
+            return Ok(true);
+        }
         let mut chat = self.chat.clone();
         if let Some(name) = chat.tools.get_mut(index).and_then(|tool| tool.pointer_mut("/function/name")) {
             *name = words.into();
@@ -80,6 +89,21 @@ impl Investigation<'_> {
         Ok(true)
     }
 
+    /// Whether the answer has what the person expected, and they only write it in another way than the app.
+    fn has_other_spelling(&mut self, form: &str, words: &str) -> bool {
+        let has_form = self.lab.recorded.as_ref().is_some_and(|answer| contains(answer, form));
+        if is_damaged(form) || !has_form {
+            return false;
+        }
+        self.result.also.push(format!(
+            "The answer has what you expected, but it is written \"{}\" there, as in the request, and not \"{}\". If \
+             that is not the mistake, ask again with the words as the request has them.",
+            clean(form, 60),
+            clean(words, 60)
+        ));
+        true
+    }
+
     /// Whether a line about the subject of the question says something else than the person expected, and the model goes by
     /// it: another value, or a mark that a filter has put there.
     pub(super) fn says_otherwise(&mut self) -> Result<bool, Failure> {
@@ -95,21 +119,39 @@ impl Investigation<'_> {
             let text = text_of(message)?;
             text.lines().enumerate().filter(|(_, line)| is_about(line)).find_map(|(at, line)| {
                 let mark = mark_in(line).map(|mark| (mark.to_owned(), true));
-                let value = said.iter().find(|value| mentions(line, value) && !subjects.contains(value));
+                let mut values = said.iter().filter(|value| is_same_kind(value, &words));
+                let value = values.find(|value| mentions(line, value) && !subjects.contains(value));
                 let (instead, is_mark) = mark.or_else(|| Some((value?.clone(), false)))?;
-                Some((index, at, line.replace(&instead, &words), instead, is_mark))
+                Some((index, at, line.to_owned(), instead, is_mark))
             })
         });
         let Some((index, at, line, instead, is_mark)) = found else { return Ok(false) };
-        let mut chat = self.chat.clone();
-        if let Some(message) = chat.messages.get_mut(index) {
-            let text = text_of(message).unwrap_or_default();
-            let lines =
-                text.lines().enumerate().map(|(other, old)| if other == at { line.as_str() } else { old });
-            parts::set_text(message, &lines.collect::<Vec<_>>().join("\n"));
-        }
+        let with = |value: &str| {
+            let mut chat = self.chat.clone();
+            let line = line.replace(&instead, value);
+            if let Some(message) = chat.messages.get_mut(index) {
+                let text = text_of(message).unwrap_or_default();
+                let lines = text
+                    .lines()
+                    .enumerate()
+                    .map(|(other, old)| if other == at { line.as_str() } else { old });
+                parts::set_text(message, &lines.collect::<Vec<_>>().join("\n"));
+            }
+            chat
+        };
+        let (chat, third) = (with(&words), third_value(&words));
+        let other = with(&third);
         let place = format!("line {} of {}", at + 1, parts::name_of_message(&self.chat, index));
         if !self.try_change(&chat, format!("With what you expected in {place}"))? {
+            return Ok(false);
+        }
+        // The words that were expected are only given away like this. A model that goes by the line takes any value from it.
+        let expected = Mistake::Lacks(third);
+        let change = format!("With a third value in {place}, and in the answer");
+        let counts = self.lab.count_with(&change, |seed| {
+            Ok(!expected.is_corrected_by(&self.lab.answer(&other, seed)?, &other))
+        })?;
+        if !self.judge(change, counts)? {
             return Ok(false);
         }
         self.result.quote = Some(clean(&instead, 160));
@@ -134,13 +176,25 @@ impl Investigation<'_> {
         if self.absent_words().is_none() {
             return false;
         }
-        let Some(subject) = self.untold_subject() else { return false };
-        let Some((kind, sign, help)) = sign_of_loss(&self.chat) else { return false };
-        self.result.quote = Some(clean(&subject, 160));
+        let subjects = self.subjects();
+        // One name that nothing else speaks of can also be a word that everybody knows.
+        if subjects.is_empty() || subjects.iter().any(|name| self.is_told(name)) {
+            return false;
+        }
+        let Some(sign) = sign_of_loss(&self.chat, &subjects) else { return false };
+        if !sign.is_sure {
+            let note = format!(
+                "{NOWHERE}. {} If something is missing there, look why the app or the tool left it out.",
+                sign.text
+            );
+            self.result.also.push(note);
+            return false;
+        }
+        self.result.quote = subjects.first().map(|subject| clean(subject, 160));
         self.conclude(
-            kind,
-            format!("{NOWHERE}, nor anything else about what the question names. {sign}"),
-            advice(FixKind::Request, help, false),
+            sign.kind,
+            format!("{NOWHERE}, nor anything else about what the question names. {}", sign.text),
+            advice(FixKind::Request, sign.help, false),
         );
         self.is_only_likely();
         true
@@ -157,19 +211,18 @@ impl Investigation<'_> {
         (!is_known).then(|| words.clone())
     }
 
-    /// Something that the question names and nothing else in the request speaks of.
-    fn untold_subject(&self) -> Option<String> {
+    /// Whether anything but the question speaks of this. What the model says itself tells it nothing.
+    fn is_told(&self, name: &str) -> bool {
         let question = parts::question(&self.chat);
         let others = self.chat.messages.iter().enumerate().filter(|(index, _)| Some(*index) != question);
-        // What the model says itself tells it nothing.
         let others = others.filter(|(_, message)| role(message) != "assistant");
-        let texts: Vec<_> = others.filter_map(|(_, message)| text_of(message)).collect();
-        self.subjects().into_iter().find(|name| !texts.iter().any(|text| mentions(text, name)))
+        others.filter_map(|(_, message)| text_of(message)).any(|text| mentions(&text, name))
     }
 
     /// Whether the request speaks of everything that the question names.
     pub(super) fn is_subject_told(&self) -> bool {
-        !self.subjects().is_empty() && self.untold_subject().is_none()
+        let subjects = self.subjects();
+        !subjects.is_empty() && subjects.iter().all(|name| self.is_told(name))
     }
 
     fn subjects(&self) -> Vec<String> {
@@ -194,17 +247,98 @@ fn values_of(answer: &ModelAnswer) -> Vec<String> {
     values
 }
 
+/// Whether two values say the same kind of thing: both are one name, or numbers or codes of the same form.
+fn is_same_kind(one: &str, other: &str) -> bool {
+    let form = |text: &str| {
+        let mut form: Vec<char> = text
+            .chars()
+            .map(|letter| match letter {
+                _ if letter.is_ascii_digit() => '0',
+                _ if letter.is_alphabetic() => 'a',
+                other => other,
+            })
+            .collect();
+        form.dedup();
+        form
+    };
+    let is_name = |text: &str| text.starts_with(char::is_uppercase) && text.chars().all(char::is_alphabetic);
+    is_name(one) && is_name(other)
+        || one.contains(|letter: char| letter.is_ascii_digit()) && form(one) == form(other)
+}
+
+/// Another value of the same kind that nobody has in mind.
+fn third_value(value: &str) -> String {
+    const PLAIN: &str = "Zanderfeld";
+    if !value.contains(|letter: char| letter.is_ascii_digit()) {
+        return PLAIN.to_owned();
+    }
+    // A number stays as long as it is, and does not begin with 0.
+    let other = |letter: char| match letter.to_digit(10) {
+        Some(digit) => char::from_digit(digit % 9 + 1, 10).unwrap_or(letter),
+        None => letter,
+    };
+    value.chars().map(other).collect()
+}
+
+/// Whether letters were lost on the way, and it is not only another way to write a name.
+fn is_damaged(form: &str) -> bool {
+    form.contains(['?', '\u{fffd}', '\\', '&', '%', ';'])
+        || form
+            .chars()
+            .zip(form.chars().skip(1))
+            .any(|(one, next)| "\u{c3}\u{c2}\u{c5}".contains(one) && !next.is_ascii())
+}
+
 /// What a filter writes in place of data, such as [LOCATION], <EMAIL_1> or ****.
 fn mark_in(line: &str) -> Option<&str> {
     const LEAST: usize = 3;
+    // Capitals in brackets can also be the level of a log or a tag, so these have to name data.
+    const DATA: [&str; 35] = [
+        "ACCOUNT",
+        "ADDRESS",
+        "BIRTHDATE",
+        "CARD",
+        "CITY",
+        "COMPANY",
+        "COUNTRY",
+        "CREDENTIAL",
+        "DATE",
+        "EMAIL",
+        "FIRSTNAME",
+        "HIDDEN",
+        "IBAN",
+        "ID",
+        "IP",
+        "KEY",
+        "LASTNAME",
+        "LOCATION",
+        "MASKED",
+        "NAME",
+        "NUMBER",
+        "ORG",
+        "ORGANIZATION",
+        "PASSWORD",
+        "PERSON",
+        "PHONE",
+        "PII",
+        "PRIVATE",
+        "REDACTED",
+        "REMOVED",
+        "SECRET",
+        "SSN",
+        "TOKEN",
+        "URL",
+        "USERNAME",
+    ];
     for (open, close) in [('[', ']'), ('<', '>'), ('{', '}')] {
         for (start, _) in line.match_indices(open) {
             let mark = line.get(start..).and_then(|rest| rest.get(..=rest.find(close)?));
             let is_mark = |mark: &&str| {
                 let inner = mark.trim_matches([open, close]);
-                inner.chars().filter(char::is_ascii_uppercase).count() >= LEAST
-                    && inner.chars().all(|letter| {
-                        letter.is_ascii_uppercase() || letter.is_ascii_digit() || "_- ".contains(letter)
+                let mut words = inner.split(['_', '-', ' ']).filter(|word| !word.is_empty());
+                !inner.contains(char::is_lowercase)
+                    && words.any(|word| {
+                        DATA.contains(&word.trim_end_matches(|letter: char| letter.is_ascii_digit()))
                     })
             };
             if let Some(mark) = mark.filter(is_mark) {
@@ -213,16 +347,39 @@ fn mark_in(line: &str) -> Option<&str> {
         }
     }
     let is_hidden = |letter: char| "*\u{2588}\u{2022}".contains(letter);
-    line.split(|letter| !is_hidden(letter)).find(|run| run.chars().count() > LEAST)
+    // A line that begins with them is a heading or a part of a list.
+    let hidden = line.split(|letter| !is_hidden(letter)).find(|run| run.chars().count() > LEAST);
+    hidden.filter(|_| !line.trim_start().starts_with(is_hidden))
 }
 
-/// Something in a request that shows that a part of it is gone, what kind of cause that is, and where to look.
-fn sign_of_loss(chat: &Chat) -> Option<(CauseKind, String, &'static str)> {
+/// What shows that a part of a request is gone.
+struct Sign {
+    kind: CauseKind,
+    text: String,
+    /// Where to look.
+    help: &'static str,
+    /// Whether it is about what the question asks for. Any old result can be empty.
+    is_sure: bool,
+}
+
+fn sign_of_loss(chat: &Chat, subjects: &[String]) -> Option<Sign> {
     let texts = || chat.messages.iter().enumerate().filter_map(|(index, one)| Some((index, text_of(one)?)));
     let name = |index: usize| parts::name_of_message(chat, index);
     let is_result = |index: &usize| chat.messages.get(*index).is_some_and(|message| role(message) == "tool");
     let results: Vec<_> = texts().filter(|(index, _)| is_result(index)).collect();
-    let empty = results.iter().rev().find_map(|(index, text)| {
+    let question = parts::question(chat);
+    let is_about = |index: usize| {
+        let id = chat.messages.get(index).and_then(|message| message.get("tool_call_id"));
+        let mut calls =
+            chat.messages.iter().filter_map(|message| message.get("tool_calls")?.as_array()).flatten();
+        let call = calls.find(|call| id.is_some() && call.get("id") == id);
+        question.is_none_or(|question| index > question)
+            || call.is_some_and(|call| subjects.iter().any(|name| mentions(&call.to_string(), name)))
+    };
+    let content = |text: String, help: &'static str, is_sure: bool| {
+        Some(Sign { kind: CauseKind::Conversation, text, help, is_sure })
+    };
+    let nothing_in = |(index, text): &(usize, String)| {
         let what = match gap(text) {
             Some(Gap::Empty) => "nothing".to_owned(),
             Some(Gap::Placeholder(only)) => format!("only \"{only}\""),
@@ -231,66 +388,72 @@ fn sign_of_loss(chat: &Chat) -> Option<(CauseKind, String, &'static str)> {
             None if ["[]", "{}"].contains(&text.trim()) => "only an empty list or object".to_owned(),
             None => return None,
         };
-        Some(format!("In {}, there is {what}.", name(*index)))
-    });
-    if let Some(sign) = empty {
+        Some((*index, format!("In {}, there is {what}.", name(*index))))
+    };
+    let empty: Vec<_> = results.iter().filter_map(nothing_in).collect();
+    let are_all = empty.len() > 1 && empty.len() == results.len();
+    if let Some((index, sign)) = empty.last() {
         let help = "Look why the tool returned nothing there, or where the app lost its result.";
-        return Some((CauseKind::Conversation, sign, help));
+        if are_all {
+            return content("There is nothing in any of the results of tools.".to_owned(), help, true);
+        }
+        if is_about(*index) {
+            return content(sign.clone(), help, true);
+        }
     }
     let limit = "Look for a limit for the length of texts or results in the app, and raise it.";
-    let marked = results.iter().rev().find(|(_, text)| matches!(gap(text), Some(Gap::CutOff)));
-    if let Some((index, _)) = marked {
-        let sign = format!("The app or the tool cut off a part of {}.", name(*index));
-        return Some((CauseKind::Conversation, sign, limit));
-    }
-    if let Some((length, places)) = same_length(texts().map(|(index, text)| (index, text.chars().count()))) {
+    if let Some((length, places)) = same_length(chat) {
         let first = places.first().map(|index| name(*index)).unwrap_or_default();
         let sign = format!(
             "{} texts in it have exactly {length} characters and none has more, one of them {first}. So something cuts \
              every text at this length.",
             places.len()
         );
-        return Some((CauseKind::Conversation, sign, limit));
+        return content(sign, limit, true);
+    }
+    // In the middle of a task, there is no message of the user in front of the first call.
+    let first = chat.messages.iter().position(|message| !is_rules(message));
+    let begins_inside = first.filter(|index| {
+        chat.messages
+            .get(*index)
+            .is_some_and(|message| role(message) == "tool" || message.get("tool_calls").is_some())
+    });
+    if let Some(index) = begins_inside {
+        let sign = format!("The conversation begins with {}, so what came before it is gone.", name(index));
+        let help = "Look how much of the conversation the app keeps, and let it keep more, or a summary.";
+        return content(sign, help, true);
+    }
+    let marked = results.iter().rev().find(|(_, text)| matches!(gap(text), Some(Gap::CutOff)));
+    if let Some((index, _)) = marked {
+        let sign = format!("The app or the tool cut off a part of {}.", name(*index));
+        return content(sign, limit, is_about(*index));
     }
     if let Some((index, length)) =
         results.iter().rev().find_map(|(index, text)| Some((index, length_if_cut(text)?)))
     {
         let sign = format!("{} stops in the middle, after {length} characters.", capital(&name(*index)));
-        return Some((CauseKind::Conversation, sign, limit));
-    }
-    let first = chat.messages.iter().position(|message| !is_rules(message));
-    let begins_inside = first.filter(|index| {
-        chat.messages.get(*index).is_some_and(|message| ["assistant", "tool"].contains(&role(message)))
-    });
-    // Some apps greet the person first.
-    if let Some(index) = begins_inside
-        && chat.messages.len() > index + 1
-        && !is_greeting(chat, index)
-    {
-        let sign = format!("The conversation begins with {}, so what came before it is gone.", name(index));
-        let help = "Look how much of the conversation the app keeps, and let it keep more, or a summary.";
-        return Some((CauseKind::Conversation, sign, help));
+        return content(sign, limit, is_about(*index));
     }
     let has_calls =
-        chat.messages.iter().any(|message| message.get("tool_calls").is_some_and(|calls| calls.is_array()));
-    (chat.tools.is_empty() && has_calls).then(|| {
-        (
-            CauseKind::Tools,
-            "The model used tools earlier in the conversation, but this request offers none, so it cannot look for it."
+        chat.messages.iter().any(|message| message.get("tool_calls").is_some_and(Value::is_array));
+    if chat.tools.is_empty() && has_calls {
+        return Some(Sign {
+            kind: CauseKind::Tools,
+            text: "The model used tools earlier in the conversation, but this request offers none, so it cannot look for it."
                 .to_owned(),
-            "Look why the app does not send the tools with this request.",
-        )
-    })
-}
-
-fn is_greeting(chat: &Chat, index: usize) -> bool {
-    let text = chat.messages.get(index).filter(|message| role(message) == "assistant").and_then(text_of);
-    text.is_some_and(|text| {
-        let text = text.to_lowercase();
-        ["hello", "hi ", "hi!", "hi,", "hey", "welcome", "how can i", "how may i"]
-            .iter()
-            .any(|one| text.contains(one))
-    })
+            help: "Look why the app does not send the tools with this request.",
+            is_sure: true,
+        });
+    }
+    // Some apps greet the person first.
+    if let Some(index) = first.filter(|index| {
+        chat.messages.get(*index).is_some_and(|message| role(message) == "assistant")
+            && chat.messages.len() > index + 1
+    }) {
+        return content(format!("The conversation begins with {}.", name(index)), "", false);
+    }
+    let (_, sign) = empty.into_iter().next_back()?;
+    content(sign, "", false)
 }
 
 fn capital(text: &str) -> String {
@@ -298,15 +461,28 @@ fn capital(text: &str) -> String {
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
-/// The length of the longest texts, if there are several of exactly this length.
-fn same_length(texts: impl Iterator<Item = (usize, usize)>) -> Option<(usize, Vec<usize>)> {
-    /// Short texts have the same length by chance, or because they are the same.
+/// The length of the longest texts, if several different ones have exactly this length and are not whole. The texts of the
+/// model do not count.
+fn same_length(chat: &Chat) -> Option<(usize, Vec<usize>)> {
+    /// Short texts have the same length by chance.
     const LEAST: usize = 100;
-    let mut places: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-    for (index, length) in texts {
-        places.entry(length).or_default().push(index);
+    let mut places: BTreeMap<usize, Vec<(usize, String)>> = BTreeMap::new();
+    for (index, message) in
+        chat.messages.iter().enumerate().filter(|(_, message)| role(message) != "assistant")
+    {
+        let Some(text) = text_of(message) else { continue };
+        let same = places.entry(text.chars().count()).or_default();
+        if same.iter().all(|(_, other)| *other != text) {
+            same.push((index, text));
+        }
     }
-    places.pop_last().filter(|(length, places)| *length >= LEAST && places.len() > 1)
+    let (length, places) = places.pop_last()?;
+    let is_part = |text: &str| {
+        text.starts_with(|letter: char| !letter.is_uppercase() && !"[{<#\"".contains(letter))
+            || text.ends_with(|letter: char| letter.is_alphanumeric() || " ,;:-(/".contains(letter))
+    };
+    (length >= LEAST && places.len() > 1 && places.iter().all(|(_, text)| is_part(text)))
+        .then(|| (length, places.into_iter().map(|(index, _)| index).collect()))
 }
 
 /// How a text writes these words, if it does so in another way: with something else in place of the letters that are not in
@@ -352,6 +528,15 @@ fn length_of_form(text: &str, words: &[char]) -> Option<usize> {
         length += letter.len_utf8();
         lengths.push(length);
     }
+    // The end of a sentence is no letter, but anything else can stand for one.
+    let is_end = text.is_empty()
+        || text.starts_with(|letter: char| letter.is_whitespace() || ".,:!)]}\"'".contains(letter));
+    if is_letter && text.starts_with("\\u") {
+        // Such a code is always as long.
+        lengths.reverse();
+    } else if is_letter && !is_end {
+        lengths.rotate_left(1);
+    }
     lengths.into_iter().find_map(after)
 }
 
@@ -359,7 +544,7 @@ fn length_of_form(text: &str, words: &[char]) -> Option<usize> {
 mod tests {
     use serde_json::json;
 
-    use super::{mark_in, other_form, same_length, sign_of_loss};
+    use super::{is_same_kind, mark_in, other_form, sign_of_loss, third_value};
     use crate::engine::Chat;
 
     #[test]
@@ -371,6 +556,9 @@ mod tests {
             ("Call reserve-van.", "reserve_van", Some("reserve-van")),
             ("Order wm4415", "WM-4415", Some("wm4415")),
             ("In Gda?sk.", "Gdańsk", Some("Gda?sk")),
+            ("In Malm?.", "Malmö", Some("Malm?")),
+            ("In Malm\\u00f6.", "Malmö", Some("Malm\\u00f6")),
+            ("In Malmo.", "Malmö", Some("Malmo")),
             ("It is in Zagreb.", "Zürich", None),
             ("preserve vans", "reserve_van", None),
             ("the 7 of 100", "7-100", None),
@@ -386,6 +574,8 @@ mod tests {
             ("Mail <EMAIL_1> about it", Some("<EMAIL_1>")),
             ("Card **** **** 1234", Some("****")),
             ("See [1] and <b>this</b>, or {name}.", None),
+            ("12:01 [ERROR] Billing: request failed", None),
+            ("**** Billing ****", None),
             ("Some **bold** words", None),
         ] {
             assert_eq!(mark_in(line), mark, "{line}");
@@ -393,28 +583,42 @@ mod tests {
     }
 
     #[test]
-    fn sees_that_something_is_gone() {
-        let sign = |messages: serde_json::Value| {
-            let messages = messages.as_array().cloned().unwrap_or_default();
-            sign_of_loss(&Chat { messages, ..Chat::default() }).map(|(_, sign, _)| sign).unwrap_or_default()
-        };
-        let user = json!({"role": "user", "content": "Where is it?"});
-        let tool = |text: &str| json!({"role": "tool", "content": text});
-        assert!(sign(json!([user, tool("{}")])).contains("empty list or object"));
-        assert!(sign(json!([user, tool("")])).contains("there is nothing"));
-        let cut = "word ".repeat(30);
-        assert!(
-            sign(json!([user, tool(&cut), tool(&cut.replace('w', "c"))])).contains("exactly 150 characters")
-        );
-        assert!(sign(json!([{"role": "assistant", "content": "It is done."}, user])).contains("begins with"));
-        assert_eq!(sign(json!([{"role": "assistant", "content": "Hello! How can I help?"}, user])), "");
-        assert_eq!(sign(json!([user, tool("Two boxes, both blue.")])), "");
+    fn compares_only_values_of_the_same_kind() {
+        for (one, other) in [("Bergen", "Zürich"), ("P-4417", "K-90"), ("14:30", "9:05"), ("12.50", "7.25")]
+        {
+            assert!(is_same_kind(one, other), "{one} {other}");
+            assert!(is_same_kind(&third_value(one), one) && third_value(one) != one);
+        }
+        for (one, other) in [("March", "7 years"), ("Bergen", "in time"), ("12", "14:30")] {
+            assert!(!is_same_kind(one, other), "{one} {other}");
+        }
     }
 
     #[test]
-    fn compares_only_the_longest_texts() {
-        assert_eq!(same_length([(0, 300), (1, 300), (2, 12)].into_iter()), Some((300, vec![0, 1])));
-        assert_eq!(same_length([(0, 300), (1, 300), (2, 420)].into_iter()), None);
-        assert_eq!(same_length([(0, 30), (1, 30)].into_iter()), None);
+    fn sees_that_something_is_gone() {
+        let sign = |messages: serde_json::Value| {
+            let messages = messages.as_array().cloned().unwrap_or_default();
+            let sign = sign_of_loss(&Chat { messages, ..Chat::default() }, &["Karin".to_owned()]);
+            sign.filter(|sign| sign.is_sure).map(|sign| sign.text).unwrap_or_default()
+        };
+        let user = json!({"role": "user", "content": "Where is Karin?"});
+        let tool = |text: &str| json!({"role": "tool", "content": text});
+        assert!(sign(json!([user, tool("{}")])).contains("empty list or object"));
+        assert!(sign(json!([user, tool("")])).contains("there is nothing"));
+        let first = json!({"role": "user", "content": "Save it."});
+        // An old result that is empty says nothing about a new question, but all of them do.
+        assert_eq!(sign(json!([first, tool(""), user])), "");
+        assert!(sign(json!([first, tool(""), tool(""), user])).contains("any of the results"));
+        let cut = "word ".repeat(30);
+        let (one, other) = (tool(&cut), tool(&cut.replace('w', "c")));
+        assert!(sign(json!([first, one, other, user])).contains("exactly 150 characters"));
+        // The same file twice, and whole texts.
+        assert_eq!(sign(json!([first, one, one, user])), "");
+        let whole = "Word. ".repeat(30);
+        let (one, other) = (tool(whole.trim()), tool(whole.replace('d', "k").trim()));
+        assert_eq!(sign(json!([first, one, other, user])), "");
+        assert!(sign(json!([tool("All right."), user])).contains("begins with"));
+        assert_eq!(sign(json!([{"role": "assistant", "content": "Guten Tag!"}, user])), "");
+        assert_eq!(sign(json!([user, tool("Two boxes, both blue.")])), "");
     }
 }

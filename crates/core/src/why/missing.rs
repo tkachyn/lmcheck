@@ -333,9 +333,10 @@ impl Investigation<'_> {
         })
     }
 
-    /// Whether the person expected a tool, and the app sent none at all. If the model calls one of this name as soon as there
-    /// is one, nothing else is wrong.
-    pub(super) fn offer_first_tool(&mut self) -> Result<bool, Failure> {
+    /// Whether the person expected a tool that the app did not send. If the model calls one of this name as soon as there is
+    /// one, nothing else is wrong. If the app sent others, this needs `has_searched`, because one of them can be the right
+    /// one.
+    pub(super) fn offer_expected_tool(&mut self, has_searched: bool) -> Result<bool, Failure> {
         let Mistake::Lacks(name) = self.lab.mistake.clone() else { return Ok(false) };
         // Older apps send them in another field.
         let has_others = self.chat.extra.get("functions").is_some_and(Value::is_array);
@@ -347,9 +348,9 @@ impl Investigation<'_> {
             && name.chars().all(|letter| letter.is_ascii_alphanumeric() || "-_.".contains(letter));
         let speaks = self.lab.recorded.as_ref().is_some_and(|answer| answer.calls.is_empty());
         if !is_name
-            || !speaks
+            || (!speaks && !has_searched)
             || has_others
-            || !self.chat.tools.is_empty()
+            || self.chat.tools.is_empty() == has_searched
             || parts::has_words(&self.chat, &name)
         {
             return Ok(false);
@@ -359,10 +360,16 @@ impl Investigation<'_> {
             "name": name, "description": name.replace(['_', '-', '.'], " "),
             "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}
         }}));
-        let lacks = "Your app sent no tools with this request";
+        let lacks = match self.chat.tools.len() {
+            0 => "Your app sent no tools with this request".to_owned(),
+            1 => "Your app sent only one tool with this request, which has another name".to_owned(),
+            count => format!(
+                "Your app sent {count} tools with this request, and none has the name that you expected"
+            ),
+        };
         let is_called = |seed: u32| {
             let answer = self.lab.answer(&chat, seed)?;
-            Ok(answer.calls.is_empty())
+            Ok(!answer.calls.iter().any(|call| call.name == name))
         };
         let change = "With a tool of the name that you expected";
         let helps = self.lab.may_help_with(change, &is_called)?;

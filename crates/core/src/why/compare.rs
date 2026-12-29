@@ -19,7 +19,7 @@ use crate::account::{Owner, Role, Stand, with_stands};
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::options::tool_name;
-use crate::text::{clean, mentions};
+use crate::text::{clean, mentions, without_thoughts};
 
 /// The prompt, piece by piece, as the server writes it.
 #[derive(Debug, PartialEq, Eq)]
@@ -43,10 +43,13 @@ pub(super) struct Comparison {
 /// The forms in which a template can write a text without a change to what it says.
 fn forms(text: &str) -> Vec<String> {
     let mut forms = vec![text.to_owned()];
-    for one in [text.trim(), text.trim_end()] {
+    // Many templates leave out old thoughts on purpose.
+    let said = without_thoughts("", text);
+    let said = if said.trim().is_empty() { text } else { said };
+    for one in [text.trim(), text.trim_end(), said, said.trim()] {
         forms.push(one.to_owned());
     }
-    for index in 0..3 {
+    for index in 0..5 {
         if let Some(coded) = forms.get(index).map(|text| json!(text).to_string()) {
             forms.push(coded.trim_matches('"').to_owned());
         }
@@ -326,13 +329,18 @@ impl Investigation<'_> {
         Ok(None)
     }
 
-    /// Whether the mistake goes away if the model reads every text as the app sent it.
-    pub(super) fn mend_prompt(&mut self) -> Result<bool, Failure> {
+    /// Whether the mistake goes away if the model reads every text as the app sent it. `were_delivered` tells whether the
+    /// texts that got lost as a whole were already tried in another place.
+    pub(super) fn mend_prompt(&mut self, were_delivered: bool) -> Result<bool, Failure> {
         const FIRST: u32 = 3;
         const MAX_TESTS: usize = 12;
         let Some(comparison) = self.comparison.take().filter(|comparison| !comparison.is_empty()) else {
             return Ok(false);
         };
+        let is_gone = |stand: &usize| comparison.written(*stand).is_none_or(str::is_empty);
+        if were_delivered && comparison.changed.iter().all(is_gone) {
+            return Ok(false);
+        }
         let Some(is_fine) = self.judge_of_text().or_else(|| self.judge_of_calls()) else { return Ok(false) };
         let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
         // Without the mistake in the bare prompt, it comes from somewhere else.
@@ -354,7 +362,15 @@ impl Investigation<'_> {
         let mended = comparison.mended(&comparison.changed);
         let counts = self.lab.count_with(change, |seed| self.writes_badly(&mended, seed, &is_fine))?;
         self.note(change, counts);
-        if !is_fewer(self.lab.before, counts) || !self.is_back()? {
+        if !is_fewer(self.lab.before, counts) {
+            return Ok(false);
+        }
+        // Without the chat API, the mistake can be rarer for another reason, so the two prompts are compared with each other.
+        let runs = self.lab.before.1.max(FIRST);
+        for seed in FIRST + 1..=runs {
+            mistakes += u32::from(self.writes_badly(&prompt, seed, &is_fine)?);
+        }
+        if !is_fewer((mistakes, runs), counts) || !self.is_back()? {
             return Ok(false);
         }
         let expected = match &self.lab.mistake {

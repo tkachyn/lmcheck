@@ -76,6 +76,11 @@ pub(crate) fn without_thoughts<'a>(prompt: &str, written: &'a str) -> &'a str {
     written
 }
 
+/// Whether thoughts end in this text, so that it is clear what the answer is.
+pub(crate) fn has_thoughts(written: &str) -> bool {
+    THOUGHTS.iter().any(|(_, end)| written.contains(end))
+}
+
 /// Whether the arguments of a call have these words. In JSON, quotes and ends of lines are written in another way than the
 /// person knows them.
 pub(crate) fn mentions_in_json(arguments: &str, words: &str) -> bool {

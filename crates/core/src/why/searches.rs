@@ -274,13 +274,15 @@ impl Investigation<'_> {
         self.conclude(
             CauseKind::OnTheWay,
             format!(
-                "What your app says about {what} is right: the model does it as soon as the same words stand in a message. So \
-                 it does not get the definitions as your app sends them. This server does not show what it makes of them."
+                "The model does it as soon as a message says once more what your app says about {what}. Either the server \
+                 changes the definitions of tools, which it does not show, or the model does not pay enough attention to \
+                 them."
             ),
             advice(
-                FixKind::Option,
-                "Look at the chat template of the server, and at any program between it and your app that changes the tools.",
-                false,
+                FixKind::Request,
+                "Say in the system prompt as well what these tools and their fields are for. If you can, look at the chat \
+                 template of the server, and at any program between it and your app that changes the tools.",
+                true,
             ),
         );
         self.is_only_likely();

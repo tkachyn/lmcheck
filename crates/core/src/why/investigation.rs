@@ -458,7 +458,7 @@ impl<'a> Investigation<'a> {
         if self.is_stored()? {
             return Ok(());
         }
-        self.trace()?;
+        self.trace(losses.is_some() && !is_changed)?;
         is_changed |= matches!(self.reading, Reading::Differs(_));
         self.has_arrived &= !matches!(self.reading, Reading::Differs(_));
         if self.is_changed_on_the_way_back()? {
@@ -471,10 +471,10 @@ impl<'a> Investigation<'a> {
             }
             _ => {}
         }
-        if self.mend_prompt()? {
+        if self.mend_prompt(losses.is_some())? {
             return Ok(());
         }
-        if self.is_order_ignored()? || self.restore_tools()? || self.offer_first_tool()? {
+        if self.is_order_ignored()? || self.restore_tools()? || self.offer_expected_tool(false)? {
             return Ok(());
         }
         if self.lab.mistake == Mistake::NoTool {
@@ -508,9 +508,10 @@ impl<'a> Investigation<'a> {
             }
             Area::Unknown => self.search_everywhere((is_replaced, is_changed))?,
         };
-        if is_found || self.is_copy {
+        if is_found || self.is_copy || self.offer_expected_tool(true)? {
             return Ok(());
         }
+        self.note_undescribed_fields();
         let knows = knows_simple_things(&self.lab)?;
         if knows != Some(false) {
             self.say_it_elsewhere()?;
@@ -531,6 +532,32 @@ impl<'a> Investigation<'a> {
         self.note_thoughts();
         _ = self.try_larger_model();
         Ok(())
+    }
+
+    /// A model can only guess what belongs into a field that nobody explains, such as the unit of a number.
+    fn note_undescribed_fields(&mut self) {
+        const NAMED: usize = 4;
+        let calls = self.lab.recorded.iter().flat_map(|answer| &answer.calls);
+        let found = calls.into_iter().find_map(|call| {
+            let tool = self.chat.tools.iter().find(|tool| tool_name(tool) == Some(call.name.as_str()))?;
+            let fields = tool.pointer("/function/parameters/properties")?.as_object()?;
+            let is_silent = |schema: &Value| {
+                let says = schema.get("description").and_then(Value::as_str).unwrap_or_default();
+                says.trim().is_empty() && schema.get("enum").is_none()
+            };
+            let names: Vec<_> = fields.iter().filter(|(_, schema)| is_silent(schema)).collect();
+            let names: Vec<_> = names.into_iter().map(|(name, _)| clean(name, 60)).take(NAMED).collect();
+            (!names.is_empty()).then(|| (clean(&call.name, 60), names))
+        });
+        if let Some((tool, fields)) = found
+            && matches!(self.lab.mistake, Mistake::Lacks(_) | Mistake::Contains(_))
+        {
+            self.result.also.push(format!(
+                "The definition of {tool} does not say what belongs into {}. So the model has to guess, for example the unit \
+                 of a number.",
+                parts::joined(&fields)
+            ));
+        }
     }
 
     /// Whether the model fails at what every model can do, however small it is.

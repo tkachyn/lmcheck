@@ -260,6 +260,13 @@ pub(crate) fn with_stands(chat: &Chat, only_plain: bool) -> (Chat, Vec<Stand>) {
             Place::Text(pointer) => {
                 request.0.pointer_mut(pointer).map(|text| *text = Value::String(word.clone()))
             }
+            // A long text would keep some of its letters.
+            Place::Json(pointer) => request.0.pointer_mut(pointer).and_then(|text| {
+                let mut arguments: Value = serde_json::from_str(text.as_str()?).ok()?;
+                *first_text(&mut arguments)? = word.clone();
+                *text = Value::String(arguments.to_string());
+                Some(())
+            }),
             place => request.mark(place, Change::Everything, &word),
         };
         if is_set.is_none() || !request.0.to_string().contains(&word) {

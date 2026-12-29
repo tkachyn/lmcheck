@@ -134,18 +134,9 @@ impl Investigation<'_> {
         if self.absent_words().is_none() {
             return false;
         }
-        let question = parts::question(&self.chat);
-        let others = || self.chat.messages.iter().enumerate().filter(|(index, _)| Some(*index) != question);
-        let is_told = |name: &str| {
-            others()
-                .filter(|(_, one)| role(one) != "assistant")
-                .filter_map(|(_, one)| text_of(one))
-                .any(|text| mentions(&text, name))
-        };
-        let subjects = self.subjects();
-        let Some(subject) = subjects.iter().find(|name| !is_told(name)) else { return false };
+        let Some(subject) = self.untold_subject() else { return false };
         let Some((kind, sign, help)) = sign_of_loss(&self.chat) else { return false };
-        self.result.quote = Some(clean(subject, 160));
+        self.result.quote = Some(clean(&subject, 160));
         self.conclude(
             kind,
             format!("{NOWHERE}, nor anything else about what the question names. {sign}"),
@@ -164,6 +155,21 @@ impl Investigation<'_> {
             || can_be_calculated(&self.chat, words)
             || only_earlier(self.earlier, self.turn, words).is_some();
         (!is_known).then(|| words.clone())
+    }
+
+    /// Something that the question names and nothing else in the request speaks of.
+    fn untold_subject(&self) -> Option<String> {
+        let question = parts::question(&self.chat);
+        let others = self.chat.messages.iter().enumerate().filter(|(index, _)| Some(*index) != question);
+        // What the model says itself tells it nothing.
+        let others = others.filter(|(_, message)| role(message) != "assistant");
+        let texts: Vec<_> = others.filter_map(|(_, message)| text_of(message)).collect();
+        self.subjects().into_iter().find(|name| !texts.iter().any(|text| mentions(text, name)))
+    }
+
+    /// Whether the request speaks of everything that the question names.
+    pub(super) fn is_subject_told(&self) -> bool {
+        !self.subjects().is_empty() && self.untold_subject().is_none()
     }
 
     fn subjects(&self) -> Vec<String> {

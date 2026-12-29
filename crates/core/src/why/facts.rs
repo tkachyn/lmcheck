@@ -174,7 +174,9 @@ impl Investigation<'_> {
             results.rev().find_map(|(index, message)| Some((index, length_if_cut(&text_of(message)?)?)));
         let Some((index, length)) = found else { return false };
         let name = parts::name_of_message(&self.chat, index);
-        if index + 1 != self.chat.messages.len() && !self.asks_for_unknown(words) {
+        let is_last = index + 1 == self.chat.messages.len();
+        // What an older result says has nothing to do with the answer if the rest of the request is about the same thing.
+        if !is_last && (!self.asks_for_unknown(words) || self.is_subject_told()) {
             // The answer may have nothing to do with it.
             self.result.also.push(format!(
                 "In {name}, the end seems to be missing: it stops in the middle, after {length} characters. What you expected \

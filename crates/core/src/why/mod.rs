@@ -529,7 +529,10 @@ fn investigate(
             }
         }
         if !has_arrived.is_empty() && has_arrived.iter().all(|arrived| *arrived) {
-            result.ruled_out.push(investigation::everything_arrived(&any.chat()).to_owned());
+            result.ruled_out.push(
+                investigation::everything_arrived(&any.chat(), engine.cannot_render(&any.chat()).is_none())
+                    .to_owned(),
+            );
         }
         result.also.extend(rounds::loop_note(&session.turns));
         return Ok(());

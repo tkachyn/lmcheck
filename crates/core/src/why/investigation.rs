@@ -32,9 +32,11 @@ use crate::text::{clean, group, mentions, model_name};
 /// Attempts for one search. Enough to find one message among a hundred.
 pub(super) const MAX_SEARCH: usize = 40;
 
-/// Says that nothing was lost, and no more than can be seen.
-pub(super) fn everything_arrived(chat: &Chat) -> &'static str {
-    if has_images(&chat.messages) {
+/// Says that nothing was lost, and no more than can be seen. `is_shown` tells whether the server showed the prompt.
+pub(super) fn everything_arrived(chat: &Chat, is_shown: bool) -> &'static str {
+    if !is_shown {
+        "Everything that your app sent reached the model, as far as its length shows. This server does not show the words."
+    } else if has_images(&chat.messages) {
         "Every text that your app sent reached the model."
     } else {
         "Everything that your app sent reached the model."
@@ -201,7 +203,7 @@ impl<'a> Investigation<'a> {
         self.result.mistake = None;
         self.result.fix = None;
         self.result.trials.clear();
-        let arrived = everything_arrived(&self.chat);
+        let arrived = everything_arrived(&self.chat, self.engine.cannot_render(&self.chat).is_none());
         self.result.ruled_out.retain(|line| line == arrived);
         if !self.is_known {
             self.result.also.push(
@@ -415,11 +417,17 @@ impl<'a> Investigation<'a> {
         if let Some(losses) = &losses {
             self.say(Progress::Found(&losses.describe(&self.chat)));
         } else if self.has_arrived {
-            self.say(Progress::Found(everything_arrived(&self.chat)));
+            self.say(Progress::Found(everything_arrived(
+                &self.chat,
+                self.engine.cannot_render(&self.chat).is_none(),
+            )));
         }
         if self.is_fine() {
             if self.has_arrived {
-                self.rule_out(everything_arrived(&self.chat));
+                self.rule_out(everything_arrived(
+                    &self.chat,
+                    self.engine.cannot_render(&self.chat).is_none(),
+                ));
             }
             return losses.map_or(Ok(()), |losses| self.report_loss(&losses));
         }
@@ -456,7 +464,9 @@ impl<'a> Investigation<'a> {
         }
         match &losses {
             Some(losses) if self.deliver(losses)? => return Ok(()),
-            None if self.has_arrived => self.rule_out(everything_arrived(&self.chat)),
+            None if self.has_arrived => {
+                self.rule_out(everything_arrived(&self.chat, self.engine.cannot_render(&self.chat).is_none()))
+            }
             _ => {}
         }
         if self.mend_prompt()? {
@@ -1459,7 +1469,7 @@ impl<'a> Investigation<'a> {
             );
             let text = "Look at the settings of the program between your app and the model server, or connect the app to \
                         the server itself.";
-            let arrived = everything_arrived(&self.chat);
+            let arrived = everything_arrived(&self.chat, self.engine.cannot_render(&self.chat).is_none());
             self.result.ruled_out.retain(|line| line != arrived);
             if self.is_expected_replaced(&changed)? {
                 let summary = format!(

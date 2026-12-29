@@ -167,6 +167,8 @@ struct World {
     role: &'static str,
     rates: (f64, f64),
     is_steady: bool,
+    /// Whether the model never finds what it needs, whatever its prompt says.
+    is_weak: bool,
     is_known: bool,
     is_streamed: bool,
     is_other: bool,
@@ -194,6 +196,10 @@ fn shown_tools(prompt: &str) -> Vec<Value> {
     let lines = prompt.lines().filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok());
     let lines = lines.flat_map(|value| if let Value::Array(all) = value { all } else { vec![value] });
     lines.map(|tool| tool["function"].clone()).filter(|tool| tool["name"].is_string()).collect()
+}
+
+fn is_asked(prompt: &str) -> bool {
+    ["Where is the depot of ", "for 2 hours for "].iter().any(|words| prompt.contains(words))
 }
 
 /// What a model without faults makes of its prompt.
@@ -234,7 +240,8 @@ fn model(prompt: &str, seed: u64) -> Value {
     if prompt.contains("<quirk>") && draw((prompt, seed, world.number)) < world.rates.0 {
         return text("It is It is the the.");
     }
-    let message = think(prompt);
+    let message =
+        if world.is_weak && is_asked(prompt) { text(&format!("It is {GUESS}.")) } else { think(prompt) };
     let slip = draw((prompt, seed, world.number, "slip")) < world.rates.1;
     let message = if slip { text(SLIP) } else { message };
     if prompt.contains("<cut>") {
@@ -611,6 +618,7 @@ fn case(number: u64, fault: Option<Fault>) -> Option<Case> {
             role: "",
             rates: ([1.0, 0.95][random.next(2)], [0.0, 0.0, 0.05][random.next(3)]),
             is_steady: random.next(2) == 0,
+            is_weak: false,
             is_known: random.next(3) > 0,
             is_streamed: random.next(3) == 0,
             is_other: random.next(4) == 0,
@@ -703,17 +711,21 @@ fn judge(case: &Case, explanation: &Explanation) -> Verdict {
     }
 }
 
-fn run(case: &Case) -> (Explanation, Verdict) {
+fn run(case: &Case, expected: Option<String>) -> (Explanation, Verdict) {
     let options = Options::new("http://127.0.0.1:1").unwrap();
     WORLD.set(Some(case.world.clone()));
     let server = server(&case.world);
     let session =
         culp_core::Session { server: None, turns: vec![turn(case.request.clone(), case.answer.clone())] };
-    let question = Question { expected: Some(case.expected.clone()), ..default_question() };
+    let question = Question { expected, ..default_question() };
     let explanation = explain_with(&server, &options, &session, &question, &|_| {});
     let verdict = judge(case, &explanation);
     (explanation, verdict)
 }
+
+/// Shares in percent.
+const MOST_WRONG: u32 = 5;
+const LEAST_RIGHT: u32 = 65;
 
 #[test]
 fn a_fault_that_nobody_listed_is_not_blamed_on_something_else() {
@@ -723,7 +735,7 @@ fn a_fault_that_nobody_listed_is_not_blamed_on_something_else() {
     for (index, fault) in faults().into_iter().enumerate() {
         for number in 0..each {
             let Some(case) = case(index as u64 * 100_000 + number, Some(fault)) else { continue };
-            let (explanation, verdict) = run(&case);
+            let (explanation, verdict) = run(&case, Some(case.expected.clone()));
             let is_hidden = is_held_back(fault);
             *sums.entry((is_hidden, fault.0)).or_default().entry(verdict).or_default() += 1;
             if is_hidden {
@@ -755,4 +767,36 @@ fn a_fault_that_nobody_listed_is_not_blamed_on_something_else() {
     for (group, counts) in &sums {
         println!("SUM {group:?} {counts:?}");
     }
+    // Both halves have to be good: only the open one can have been worked towards.
+    for is_hidden in [false, true] {
+        let groups = || sums.iter().filter(|((hidden, _), _)| *hidden == is_hidden).map(|(_, counts)| counts);
+        let count = |verdict| groups().filter_map(|counts| counts.get(&verdict)).sum::<u32>();
+        let all: u32 = groups().flat_map(BTreeMap::values).sum();
+        assert!(count(Verdict::Wrong) * 100 <= all * MOST_WRONG, "too many wrong causes: {sums:#?}");
+        assert!(count(Verdict::Right) * 100 >= all * LEAST_RIGHT, "too few right causes: {sums:#?}");
+    }
+}
+
+/// Nothing is wrong with these but, in every other one, a model that cannot do it.
+#[test]
+fn nothing_is_blamed_where_nothing_is_wrong() {
+    let mut wrong = Vec::new();
+    for number in 0..200 {
+        let Some(mut case) = case(90_000_000 + number, None) else { continue };
+        let is_weak = number % 2 == 1;
+        if is_weak {
+            case.world.is_weak = true;
+            WORLD.set(Some(case.world.clone()));
+            case.answer = recorded(&server(&case.world), &case.request);
+        }
+        let expected = is_weak.then(|| case.expected.clone());
+        let (explanation, _) = run(&case, expected);
+        assert_eq!(explanation.error, None);
+        let is_calm = explanation.cause.is_none()
+            || explanation.cause.as_ref().is_some_and(|cause| cause.kind == CauseKind::Chance);
+        if !is_calm {
+            wrong.push((number, case.expected, case.answer.text, explanation.cause));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of 200: {wrong:#?}", wrong.len());
 }

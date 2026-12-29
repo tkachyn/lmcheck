@@ -2,11 +2,11 @@
 
 use serde_json::{Value, json};
 
-use super::CauseKind;
 use super::investigation::{Investigation, advice};
 use super::mistake::{Mistake, is_tool};
 use super::parts;
-use crate::checks::calls_in;
+use super::{CauseKind, Progress};
+use crate::checks::{calls_in, contains_call};
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::options::tool_name;
@@ -399,27 +399,61 @@ impl Investigation<'_> {
     }
 
     /// Whether every answer is a complete call that arrived as text. For servers that do not show what the model wrote.
-    pub(super) fn is_call_not_read(&mut self) -> bool {
-        let (Mistake::CallAsText(tool), Some(recorded)) = (&self.lab.mistake, &self.lab.recorded) else {
-            return false;
+    pub(super) fn is_call_not_read(&mut self) -> Result<bool, Failure> {
+        let (Mistake::CallAsText(tool), Some(recorded)) =
+            (self.lab.mistake.clone(), self.lab.recorded.clone())
+        else {
+            return Ok(false);
         };
         let has_read_calls = self.chat.messages.iter().any(|message| message.get("tool_calls").is_some());
         let text = recorded.text.trim().trim_start_matches("```json").trim_matches('`').trim();
         let is_call = text.starts_with('{')
             && text.ends_with('}')
-            && calls_in(text).iter().any(|call| call.name == *tool);
-        if has_read_calls || !is_call || self.lab.before.0 < self.lab.before.1 {
-            return false;
+            && calls_in(text).iter().any(|call| call.name == tool);
+        // It has read calls of the same model before.
+        let has_read_one = self
+            .earlier
+            .iter()
+            .filter(|turn| turn.model() == self.turn.model())
+            .any(|turn| turn.answer.as_ref().is_some_and(|answer| !answer.calls.is_empty()));
+        if has_read_one {
+            return Ok(false);
+        }
+        if self.lab.before.0 < self.lab.before.1
+            || ((has_read_calls || !is_call) && !self.is_easy_call_text(&tool)?)
+        {
+            return Ok(false);
         }
         let summary = format!(
             "The model called {}, but the call arrived as ordinary text, every time. The server, or a program between it \
              and your app, does not pass it on as a call.",
-            clean(tool, 60)
+            clean(&tool, 60)
         );
         let fix = self.engine.fix(&Remedy::RecogniseToolCalls);
         self.conclude(CauseKind::AnswerChanged, summary, fix);
         self.is_only_likely();
-        true
+        Ok(true)
+    }
+
+    /// Whether the call of a tool also arrives as text if there is nothing but the order to call it.
+    fn is_easy_call_text(&mut self, tool: &str) -> Result<bool, Failure> {
+        const ATTEMPTS: u32 = 3;
+        let mut chat = self.chat.clone();
+        chat.tools.retain(|other| tool_name(other) == Some(tool));
+        chat.messages = vec![json!({"role": "user",
+            "content": format!("Call the tool {tool} now. Choose the values for it yourself.")})];
+        let change = "With nothing but the order to call this tool";
+        self.say(Progress::Trying(change));
+        for seed in 1..=ATTEMPTS {
+            let answer = self.lab.answer(&chat, seed)?;
+            let is_text = answer.calls.is_empty() && contains_call(&answer.text, tool);
+            self.say(Progress::Answer { is_wrong: is_text });
+            if !is_text {
+                return Ok(false);
+            }
+        }
+        self.note(change, (ATTEMPTS, ATTEMPTS));
+        Ok(true)
     }
 }
 

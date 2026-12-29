@@ -7,7 +7,7 @@ use super::normal;
 use super::parts::{self, Unit};
 use super::search::minimise;
 use super::{Cause, CauseKind, Explanation};
-use crate::engine::{Chat, Engine, Remedy};
+use crate::engine::{Chat, Context, Engine, Overflow, Remedy};
 use crate::http::Failure;
 use crate::report::FixKind;
 use crate::session::{ModelAnswer, is_rules, role};
@@ -145,7 +145,62 @@ pub(crate) fn explain_refusal(
         result.fix = Some(advice(FixKind::Request, &text, true));
         return Ok(());
     }
+    if explain_named_length(engine, words, result) {
+        return Ok(());
+    }
     blame_part(engine, chat, MAX_SENT, accepts, result).map(|_| ())
+}
+
+/// The same for a server that does not tell how large its context is, except in its refusal.
+fn explain_named_length(engine: &dyn Engine, words: &str, result: &mut Explanation) -> bool {
+    let Some((needed, limit)) = length_in_words(words) else { return false };
+    let summary = format!(
+        "The conversation is too long for the server: it has {needed} tokens, and {limit} is the limit."
+    );
+    result.quote = None;
+    result.cause = Some(Cause::new(CauseKind::ContextFull, summary));
+    let needed = (needed + needed / 4).next_multiple_of(1024);
+    let context = Context { per_slot: limit, slots: 1, trained: None, overflow: Overflow::Refuses };
+    result.fix = Some(engine.fix(&Remedy::RaiseContext { needed, context }));
+    true
+}
+
+/// The length of the conversation and the limit of the server, if its refusal has both.
+fn length_in_words(words: &str) -> Option<(u64, u64)> {
+    const SIGNS: [&str; 6] = [
+        "context length",
+        "context size",
+        "context window",
+        "maximum sequence length",
+        "max_model_len",
+        "maximum input length",
+    ];
+    /// Smaller numbers are counts of something else.
+    const LEAST: u64 = 256;
+    let words = words.to_lowercase();
+    if !SIGNS.iter().any(|sign| words.contains(sign)) {
+        return None;
+    }
+    // "8,192" is one number.
+    let words: String = words.chars().filter(|letter| *letter != ',').collect();
+    let words: Vec<_> =
+        words.split(|letter: char| !letter.is_ascii_alphanumeric() && letter != '_').collect();
+    let words: Vec<_> = words.into_iter().filter(|word| !word.is_empty()).collect();
+    let after = |index: usize, count: usize| words.get(index + 1..).unwrap_or_default().iter().take(count);
+    let numbers =
+        words.iter().enumerate().filter_map(|(index, word)| Some((index, word.parse::<u64>().ok()?)));
+    let numbers = numbers.filter(|(index, number)| {
+        // Others are codes, or parts of a name.
+        let is_counted = after(*index, 2).any(|word| word.starts_with("token") || *word == "messages");
+        *number >= LEAST && (is_counted || after(*index, 3).any(|word| *word == "messages"))
+    });
+    let numbers: Vec<_> = numbers.collect();
+    let (one, other) = (numbers.first()?.1, numbers.get(1)?.1);
+    let (needed, limit) = (one.max(other), one.min(other));
+    // Some servers add the length that the answer may have, and then say how much of it are the messages.
+    let said = numbers.iter().find(|(index, _)| after(*index, 3).any(|word| *word == "messages"));
+    let needed = said.map_or(needed, |(_, number)| *number);
+    (needed > limit).then_some((needed, limit))
 }
 
 fn refused(summary: String) -> Option<Cause> {
@@ -215,4 +270,30 @@ fn blame_messages(chat: &Chat, found: &[usize], result: &mut Explanation) {
     };
     result.cause = refused(summary);
     result.fix = Some(fix);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::length_in_words;
+
+    #[test]
+    fn reads_the_length_from_the_words_of_a_server() {
+        let limit_first = "This model's maximum context length is 8,192 tokens. However, your request has 9100 input tokens.";
+        assert_eq!(length_in_words(limit_first), Some((9100, 8192)));
+        let need_first = "request (9100 tokens) exceeds the available context size (8192 tokens)";
+        assert_eq!(length_in_words(need_first), Some((9100, 8192)));
+        assert_eq!(length_in_words("Error 400: the tool in line 9100 of 9200 is unknown"), None);
+        assert_eq!(length_in_words("The context length is 8192 tokens."), None);
+        let with_code = format!("Error code: 400 - model qwen3-2507: {limit_first}");
+        assert_eq!(length_in_words(&with_code), Some((9100, 8192)));
+        let with_answer = |messages: u64| {
+            format!(
+                "This model's maximum context length is 8192 tokens. However, you requested {} tokens ({messages} in the \
+                 messages, 4096 in the completion).",
+                messages + 4096
+            )
+        };
+        assert_eq!(length_in_words(&with_answer(9000)), Some((9000, 8192)));
+        assert_eq!(length_in_words(&with_answer(5000)), None);
+    }
 }

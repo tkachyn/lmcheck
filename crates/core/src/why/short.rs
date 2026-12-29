@@ -410,6 +410,11 @@ fn is_alike(recorded: &ModelAnswer, answer: &ModelAnswer, chat: &Chat) -> bool {
     names(recorded) == names(answer) && (wrong.is_empty() || !wrong.is_disjoint(&numbers(&answer.text)))
 }
 
+/// Whether a server without a fast graphics card reads this for minutes.
+pub(super) fn is_long(chat: &Chat) -> bool {
+    letters(chat) >= LONG
+}
+
 fn letters(chat: &Chat) -> usize {
     chat.messages.iter().chain(&chat.tools).map(|value| value.to_string().len()).sum()
 }

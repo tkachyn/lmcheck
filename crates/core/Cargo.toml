@@ -58,6 +58,10 @@ name = "first_look"
 path = "../../tests/first_look.rs"
 
 [[test]]
+name = "rounds"
+path = "../../tests/rounds.rs"
+
+[[test]]
 name = "on_the_way"
 path = "../../tests/on_the_way.rs"
 

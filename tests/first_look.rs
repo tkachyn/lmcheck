@@ -159,7 +159,7 @@ fn an_empty_text_can_become_words_in_the_prompt() {
     let template = |body: &Value| {
         let mut body = body.clone();
         for message in body["messages"].as_array_mut().unwrap() {
-            if message["content"] == "" {
+            if message["content"] == "" || message["content"].is_null() {
                 message["content"] = "[{'type': 'text', 'text': ''}]\n".into();
             }
         }
@@ -181,6 +181,8 @@ fn an_empty_text_can_become_words_in_the_prompt() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
     assert!(summary.contains("writes [{'type': 'text', 'text': ''}] into the prompt"), "{summary}");
+    // This template does the same for null.
+    assert!(fix(&explanation).contains("let the app send a space"), "{explanation:#?}");
 }
 
 #[test]

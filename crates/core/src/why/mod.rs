@@ -11,6 +11,7 @@ mod edits;
 mod endless;
 mod experiments;
 mod facts;
+mod fields;
 mod first_look;
 mod formats;
 mod garbled;
@@ -28,6 +29,7 @@ mod proof;
 mod refusal;
 mod rendering;
 mod results;
+mod rounds;
 mod sanity;
 mod search;
 mod searches;
@@ -519,9 +521,11 @@ fn investigate(
         if !has_arrived.is_empty() && has_arrived.iter().all(|arrived| *arrived) {
             result.ruled_out.push(investigation::everything_arrived(&any.chat()).to_owned());
         }
+        result.also.extend(rounds::loop_note(&session.turns));
         return Ok(());
     };
     result.turn = Some(number);
     let turns = (any, earlier(number));
+    result.also.extend(session.turns.get(..number).and_then(rounds::loop_note));
     work(Investigation::new(engine.as_ref(), transport, turns, question, progress, result)?)
 }

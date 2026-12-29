@@ -14,6 +14,7 @@ use super::parts::{self, Unit};
 use super::refusal::{explain_length, explain_refusal};
 use super::sanity::{knows_simple_things, remembers_long_text};
 use super::search::is_fewer;
+use super::short::is_long;
 use super::size::{billions, size_in_name};
 use super::suspects::{lines_of_data, outdated_lines};
 use super::{Cause, CauseKind, Explanation, Level, MistakeInfo, Progress, Question, Trial};
@@ -215,7 +216,7 @@ impl<'a> Investigation<'a> {
             || self.allow_expected()?
             || self.search_rules()?
             || (!is_changed && self.compare_with_written()?)
-            || self.is_call_not_read()
+            || self.is_call_not_read()?
             || self.is_answer_in_thoughts()?
             || (self.lab.mistake != Mistake::Marks && self.try_other_format()?)
             || self.search_added_text()?)
@@ -251,7 +252,9 @@ impl<'a> Investigation<'a> {
             || (!parts::has_mixed_results(&self.chat) && self.name_results()?)
             || self.is_result_unclear()?
             || self.is_smaller_model()
-            || self.search_parts()?)
+            || self.search_parts()?
+            // With a field that is demanded, a server can force the value, whatever led the model away from it.
+            || self.demand_field()?)
     }
 
     /// For a server that offers no other way, or if that did not show a clear difference.
@@ -296,7 +299,7 @@ impl<'a> Investigation<'a> {
             || (self.is_rounded() && self.compare_with_written()?)
             || self.search_rules()?
             || (!is_changed && self.compare_with_written()?)
-            || self.is_call_not_read()
+            || self.is_call_not_read()?
             || self.is_answer_in_thoughts()?
             || (self.lab.mistake != Mistake::Marks && self.try_other_format()?)
             || self.search_added_text()?
@@ -307,7 +310,9 @@ impl<'a> Investigation<'a> {
             // Every shorter request is easier for a model that is too small. So this comes before the searches that only
             // leave something out.
             || self.is_smaller_model()
-            || self.search_parts()?)
+            || self.search_parts()?
+            // With a field that is demanded, a server can force the value, whatever led the model away from it.
+            || self.demand_field()?)
     }
 
     /// Leaves out what the app says, part by part.
@@ -433,6 +438,7 @@ impl<'a> Investigation<'a> {
             || self.fill_placeholder()?
             || self.has_empty_part()?
             || self.look_first()?
+            || (is_long(&self.chat) && self.restore_history()?)
             || self.search_short_copy()?
         {
             return Ok(());

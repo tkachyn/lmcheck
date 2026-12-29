@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use super::orders::Order;
+use super::rounds::repeated_question;
 use crate::checks::{calls_in, contains_call, names_in_calls};
 use crate::engine::Chat;
 use crate::options::tool_name;
@@ -370,6 +371,13 @@ fn wrong_call(call: &Call, chat: &Chat) -> Option<Mistake> {
         return bad(problem);
     }
     // Only the last step counts: after another call, or if the user asks again, the result can be different.
+    /// A person can ask for the same thing twice, but an app does it after every step.
+    const EVERY_TIME: usize = 3;
+    let mut chat = chat.clone();
+    while let Some((again, _)) = repeated_question(&chat).filter(|(_, times)| *times >= EVERY_TIME) {
+        chat.messages.remove(again);
+    }
+    let chat = &chat;
     let steps = chat.messages.iter().rev().take_while(|message| role(message) != "user");
     let steps = steps.filter_map(|message| message.get("tool_calls")?.as_array());
     let was_made =

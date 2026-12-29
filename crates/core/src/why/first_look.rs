@@ -46,6 +46,9 @@ impl Investigation<'_> {
         // A search in a short copy comes after this.
         Ok(!self.is_copy
             && (self.is_result_doubtful()?
+                || self.ask_only_once()?
+                || self.restore_answers()?
+                || self.is_text_made_a_number()?
                 || self.are_calls_lost()?
                 || self.sort_fields()?
                 || self.writes_out_empty_texts()?
@@ -298,30 +301,34 @@ impl Investigation<'_> {
         (is_denied && is_claimed && text.len() <= LONGEST).then_some((index, call, Doubt::Contrary))
     }
 
-    /// Whether the chat template writes words into the prompt for a text that is empty, such as the brackets of a list.
+    /// Whether the chat template writes words into the prompt where a call has no text, such as the brackets of a list.
     fn writes_out_empty_texts(&mut self) -> Result<bool, Failure> {
-        let Some(chat) = without_empty_texts(&self.chat) else { return Ok(false) };
-        let (Ok(prompt), Ok(other)) = (self.engine.render(&self.chat)?, self.engine.render(&chat)?) else {
-            return Ok(false);
-        };
-        let Some(line) = added_line(&prompt, &other).map(|line| clean(line, 80)) else { return Ok(false) };
-        if !self.try_change(&chat, "With null in place of the empty text of earlier calls".to_owned())? {
-            return Ok(false);
+        let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
+        for (value, name) in [(Value::Null, "null"), (" ".into(), "a space")] {
+            let Some(chat) = with_empty_texts_as(&self.chat, &value) else { continue };
+            let Ok(other) = self.engine.render(&chat)? else { continue };
+            let Some(line) = added_line(&prompt, &other, &self.chat).map(|line| clean(line, 80)) else {
+                continue;
+            };
+            let change = format!("With {name} in place of the empty text of earlier calls");
+            if !self.try_change(&chat, change)? {
+                return Ok(false);
+            }
+            let text = format!(
+                "Use a chat template that writes nothing for an empty text. Until then, let the app send {name} as the \
+                 content of messages that have nothing but calls."
+            );
+            self.conclude(
+                CauseKind::Added,
+                format!(
+                    "The chat template on the server writes {line} into the prompt wherever there is no text beside a call of \
+                     a tool. That leads the model to the mistake."
+                ),
+                advice(FixKind::Request, &text, true),
+            );
+            return Ok(true);
         }
-        self.conclude(
-            CauseKind::Added,
-            format!(
-                "The chat template on the server writes {line} into the prompt wherever your app sends an empty text with \
-                 a call of a tool. That leads the model to the mistake."
-            ),
-            advice(
-                FixKind::Request,
-                "Use a chat template that writes nothing for an empty text, or let the app send null as the content of \
-                 messages that have nothing but calls.",
-                true,
-            ),
-        );
-        Ok(true)
+        Ok(false)
     }
 
     /// Lets the model give a tool more than its definition names, if the description or an earlier call has other fields.
@@ -432,29 +439,40 @@ fn changes_nothing(call: &Call) -> bool {
 
 /// The conversation with null for the empty texts that stand beside calls. Nothing if there are none.
 pub(super) fn without_empty_texts(chat: &Chat) -> Option<Chat> {
+    let has_one =
+        chat.messages.iter().any(|message| message.get("content").and_then(Value::as_str) == Some(""));
+    with_empty_texts_as(chat, &Value::Null).filter(|_| has_one)
+}
+
+/// The conversation with this value wherever there is no text beside a call. Nothing if that changes nothing.
+fn with_empty_texts_as(chat: &Chat, value: &Value) -> Option<Chat> {
     let mut other = chat.clone();
-    let mut is_changed = false;
     for message in &mut other.messages {
-        if message.get("content").and_then(Value::as_str) == Some("")
+        let text = message.get("content");
+        let is_empty = text.is_none_or(|text| text.is_null() || text.as_str() == Some(""));
+        if is_empty
             && message.get("tool_calls").is_some_and(Value::is_array)
             && let Some(fields) = message.as_object_mut()
         {
-            fields.insert("content".to_owned(), Value::Null);
-            is_changed = true;
+            fields.insert("content".to_owned(), value.clone());
         }
     }
-    is_changed.then_some(other)
+    (other.messages != chat.messages).then_some(other)
 }
 
-/// The first line with a word in it that one prompt has more often than the other.
-fn added_line<'a>(prompt: &'a str, other: &str) -> Option<&'a str> {
-    let count = |text: &str, line: &str| text.lines().filter(|other| *other == line).count();
-    let mut seen = BTreeSet::new();
-    prompt.lines().find(|line| {
-        seen.insert(*line)
-            && line.contains(char::is_alphanumeric)
-            && !line.starts_with("<|")
-            && count(prompt, line) > count(other, line)
+/// The first line with a word in it that is only in one of two prompts, and that nobody said.
+fn added_line<'a>(prompt: &'a str, other: &str, chat: &Chat) -> Option<&'a str> {
+    let calls = chat.messages.iter().filter_map(|message| message.get("tool_calls")?.as_array()).flatten();
+    let mut said: BTreeSet<String> = calls.filter_map(known_call).map(|call| call.name).collect();
+    for text in chat.messages.iter().filter_map(text_of) {
+        said.extend(text.lines().map(|line| line.trim().to_owned()));
+    }
+    let is_said = |line: &str| said.iter().any(|said| said.len() > 3 && line.contains(said.as_str()));
+    prompt.lines().map(str::trim).find(|line| {
+        line.contains(char::is_alphanumeric)
+            && !line.starts_with('<')
+            && !is_said(line)
+            && !other.lines().any(|other| other.trim() == *line)
     })
 }
 
@@ -503,6 +521,7 @@ mod tests {
     use serde_json::json;
 
     use super::{added_line, changes_nothing, denies, names_fields};
+    use crate::engine::Chat;
     use crate::session::Call;
 
     #[test]
@@ -535,8 +554,12 @@ mod tests {
     #[test]
     fn finds_what_a_template_writes_for_nothing() {
         let prompt = "<|im_start|>assistant\n[{'type': 'text'}]\n<|im_end|>";
-        assert_eq!(added_line(prompt, "<|im_start|>assistant\n<|im_end|>"), Some("[{'type': 'text'}]"));
-        assert_eq!(added_line("<|im_start|>assistant\n\n", "<|im_start|>assistant\n"), None);
+        let chat =
+            Chat { messages: vec![json!({"role": "user", "content": "What is it?"})], ..Chat::default() };
+        let line = |prompt, other| added_line(prompt, other, &chat);
+        assert_eq!(line(prompt, "<|im_start|>assistant\n<|im_end|>"), Some("[{'type': 'text'}]"));
+        assert_eq!(line("<|im_start|>assistant\n\n", "<|im_start|>assistant\n"), None);
+        assert_eq!(line("[INST]What is it?[/INST][CALL]", "[INST]What is it?[/INST] [CALL]"), None);
     }
 
     #[test]

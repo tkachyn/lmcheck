@@ -1,6 +1,8 @@
 //! What an app did to a conversation while it went on. Apps shorten long conversations, and what they put in place of
 //! the old messages is not always right.
 
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 
 use crate::options::tool_name;
@@ -58,7 +60,7 @@ pub(crate) fn lost_tools(earlier: &[Turn], turn: &Turn) -> Option<(usize, Vec<Va
     })
 }
 
-fn starts_with(new: &[Value], old: &[Value]) -> bool {
+pub(crate) fn starts_with(new: &[Value], old: &[Value]) -> bool {
     new.len() >= old.len() && old.iter().zip(new).all(|(old, new)| is_same(old, new))
 }
 
@@ -74,8 +76,24 @@ fn is_same(one: &Value, other: &Value) -> bool {
 
 fn is_same_conversation(before: &Turn, old: &[Value], turn: &Turn, new: &[Value]) -> bool {
     before.model() == turn.model()
-        && before.request.get("tools") == turn.request.get("tools")
         && goes_on(old, new)
+        && (before.request.get("tools") == turn.request.get("tools")
+            || (have_some_same_tools(before, turn) && begin_alike(old, new)))
+}
+
+/// Whether one of two requests has all tools of the other. Agents add some while they work.
+fn have_some_same_tools(before: &Turn, turn: &Turn) -> bool {
+    let names = |turn: &Turn| -> BTreeSet<String> {
+        turn.chat().tools.iter().filter_map(tool_name).map(str::to_owned).collect()
+    };
+    let (old, new) = (names(before), names(turn));
+    !old.is_empty() && !new.is_empty() && (old.is_subset(&new) || new.is_subset(&old))
+}
+
+/// Whether both have the same first question. An agent and its helpers can have the same system prompt.
+fn begin_alike(old: &[Value], new: &[Value]) -> bool {
+    let first = |messages: &[Value]| messages.iter().find(|message| role(message) == "user").cloned();
+    matches!((first(old), first(new)), (Some(old), Some(new)) if is_same(&old, &new))
 }
 
 /// Whether the messages come from the same conversation.

@@ -8,7 +8,8 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use culp_core::{
-    CauseKind, FixKind, ModelAnswer, Options, Question, Session, Turn, explain_with, visible_mistake,
+    CauseKind, FixKind, Level, ModelAnswer, Options, Pace, Question, Session, Turn, explain_with,
+    visible_mistake,
 };
 use made_up::{
     FakeServer, answer, call, cause, default_question, expected, explain, healthy, say, text, tool, turn,
@@ -705,4 +706,74 @@ fn a_tool_that_the_app_forgot_is_missed_by_name() {
     // Nothing says that there is such a tool.
     let explanation = explain(&server, turns("Put the word tracker into the path."), &expected("tracker"));
     assert_eq!(explanation.cause, None, "{explanation:#?}");
+}
+
+/// With or without a tool, both can be fine. That a model does not always choose the same is no mistake.
+#[test]
+fn an_answer_that_only_sometimes_uses_a_tool_is_no_mistake() {
+    let models: [fn(&str, u64) -> Value; 2] = [
+        |_, seed| if seed % 3 == 0 { call("read", "{\"path\": \"a\"}") } else { text("It opens at nine.") },
+        // Only the recorded answer had no call.
+        |_, _| call("read", "{\"path\": \"a\"}"),
+    ];
+    for model in models {
+        let server = FakeServer::llama_server(healthy, model);
+        let request = json!({"messages": [say("user", "When does the shop open?")], "tools": [tool("read")]});
+        let turns = vec![turn(request, answer(&text("It opens at nine.")))];
+        let explanation = explain(&server, turns, &default_question());
+        assert_eq!((&explanation.cause, &explanation.mistake), (&None, &None), "{explanation:#?}");
+        assert!(explanation.fix.is_none());
+        assert!(explanation.also.iter().any(|note| note.contains("--expected")), "{:?}", explanation.also);
+    }
+}
+
+/// An answer that ended because it filled the context.
+fn filled(text: &str, prompt: u64, written: Option<u64>) -> ModelAnswer {
+    let pace = written.map(|written_tokens| Pace { written_tokens, ..Pace::default() });
+    ModelAnswer {
+        status: 200,
+        text: text.to_owned(),
+        is_cut_off: true,
+        prompt_tokens: Some(prompt),
+        pace,
+        ..ModelAnswer::default()
+    }
+}
+
+/// A model that does not stop fills every context. More room does not help it.
+#[test]
+fn a_model_that_never_stops_does_not_need_more_context() {
+    fn endless(_: &str, seed: u64) -> Value {
+        json!({"content": format!("Hello {seed}! And then the next thing, and so on"), "is_cut_off": true})
+    }
+    let request = json!({"messages": [say("user", "Say hello to the team.")]});
+    let story = (0..900).map(|day| format!("On day {day} they met. ")).collect::<String>();
+    let circles = "I hope this helps! Let me know if you have any other questions. ".repeat(200);
+    for words in [story, circles] {
+        let server = FakeServer::llama_server(healthy, endless);
+        let turns = vec![turn(request.clone(), filled(&words, 30, Some(4066)))];
+        let explanation = explain(&server, turns, &default_question());
+        let (kind, summary) = cause(&explanation);
+        assert_eq!(kind, CauseKind::WrongFormat, "{explanation:#?}");
+        assert!(summary.contains("does not stop"), "{summary}");
+    }
+}
+
+#[test]
+fn a_full_context_is_blamed_only_if_the_numbers_say_so() {
+    let request = json!({"messages": [say("user", "Write a story about the harbour.")]});
+    let story = (0..900).map(|day| format!("On day {day} they met. ")).collect::<String>();
+    let server = FakeServer::llama_server(healthy, |_, _| text("Hello."));
+    let kind = |answer: ModelAnswer| {
+        let explanation = explain(&server, vec![turn(request.clone(), answer)], &default_question());
+        explanation.cause.map(|cause| (cause.kind, cause.level))
+    };
+    // A model that can stop, and one that had hardly any room.
+    assert_eq!(kind(filled(&story, 30, Some(4066))), Some((CauseKind::ContextFull, Level::Likely)));
+    assert_eq!(kind(filled("Once", 4090, Some(6))), Some((CauseKind::ContextFull, Level::Proven)));
+    // The server does not say how long the answer was, and it is too short to fill anything.
+    assert_ne!(
+        kind(filled("Once upon a time", 30, None)).map(|(kind, _)| kind),
+        Some(CauseKind::ContextFull)
+    );
 }

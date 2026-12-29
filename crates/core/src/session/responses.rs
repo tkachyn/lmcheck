@@ -438,6 +438,7 @@ impl ModelAnswer {
             self.refusal = Some(reason_of(error));
         }
         self.prompt_tokens = response.pointer("/usage/input_tokens").and_then(Value::as_u64);
+        self.written_tokens = response.pointer("/usage/output_tokens").and_then(Value::as_u64);
         // The second reason is one of llama-server. In a chat request, it says "length" for both.
         let reason = response.pointer("/incomplete_details/reason").and_then(Value::as_str);
         self.is_cut_off = matches!(reason, Some("max_output_tokens" | "context_limit"));
@@ -707,6 +708,7 @@ mod tests {
             reasoning: "Hm".to_owned(),
             calls: vec![call("read", "{\"a\":1}")],
             prompt_tokens: Some(31),
+            written_tokens: Some(5),
             ..ModelAnswer::default()
         }
     }
@@ -745,7 +747,7 @@ mod tests {
 
     #[test]
     fn reads_events_with_and_without_the_whole_answer_at_the_end() {
-        let end = |output: Value| json!({"type": "response.completed", "response": {"output": output, "usage": {"input_tokens": 31}}});
+        let end = |output: Value| json!({"type": "response.completed", "response": {"output": output, "usage": {"input_tokens": 31, "output_tokens": 5}}});
         for output in [output(), json!([])] {
             assert_eq!(stream(&[deltas(), vec![end(output)]].concat()), answer());
         }
@@ -803,7 +805,10 @@ mod tests {
         assert_eq!(failed.text, "Let me look");
 
         let stopped = stream(&deltas());
-        assert_eq!(stopped, ModelAnswer { is_unfinished: true, prompt_tokens: None, ..answer() });
+        assert_eq!(
+            stopped,
+            ModelAnswer { is_unfinished: true, prompt_tokens: None, written_tokens: None, ..answer() }
+        );
         let error = json!({"type": "error", "message": "out of memory"});
         assert_eq!(stream(&[error]).refusal.as_deref(), Some("out of memory"));
         // llama-server gives no type if something goes wrong in the middle.

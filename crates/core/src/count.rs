@@ -3,7 +3,7 @@
 //! A part has arrived if the prompt becomes longer when the part does. This works with every server that reports the
 //! tokens it was sent, but sees only whether a text arrived, not whether all of it did.
 
-use crate::account::{Account, Fate, Role, all_parts, can_be_longer, longer};
+use crate::account::{Account, Fate, Part, Role, all_parts, can_be_longer, longer};
 use crate::engine::Chat;
 use crate::http::Failure;
 
@@ -53,8 +53,13 @@ impl<'a> Counter<'a> {
         judged.sort_unstable();
         judged.dedup();
         let mut fates = vec![Fate::Unclear; parts.len()];
+        // Among many parts, a few tokens too many for each of them can make up for one that is lost. So the last message
+        // is counted by itself, which takes little time.
+        let last = chat.messages.len().checked_sub(1);
+        let is_last = |index: &usize| last.is_some() && parts.get(*index).and_then(Part::message) == last;
+        let (end, rest): (Vec<_>, Vec<_>) = judged.into_iter().partition(is_last);
         // With the number of tokens that they add, and whether that was counted or only follows from other counts.
-        let mut groups = vec![(judged, None)];
+        let mut groups = vec![(rest, None), (end, None)];
         let mut counts = 0;
         while let Some((group, known)) = groups.pop() {
             if group.is_empty() {
@@ -176,7 +181,7 @@ fn is_text(role: Role) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::Counter;
     use crate::account::{Fate, Role};
@@ -209,6 +214,35 @@ mod tests {
         for (part, fate) in counter.account(&chat).unwrap().unwrap() {
             assert_eq!(fate, if part.role == Role::System { Fate::Lost } else { Fate::Arrived });
         }
+    }
+
+    /// Servers that continue a last message of the assistant can drop the call in it.
+    #[test]
+    fn finds_a_lost_call_at_the_end_although_every_call_adds_more_than_expected() {
+        let call = |path: &str| {
+            json!({"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function",
+                "function": {"name": "read", "arguments": json!({"path": path}).to_string()}}]})
+        };
+        let mut chat = chat();
+        for index in 0..20 {
+            chat.messages.push(call(&format!("{index}.txt")));
+            chat.messages.push(json!({"role": "tool", "tool_call_id": "1", "content": "Text"}));
+        }
+        chat.messages.push(call("last.txt"));
+        let count = |chat: &Chat| {
+            let mut chat = chat.clone();
+            chat.messages.pop();
+            let is_longer = |message: &&Value| {
+                message["tool_calls"][0]["function"]["arguments"].as_str().is_some_and(|text| text.len() > 60)
+            };
+            let more = chat.messages.iter().filter(is_longer).count() as u64;
+            Ok(Some(words(&chat) + more))
+        };
+        let counter = Counter::new(&chat, Box::new(count)).unwrap().unwrap();
+        let account = counter.account(&chat).unwrap().unwrap();
+        let lost: Vec<_> = account.iter().filter(|(_, fate)| *fate == Fate::Lost).collect();
+        assert_eq!(lost.len(), 1);
+        assert_eq!(lost[0].0.message(), chat.messages.len().checked_sub(1));
     }
 
     #[test]

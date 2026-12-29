@@ -372,7 +372,7 @@ impl<'a> Lab<'a> {
         let counts = self.count_with(what, |seed| {
             let answer = self.accepted_answer(chat, seed)?;
             // Now the model gets what the app sent, so an answer in another form is what the app would get.
-            Ok(!self.mistake.is_corrected_by_delivery(&answer, chat))
+            Ok(!self.mistake.is_corrected_by_delivery(&answer, chat, self.recorded.as_ref()))
         })?;
         self.remember(chat, counts);
         Ok(counts)

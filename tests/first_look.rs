@@ -4,7 +4,9 @@
 #[path = "support/made_up.rs"]
 mod made_up;
 
-use culp_core::{CauseKind, Explanation, Level, ModelAnswer};
+use std::cell::RefCell;
+
+use culp_core::{CauseKind, Explanation, Level, ModelAnswer, Options, Progress, Session, explain_with};
 use made_up::{
     FakeServer, answer, ask, call, cause, chat_ml, default_question, expected, explain, say, text, tool,
     turn, wrong,
@@ -98,6 +100,39 @@ fn a_call_that_is_missing_beside_another_one_is_lost_on_the_way() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
     assert!(summary.contains("writes 2 calls in one answer, but your app receives only 1"), "{summary}");
+}
+
+/// With a long request, it takes minutes to see whether all of it arrives. A lost call shows before that.
+#[test]
+fn a_lost_call_in_a_long_conversation_is_found_before_the_request_is_compared() {
+    let model = |_: &str, _: u64| {
+        let calls = ["cloth", "napkin"].map(|item| {
+            json!({"type": "function", "function": {"name": "reserve", "arguments":
+                json!({"item": item, "note": "for one long table by the window ".repeat(6)}).to_string()}})
+        });
+        json!({"content": "", "tool_calls": calls})
+    };
+    let mut server = FakeServer::llama_server(chat_ml, model);
+    server.reader = |mut message| {
+        message["tool_calls"].as_array_mut().unwrap().truncate(1);
+        message
+    };
+    let rules = "Every table has a cloth.\n".repeat(550);
+    let request = json!({"messages": [say("system", &rules), say("user", "Reserve a cloth and a napkin.")],
+        "tools": [tool("reserve")]});
+    let recorded = answer(&(server.reader)(model("", 1)));
+    let session = Session { server: None, turns: vec![turn(request, recorded)] };
+    let steps = RefCell::new(Vec::new());
+    let options = Options::new("http://127.0.0.1:1").unwrap();
+    let explanation = explain_with(&server, &options, &session, &expected("napkin"), &|progress| {
+        if let Progress::Step(step) = progress {
+            steps.borrow_mut().push(step.to_owned());
+        }
+    });
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
+    assert!(summary.contains("your app receives only 1"), "{summary}");
+    assert!(steps.borrow().iter().all(|step| !step.contains("comparing")), "{steps:?}");
 }
 
 fn booking(properties: &Value, description: &str) -> Value {

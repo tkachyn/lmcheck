@@ -27,6 +27,9 @@ pub struct ModelAnswer {
     /// Tokens of the prompt, if the server reports them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_tokens: Option<u64>,
+    /// Tokens that the model wrote, if the server reports them. The app can receive less than that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_tokens: Option<u64>,
     /// Where the time went, if the server reports it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pace: Option<Pace>,
@@ -89,6 +92,8 @@ impl ModelAnswer {
         }
         let count = piece.pointer("/usage/prompt_tokens").or_else(|| piece.get("prompt_eval_count"));
         self.prompt_tokens = count.and_then(Value::as_u64).or(self.prompt_tokens);
+        let count = piece.pointer("/usage/completion_tokens").or_else(|| piece.get("eval_count"));
+        self.written_tokens = count.and_then(Value::as_u64).or(self.written_tokens);
         self.pace = Pace::of(piece).or(self.pace);
         let choice = piece.pointer("/choices/0");
         let ended =
@@ -161,7 +166,7 @@ mod tests {
             "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\":1}\"}}]}}]}\n\n",
             "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"name\":\"ls\",\"arguments\":\"{}\"}}]}}]}\n\n",
             "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
-            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":31}}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":31,\"completion_tokens\":12}}\n\n",
             "data: [DONE]\n\n",
         );
         let expected = ModelAnswer {
@@ -173,6 +178,7 @@ mod tests {
             refusal: None,
             is_unfinished: false,
             prompt_tokens: Some(31),
+            written_tokens: Some(12),
             pace: None,
         };
         assert_eq!(reply_of(200, body.as_bytes()), Some(expected));
@@ -182,11 +188,12 @@ mod tests {
     fn reads_the_lines_of_ollama() {
         let body = concat!(
             "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"read\",\"arguments\":{\"a\":1}}}]},\"done\":false}\n",
-            "{\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":9}\n",
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":9,\"eval_count\":7}\n",
         );
         let answer = reply_of(200, body.as_bytes()).unwrap();
         assert_eq!(answer.calls, [call("read", "{\"a\":1}")]);
         assert_eq!((answer.prompt_tokens, answer.is_cut_off), (Some(9), false));
+        assert_eq!(answer.written_tokens, Some(7));
     }
 
     #[test]

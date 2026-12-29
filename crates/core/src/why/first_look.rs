@@ -57,7 +57,7 @@ impl Investigation<'_> {
     }
 
     /// Whether the model writes several calls in one answer, and the app receives only some of them.
-    fn are_calls_lost(&mut self) -> Result<bool, Failure> {
+    pub(super) fn are_calls_lost(&mut self) -> Result<bool, Failure> {
         let (Mistake::Lacks(words), Some(recorded)) = (self.lab.mistake.clone(), self.lab.recorded.clone())
         else {
             return Ok(false);

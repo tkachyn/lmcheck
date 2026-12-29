@@ -870,16 +870,28 @@ impl Investigation<'_> {
     /// The prompt, and what the chat template itself says about tools. Nothing if the bare prompt does not lead to the
     /// mistake.
     fn orders(&self) -> Result<(String, Vec<String>), Failure> {
-        if !self.has_mistake_in_prompt.get() {
+        let Some((prompt, added)) = self.added_lines()? else { return Ok(Default::default()) };
+        if !self.is_wrong_without_api(&prompt)? {
             return Ok(Default::default());
         }
-        let Some((prompt, added)) = self.added_lines()? else { return Ok(Default::default()) };
         let mut orders: Vec<_> = added::texts(&prompt, &added).into_iter().map(str::to_owned).collect();
         // What follows a colon belongs to it.
         orders.retain(|text| is_about_tools(text) && !text.ends_with(':'));
         // The longest ones say what to do, and the others only name things.
         orders.sort_by_key(|text| Reverse(text.len()));
         Ok((prompt, orders))
+    }
+
+    /// Whether the model also makes the mistake if it gets the prompt without a chat API. Asks only once.
+    fn is_wrong_without_api(&self, prompt: &str) -> Result<bool, Failure> {
+        if let Some(is_wrong) = self.has_mistake_in_prompt.get() {
+            return Ok(is_wrong);
+        }
+        let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
+        let change = "The prompt without a chat API";
+        let is_wrong = !self.lab.may_help_with(change, &|seed| self.writes_badly(prompt, seed, &is_fine))?;
+        self.has_mistake_in_prompt.set(Some(is_wrong));
+        Ok(is_wrong)
     }
 
     /// Some models take what the chat template says about tools as an order to call one. Adds to one of these `orders`
@@ -984,18 +996,13 @@ impl Investigation<'_> {
             |lines: &[usize], seed: u32| self.writes_badly(&added::without(&prompt, lines), seed, &is_fine);
         let is_gone = |lines: &[usize]| {
             let change = match lines.len() {
-                0 => "The prompt without a chat API".to_owned(),
                 count if count == all => format!("Without the {lines_of_template} that the template adds"),
                 count => format!("Without {count} of the {all} {lines_of_template} that the template adds"),
             };
             self.lab.may_help_with(&change, &|seed| fails(lines, seed))
         };
         // The answers to the bare prompt can be better for another reason.
-        if is_gone(&[])? {
-            return Ok(false);
-        }
-        self.has_mistake_in_prompt.set(true);
-        if added.is_empty() {
+        if !self.is_wrong_without_api(&prompt)? || added.is_empty() {
             return Ok(false);
         }
         if !is_gone(&added)? {

@@ -157,7 +157,7 @@ fn records_the_requests_of_codex_as_chat_requests() {
             "stream": true,
         },
         "answer": {"status": 200, "text": "", "calls": [{"name": "read_file", "arguments": arguments}],
-            "is_cut_off": false, "prompt_tokens": 42},
+            "is_cut_off": false, "prompt_tokens": 42, "written_tokens": 9},
     });
     assert_eq!(turn, expected);
 }

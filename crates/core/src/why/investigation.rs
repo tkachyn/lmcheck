@@ -64,9 +64,11 @@ pub(crate) struct Investigation<'a> {
     pub(super) is_known: bool,
     /// Whether a description of a tool helps, but a rule could be wrong as well.
     pub(super) may_be_undescribed: bool,
-    /// Whether the model also makes the mistake if it gets the prompt without a chat API.
-    pub(super) has_mistake_in_prompt: Cell<bool>,
+    /// Whether the model also makes the mistake if it gets the prompt without a chat API, once this was tried.
+    pub(super) has_mistake_in_prompt: Cell<Option<bool>>,
     pub(super) question: &'a Question,
+    /// The newest answer to the unchanged request with the same mistake.
+    repeated: Option<ModelAnswer>,
     /// Whether the model wrote a call in a form that cannot be compared with what the app got.
     pub(super) is_unread: Rc<Cell<bool>>,
     /// A tool that the model called although the app does not offer it, so that the server left out the call.
@@ -141,8 +143,9 @@ impl<'a> Investigation<'a> {
             has_arrived: false,
             is_known: false,
             may_be_undescribed: false,
-            has_mistake_in_prompt: Cell::new(false),
+            has_mistake_in_prompt: Cell::new(None),
             question,
+            repeated: None,
             helps: None,
             data: Vec::new(),
             outdated: Vec::new(),
@@ -371,6 +374,17 @@ impl<'a> Investigation<'a> {
             }
             return Ok(());
         }
+        // Whether all of a long request arrives can take minutes, and a call that is lost on the way back shows sooner.
+        let mut is_back = None;
+        if is_long(&self.chat) && matches!(self.lab.mistake, Mistake::Lacks(_)) && !recorded.calls.is_empty()
+        {
+            is_back = self.repeat_or_explain()?;
+            match is_back {
+                None => return Ok(()),
+                Some(true) if self.is_answer_too_short()? && self.are_calls_lost()? => return Ok(()),
+                Some(_) => {}
+            }
+        }
         self.say(Progress::Step("comparing the request with what the model receives"));
         let sight = self.sight.take();
         let mut is_replaced = match (&sight, &self.lab.mistake) {
@@ -398,21 +412,9 @@ impl<'a> Investigation<'a> {
         if losses.is_none() && !self.lab.is_numbered && self.copies_old_name()? {
             return Ok(());
         }
-        let is_back = match self.repeat() {
-            Err(failure) => {
-                // Newer versions of a server refuse a long conversation that older ones cut off.
-                let refused = self.lab.refused.take();
-                if !refused.is_some_and(|answer| explain_length(self.engine, &answer, self.result)) {
-                    return Err(failure);
-                }
-                self.result.also.push(
-                    "The server refuses this request now. It answered when the session was recorded, probably without \
-                     the parts that did not fit."
-                        .to_owned(),
-                );
-                return Ok(());
-            }
-            Ok(is_back) => is_back,
+        let Some(is_back) = is_back.map_or_else(|| self.repeat_or_explain(), |is_back| Ok(Some(is_back)))?
+        else {
+            return Ok(());
         };
         if !is_back && self.is_order_ignored()? {
             return Ok(());
@@ -897,6 +899,37 @@ impl<'a> Investigation<'a> {
         self.result.fix = Some(fix);
     }
 
+    /// The same as `repeat`, but nothing if the server refuses the request now and that explains the mistake.
+    fn repeat_or_explain(&mut self) -> Result<Option<bool>, Failure> {
+        let failure = match self.repeat() {
+            Ok(is_back) => return Ok(Some(is_back)),
+            Err(failure) => failure,
+        };
+        // Newer versions of a server refuse a long conversation that older ones cut off.
+        let refused = self.lab.refused.take();
+        if !refused.is_some_and(|answer| explain_length(self.engine, &answer, self.result)) {
+            return Err(failure);
+        }
+        self.result.also.push(
+            "The server refuses this request now. It answered when the session was recorded, probably without the parts \
+             that did not fit."
+                .to_owned(),
+        );
+        Ok(None)
+    }
+
+    /// Whether the model wrote clearly more than the app received when it made the mistake again.
+    fn is_answer_too_short(&self) -> Result<bool, Failure> {
+        /// For the marks around a call and at the end.
+        const MARKS: u64 = 16;
+        let Some(answer) = self.repeated.clone() else { return Ok(false) };
+        let Some(written) = answer.written_tokens.filter(|_| !answer.is_cut_off) else { return Ok(false) };
+        let calls = answer.calls.iter().map(|call| format!("{} {}", call.name, call.arguments));
+        let received = calls.chain([answer.text, answer.reasoning]).collect::<Vec<_>>().join("\n");
+        let received = self.engine.count(&received)?;
+        Ok(received.is_some_and(|received| written > received + received / 2 + MARKS))
+    }
+
     /// Sends the request as it was. Returns whether the mistake comes up often enough to look for its cause.
     pub(super) fn repeat(&mut self) -> Result<bool, Failure> {
         const EXACT: &str = "As your app sent it";
@@ -1012,6 +1045,7 @@ impl<'a> Investigation<'a> {
                 if is_wrong {
                     mistakes += 1;
                     self.lab.seeds.push(seed);
+                    self.repeated = Some(answer);
                 }
             }
             done += runs;

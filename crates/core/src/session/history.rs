@@ -184,6 +184,46 @@ pub(crate) fn with_thoughts(earlier: &[Turn], messages: &[Value]) -> Option<Vec<
     is_changed.then_some(messages)
 }
 
+/// The conversation without thoughts that stand in the text of an answer, and whether they are known to be thoughts. Without
+/// earlier answers to compare with, long texts beside the call of a tool may be some. Nothing if there are none.
+pub(crate) fn without_spoken_thoughts(earlier: &[Turn], messages: &[Value]) -> Option<(Vec<Value>, bool)> {
+    /// A shorter text can say what the call is for.
+    const LONG: usize = 200;
+    let thoughts: Vec<&str> = earlier
+        .iter()
+        .filter_map(|turn| turn.answer.as_ref())
+        .map(|answer| answer.reasoning.trim())
+        .filter(|text| !text.is_empty())
+        .collect();
+    let mut is_known = false;
+    let mut spoken = messages.to_vec();
+    for message in spoken.iter_mut().filter(|message| role(message) == "assistant") {
+        let Some(text) = text_of(message) else { continue };
+        if let Some(thought) = thoughts.iter().find(|thought| text.contains(**thought)) {
+            is_known = true;
+            set_content(message, text.replacen(*thought, "", 1).trim());
+        }
+    }
+    if is_known {
+        return Some((spoken, true));
+    }
+    let mut is_changed = false;
+    for message in &mut spoken {
+        let is_long = text_of(message).is_some_and(|text| text.len() > LONG);
+        if is_long && role(message) == "assistant" && message.pointer("/tool_calls/0").is_some() {
+            is_changed = true;
+            set_content(message, "");
+        }
+    }
+    is_changed.then_some((spoken, false))
+}
+
+fn set_content(message: &mut Value, text: &str) {
+    if let Some(fields) = message.as_object_mut() {
+        fields.insert("content".to_owned(), text.into());
+    }
+}
+
 /// The last text of an earlier request that has these words, if the request itself has lost them. With the number of the
 /// earlier request, counted from 1.
 pub(crate) fn only_earlier(earlier: &[Turn], turn: &Turn, words: &str) -> Option<(usize, String)> {

@@ -204,6 +204,7 @@ impl<'a> Investigation<'a> {
             || self.has_unknown_marks()?
             || self.try_usual_field()?
             || self.restore_thoughts()?
+            || self.take_out_thoughts()?
             || self.try_without_empty_texts()?
             || self.search_settings()?
             || self.search_own_settings()?
@@ -228,6 +229,7 @@ impl<'a> Investigation<'a> {
             || self.allow_expected()?
             || self.restore_history()?
             || self.restore_thoughts()?
+            || self.take_out_thoughts()?
             || self.restore_own_rules()?
             || self.search_settings()?
             || (self.is_very_small() && self.is_damaged()?)
@@ -268,6 +270,7 @@ impl<'a> Investigation<'a> {
             || self.try_usual_field()?
             || self.restore_history()?
             || self.restore_thoughts()?
+            || self.take_out_thoughts()?
             || self.try_without_empty_texts()?
             || self.restore_own_rules()?
             || self.search_settings()?
@@ -330,9 +333,11 @@ impl<'a> Investigation<'a> {
             if recorded.status >= 500 && self.fails_at_limit()? {
                 return Ok(());
             }
-            return explain_refusal(self.engine, &self.chat, &recorded, self.result);
+            // The first token is enough to see whether the server takes a request.
+            let accepts = |chat: &Chat| Ok(self.lab.shortest_answer(chat)?.refusal.is_none());
+            return explain_refusal(self.engine, &self.chat, &recorded, &accepts, self.result);
         }
-        if self.has_filled_context(&recorded)? {
+        if self.has_filled_context(&recorded)? || self.has_limit_of_server(&recorded)? {
             return Ok(());
         }
         if self.is_image_lost()? {
@@ -404,7 +409,7 @@ impl<'a> Investigation<'a> {
             None if self.has_arrived => self.rule_out(everything_arrived(&self.chat)),
             _ => {}
         }
-        if self.is_order_ignored()? || self.restore_tools()? {
+        if self.is_order_ignored()? || self.restore_tools()? || self.offer_first_tool()? {
             return Ok(());
         }
         if self.lab.mistake == Mistake::NoTool {
@@ -741,6 +746,12 @@ impl<'a> Investigation<'a> {
 
     pub(super) fn find_mistake(&mut self) -> Result<ModelAnswer, Failure> {
         let recorded = match self.recorded.take() {
+            // Other programs that write sessions may leave out the reason of a refusal.
+            Some(answer) if answer.status >= 400 && answer.refusal.is_none() => {
+                let again = self.lab.answer(&self.chat, 0)?;
+                let refusal = Some(again.refusal.clone().unwrap_or_default());
+                ModelAnswer { refusal, ..answer }
+            }
             Some(answer) => answer,
             None => {
                 self.say(Progress::Step("sending the request"));
@@ -1268,9 +1279,10 @@ impl<'a> Investigation<'a> {
         let Some(is_fine) = self.judge_of_text().or_else(|| self.judge_of_calls()) else { return Ok(false) };
         let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
         let added = added_tokens(self.engine, &self.lab, &self.chat)?;
-        // A server does not put words into an answer, but a program in between can put them into the request.
+        // A server does not put words into an answer except behind its end, but a program in between can put them into the
+        // request.
         if added.is_none() && matches!(self.lab.mistake, Mistake::Contains(_)) {
-            return Ok(false);
+            return self.goes_on_after_end();
         }
         let change = "What the model wrote, before the server read it";
         let counts = self.lab.count_with(change, |seed| self.writes_badly(&prompt, seed, &is_fine))?;
@@ -1321,6 +1333,20 @@ impl<'a> Investigation<'a> {
                 return Ok(true);
             }
             self.conclude(CauseKind::Added, summary, advice(FixKind::Option, text, true));
+            return Ok(true);
+        }
+        if self.lab.unreadable.get() >= self.lab.before.1 {
+            // Then this is no longer a note about some of the attempts.
+            self.lab.unreadable.set(0);
+            let summary = "The model writes a good answer, but the server cannot read it and sends an error in its place, every \
+                           time. So asking again does not help.";
+            let text = "Update the server, or go back to the last version that worked. If you have changed its chat template \
+                        or its parser for tool calls, take the usual ones for this model.";
+            self.conclude(CauseKind::AnswerChanged, summary.to_owned(), advice(FixKind::Option, text, false));
+            return Ok(true);
+        }
+        if let Some((summary, text)) = self.describe_spoiled(&prompt)? {
+            self.conclude(CauseKind::AnswerChanged, summary, advice(FixKind::Option, text, false));
             return Ok(true);
         }
         let is_about_tools = matches!(self.lab.mistake, Mistake::NoTool | Mistake::CallAsText(_));

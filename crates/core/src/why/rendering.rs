@@ -10,7 +10,7 @@ use crate::checks::names_in_calls;
 use crate::engine::{Chat, Remedy};
 use crate::http::Failure;
 use crate::report::{FixKind, Level};
-use crate::session::history::with_thoughts;
+use crate::session::history::{with_thoughts, without_spoken_thoughts};
 use crate::session::{ModelAnswer, is_rules, role, text_of};
 use crate::text::{clean, mentions, without_thoughts};
 
@@ -34,6 +34,40 @@ impl Investigation<'_> {
                 true,
             ),
         );
+        Ok(true)
+    }
+
+    /// Takes out what the model thought before its earlier answers, if the app sends it back as if it had been said.
+    pub(super) fn take_out_thoughts(&mut self) -> Result<bool, Failure> {
+        let Some((messages, is_known)) = without_spoken_thoughts(self.earlier, &self.chat.messages) else {
+            return Ok(false);
+        };
+        let chat = Chat { messages, ..self.chat.clone() };
+        let what = if is_known {
+            "the thoughts of the model that the app sends back as text"
+        } else {
+            "the long texts beside earlier calls of tools"
+        };
+        if !self.try_change(&chat, format!("Without {what}"))? || !self.is_good_at_full_length(&chat)? {
+            return Ok(false);
+        }
+        let (summary, text) = if is_known {
+            (
+                "Your app sends back what the model thought before its earlier answers as if it had said it aloud. The model \
+                 goes on like that, and puts its next answer or call among its thoughts.",
+                "Send the thoughts back in the field reasoning_content, or leave them out. They do not belong in content.",
+            )
+        } else {
+            (
+                "The model is led to the mistake by the long texts that stand beside its earlier calls of tools. It goes on \
+                 like that in place of a short call. They look like thoughts.",
+                "If these are thoughts of the model, send them back in the field reasoning_content, or leave them out.",
+            )
+        };
+        self.conclude(CauseKind::Conversation, summary.to_owned(), advice(FixKind::Request, text, true));
+        if !is_known {
+            self.is_only_likely();
+        }
         Ok(true)
     }
 

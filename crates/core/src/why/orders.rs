@@ -263,6 +263,12 @@ impl Investigation<'_> {
                 };
                 is_about_it.then_some(order)
             }
+            // A server that holds the model to the form does not let it leave out a field.
+            Mistake::Lacks(words) => {
+                let order = Order::broken(recorded, &self.chat)?;
+                let is_in_form = matches!(&order, Order::Json(Some(schema)) if has_name(schema, words));
+                is_in_form.then_some(order)
+            }
             Mistake::Empty | Mistake::CutOff => Order::all(&self.chat)
                 .into_iter()
                 .find(|order| *order == Order::NoThoughts && order.is_broken_by(recorded)),
@@ -329,6 +335,19 @@ fn json_order(settings: &Map<String, Value>) -> Option<Order> {
         // Ollama takes the schema itself.
         "object" | "array" => Some(Order::Json(Some(format.clone()))),
         _ => None,
+    }
+}
+
+/// Whether a schema has this name for one of its fields or values.
+fn has_name(schema: &Value, name: &str) -> bool {
+    match schema {
+        Value::Object(fields) => {
+            let properties = fields.get("properties").and_then(Value::as_object);
+            properties.is_some_and(|properties| properties.contains_key(name))
+                || fields.values().any(|value| has_name(value, name))
+        }
+        Value::Array(values) => values.iter().any(|value| value == name || has_name(value, name)),
+        _ => false,
     }
 }
 

@@ -1,15 +1,21 @@
 //! Requests that the server does not accept.
 
+use serde_json::Value;
+
+use super::investigation::advice;
 use super::parts::{self, Unit};
 use super::search::minimise;
 use super::{Cause, CauseKind, Explanation};
 use crate::engine::{Chat, Engine, Remedy};
 use crate::http::Failure;
-use crate::session::ModelAnswer;
+use crate::report::FixKind;
+use crate::session::{ModelAnswer, is_rules, role};
 use crate::text::clean;
 
 /// Building a prompt is quick, so this can look at every single tool.
 const MAX_TESTS: usize = 200;
+/// Sending a request takes longer, because the model has to read it.
+const MAX_SENT: usize = 40;
 
 /// Explains a refusal that is about the length of the conversation. Returns whether it is.
 pub(crate) fn explain_length(engine: &dyn Engine, refused: &ModelAnswer, result: &mut Explanation) -> bool {
@@ -40,11 +46,66 @@ pub(crate) fn explain_length(engine: &dyn Engine, refused: &ModelAnswer, result:
     true
 }
 
-/// Finds the part of a request that the server does not accept. This needs no answers of the model.
+/// What is wrong with the place of a message, where servers and templates differ in what they take.
+fn oddity(chat: &Chat, index: usize) -> Option<(&'static str, &'static str)> {
+    const PAIRS: &str = "Send every result of a tool directly after the message with its call, and leave out both or \
+                         neither when the app shortens a conversation.";
+    let message = chat.messages.get(index)?;
+    let before = index.checked_sub(1).and_then(|index| chat.messages.get(index));
+    let calls_of =
+        |message: &Value| message.get("tool_calls").and_then(Value::as_array).cloned().unwrap_or_default();
+    match role(message) {
+        "tool" => {
+            let id = message.get("tool_call_id").and_then(Value::as_str);
+            let mut earlier = chat.messages.iter().take(index).flat_map(calls_of);
+            let has_call = earlier.any(|call| id.is_none() || call.get("id").and_then(Value::as_str) == id);
+            if !has_call {
+                return Some(("It is the result of a call that is nowhere in the request.", PAIRS));
+            }
+            let is_late = before.is_some_and(|before| role(before) != "tool" && calls_of(before).is_empty());
+            is_late.then_some(("It is the result of a call, but does not come directly after it.", PAIRS))
+        }
+        "assistant" => {
+            let calls = calls_of(message);
+            let is_broken = |call: &Value| {
+                let arguments = call.pointer("/function/arguments").and_then(Value::as_str);
+                arguments.is_some_and(|text| serde_json::from_str::<Value>(text).is_err())
+            };
+            if calls.iter().any(is_broken) {
+                return Some((
+                    "The arguments of its call are no valid JSON.",
+                    "Send the arguments of earlier calls as the model wrote them. If the model wrote broken ones, let the \
+                     app put valid JSON in their place, such as {}.",
+                ));
+            }
+            let has_result = chat.messages.get(index + 1).is_some_and(|next| role(next) == "tool");
+            if !calls.is_empty() && !has_result {
+                return Some(("It has a call of a tool, and no result comes after it.", PAIRS));
+            }
+            before.is_none_or(is_rules).then_some((
+                "It is an answer of the model before anybody has asked something.",
+                "Let the conversation begin with a message of the user.",
+            ))
+        }
+        "system" | "developer" if index > 0 => Some((
+            "It is a system prompt that does not stand at the beginning.",
+            "Put everything from the system prompts into one, at the beginning of the request.",
+        )),
+        same if before.is_some_and(|before| role(before) == same) => Some((
+            "The message before it is from the same side.",
+            "Join two messages from the same side into one.",
+        )),
+        _ => None,
+    }
+}
+
+/// Finds the part of a request that the server does not accept. This needs no answers of the model. `accepts` sends a
+/// request and tells whether the server takes it.
 pub(crate) fn explain_refusal(
     engine: &dyn Engine,
     chat: &Chat,
     recorded: &ModelAnswer,
+    accepts: &dyn Fn(&Chat) -> Result<bool, Failure>,
     result: &mut Explanation,
 ) -> Result<(), Failure> {
     let words = recorded.refusal.as_deref().unwrap_or_default();
@@ -52,26 +113,96 @@ pub(crate) fn explain_refusal(
     // The server can repeat a part of the conversation in its words, so they are only for the person who asked.
     result.quote = (!last.trim().is_empty()).then(|| clean(last, 200));
     let said = "The server does not accept the request.".to_owned();
-    let refused = |summary: String| Some(Cause::new(CauseKind::Refused, summary));
-    if engine.cannot_render(chat).is_some() || engine.render(chat)?.is_ok() {
-        // The prompt can be built, so it is about its length or about something that happens later.
-        if explain_length(engine, recorded, result) {
-            return Ok(());
+    if engine.cannot_render(chat).is_none() && engine.render(chat)?.is_err() {
+        let builds = |chat: &Chat| Ok(engine.render(chat)?.is_ok());
+        if !blame_part(engine, chat, MAX_TESTS, &builds, result)? {
+            result.cause = Some(Cause::new(CauseKind::Refused, said));
+            result.fix = Some(engine.fix(&Remedy::CorrectTemplate));
         }
-        result.cause = refused(said);
-        result.fix = Some(engine.fix(&Remedy::ReadServerError));
         return Ok(());
     }
-    let accepts = |units: &[Unit]| Ok(engine.render(&parts::without(chat, units))?.is_ok());
-    let all: Vec<_> = (0..chat.tools.len()).map(Unit::Tool).collect();
-    if !all.is_empty() && accepts(&all)? {
-        let found = minimise(all, MAX_TESTS, accepts)?;
+    // The prompt can be built, so it is about its length or about something that happens later.
+    if explain_length(engine, recorded, result) {
+        return Ok(());
+    }
+    // The cause stays if the search takes too long.
+    result.cause = Some(Cause::new(CauseKind::Refused, said));
+    result.fix = Some(engine.fix(&Remedy::ReadServerError));
+    // A server that refuses everything, or nothing any more, tells nothing about the parts.
+    if accepts(chat)? {
+        return Ok(());
+    }
+    let takes = |units: &[Unit]| accepts(&parts::without(chat, units));
+    let settings = parts::settings(chat);
+    if !settings.is_empty() && takes(&settings)? {
+        let found = minimise(settings, MAX_SENT, takes)?;
+        let names = parts::names(chat, &found);
+        let text = format!(
+            "Leave {names} out of the request, or look in the words of the server which values it takes."
+        );
+        result.cause = refused(format!("The server accepts the request without {names}."));
+        result.fix = Some(advice(FixKind::Request, &text, true));
+        return Ok(());
+    }
+    blame_part(engine, chat, MAX_SENT, accepts, result).map(|_| ())
+}
+
+fn refused(summary: String) -> Option<Cause> {
+    Some(Cause::new(CauseKind::Refused, summary))
+}
+
+/// Looks for the tools or the messages without which the server accepts the request.
+fn blame_part(
+    engine: &dyn Engine,
+    chat: &Chat,
+    most: usize,
+    accepts: &dyn Fn(&Chat) -> Result<bool, Failure>,
+    result: &mut Explanation,
+) -> Result<bool, Failure> {
+    let tools: Vec<_> = (0..chat.tools.len()).map(Unit::Tool).collect();
+    let takes = |units: &[Unit]| accepts(&parts::without(chat, units));
+    if !tools.is_empty() && takes(&tools)? {
+        let found = minimise(tools, most, takes)?;
         let names = parts::names(chat, &found);
         result.cause = refused(format!("The server accepts the request without {names}."));
         result.fix = Some(engine.fix(&Remedy::CorrectToolDefinitions));
-        return Ok(());
+        return Ok(true);
     }
-    result.cause = refused(said);
-    result.fix = Some(engine.fix(&Remedy::CorrectTemplate));
-    Ok(())
+    // The place of a message can be the reason, so it has to go as a whole.
+    let takes = |gone: &[usize]| {
+        let messages = chat.messages.iter().enumerate().filter(|(index, _)| !gone.contains(index));
+        accepts(&Chat { messages: messages.map(|(_, message)| message.clone()).collect(), ..chat.clone() })
+    };
+    let odd = (0..chat.messages.len()).filter(|index| oddity(chat, *index).is_some());
+    for index in odd.take(most) {
+        if takes(&[index])? {
+            blame_messages(chat, &[index], result);
+            return Ok(true);
+        }
+    }
+    // The last message stays, because a conversation without a question is another reason for a refusal.
+    let messages: Vec<_> = (0..chat.messages.len().saturating_sub(1)).collect();
+    if messages.is_empty() || !takes(&messages)? {
+        return Ok(false);
+    }
+    let found = minimise(messages, most, takes)?;
+    blame_messages(chat, &found, result);
+    Ok(true)
+}
+
+/// Says which messages the server does not accept, and what is wrong with their place if that is known.
+fn blame_messages(chat: &Chat, found: &[usize], result: &mut Explanation) {
+    let names = parts::names(chat, &found.iter().copied().map(Unit::Message).collect::<Vec<_>>());
+    let odd = if let [index] = found { oddity(chat, *index) } else { None };
+    let what = format!("The server accepts the request without {names}.");
+    let (summary, fix) = match odd {
+        Some((reason, text)) => (format!("{what} {reason}"), advice(FixKind::Request, text, false)),
+        None => {
+            let text = "The words of the server say what is wrong there. Let the app send it in the form that they ask for, or \
+                        load a chat template that takes this one.";
+            (what, advice(FixKind::Request, text, false))
+        }
+    };
+    result.cause = refused(summary);
+    result.fix = Some(fix);
 }

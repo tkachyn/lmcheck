@@ -174,7 +174,7 @@ impl Investigation<'_> {
             results.rev().find_map(|(index, message)| Some((index, length_if_cut(&text_of(message)?)?)));
         let Some((index, length)) = found else { return false };
         let name = parts::name_of_message(&self.chat, index);
-        if index + 1 != self.chat.messages.len() {
+        if index + 1 != self.chat.messages.len() && !self.asks_for_unknown(words) {
             // The answer may have nothing to do with it.
             self.result.also.push(format!(
                 "In {name}, the end seems to be missing: it stops in the middle, after {length} characters. What you expected \
@@ -196,6 +196,15 @@ impl Investigation<'_> {
         );
         self.is_only_likely();
         true
+    }
+
+    /// Whether these words have a number or a name in them that is nowhere in the request. Then the model cannot know it.
+    fn asks_for_unknown(&self, words: &str) -> bool {
+        let is_name = |word: &str| {
+            word.chars().any(|letter| letter.is_ascii_digit())
+                || word.chars().next().is_some_and(char::is_uppercase)
+        };
+        words.split_whitespace().any(|word| is_name(word) && !parts::has_words(&self.chat, word))
     }
 
     /// Whether the last result of a tool has no data, or only a part of it. A tool that only does something has nothing to
@@ -290,6 +299,8 @@ fn is_long_number(words: &str) -> bool {
 fn length_if_cut(text: &str) -> Option<usize> {
     /// Shorter results can have such a length by chance.
     const LEAST: usize = 200;
+    /// The dots that a program puts in the place of the rest.
+    const MARK: usize = 3;
     let length = text.chars().count();
     if text.trim_start().starts_with(['{', '['])
         && serde_json::from_str::<Value>(text).is_err_and(|error| error.is_eof())
@@ -301,7 +312,10 @@ fn length_if_cut(text: &str) -> Option<usize> {
         |length: usize| length >= LEAST && (length.is_multiple_of(100) || length.is_power_of_two());
     let lengths = [length, text.len(), shown.chars().count(), shown.len()];
     let ends_inside = shown.ends_with(|letter: char| letter.is_alphanumeric() || ",;:-(/".contains(letter));
-    (ends_inside && lengths.into_iter().any(is_round)).then_some(length)
+    // Whoever writes a sentence that trails off does not begin a line with it.
+    let is_marked = length >= LEAST && length - shown.chars().count() == MARK && text.lines().count() > 2;
+    let is_marked = is_marked || (length >= LEAST && text.ends_with('\u{2026}'));
+    (ends_inside && (is_marked || lengths.into_iter().any(is_round))).then_some(length)
 }
 
 fn gap(text: &str) -> Option<Gap> {

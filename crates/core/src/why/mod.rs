@@ -32,6 +32,7 @@ mod searches;
 mod short;
 mod shortened;
 pub(crate) mod size;
+mod spoiled;
 mod suspects;
 mod swaps;
 

@@ -237,7 +237,7 @@ const WANTED: [(&str, Option<CauseKind>, &str); 80] = [
         "The model gives a good answer if it gets the prompt directly",
     ),
     ("answer in reasoning, other server", Some(CauseKind::AnswerChanged), "also for a simple question"),
-    ("ids refused, none", Some(CauseKind::Refused), "The server does not accept the request"),
+    ("ids refused, none", Some(CauseKind::Refused), "The server accepts the request without message 2"),
     (
         "numbers in stream, expected",
         Some(CauseKind::AnswerChanged),
@@ -296,7 +296,7 @@ const WANTED: [(&str, Option<CauseKind>, &str); 80] = [
     (
         "later system message refused, none",
         Some(CauseKind::Refused),
-        "The server does not accept the request",
+        "without message 4, a later system prompt. It is a system prompt that does not stand at the beginning",
     ),
     ("same call twice, none", None, ""),
     (

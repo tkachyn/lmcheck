@@ -8,6 +8,7 @@ use super::lab::MOST_TOKENS;
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, RuleKind, Unit};
 use super::search::{is_fewer, isolate, minimise};
+use super::spoiled::share_of_thoughts;
 use super::suspects::{are_rows, suspects};
 use super::{CauseKind, Progress};
 use crate::http::Failure;
@@ -18,6 +19,7 @@ use crate::text::{mentions, mentions_in_json};
 
 /// Seeds that no other experiment uses.
 const SEEDS: u32 = 5000;
+const ADVICE: &str = "Remove this from the request, or change its value, in the settings of the app.";
 
 impl Investigation<'_> {
     /// Whether the answer cannot be good without this part.
@@ -252,17 +254,52 @@ impl Investigation<'_> {
             if self.forbids_only_a_token(&found)? || self.limits_the_answer(&found)? {
                 return Ok(true);
             }
-            let advice = "Remove this from the request, or change its value, in the settings of the app.";
-            return self.confirm(&found, CauseKind::Settings, advice);
+            return self.confirm(&found, CauseKind::Settings, ADVICE);
+        }
+        if self.search_single_settings(&settings)? {
+            return Ok(true);
         }
         self.stays_without(&all);
         Ok(false)
     }
 
+    /// Leaves out one setting at a time. One can lead to the mistake while another one keeps the model from making more of
+    /// them, and then nothing is better without both.
+    fn search_single_settings(&mut self, settings: &[Unit]) -> Result<bool, Failure> {
+        /// Every setting takes a few answers.
+        const MOST: usize = 6;
+        if settings.len() < 2 {
+            return Ok(false);
+        }
+        for unit in settings.iter().take(MOST) {
+            let unit = std::slice::from_ref(unit);
+            if self.may_help(unit)?
+                && !self.blame_limit(unit)?
+                && !self.confirm(unit, CauseKind::Settings, ADVICE)?
+            {
+                continue;
+            }
+            if self.result.cause.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn blame_limit(&mut self, found: &[Unit]) -> Result<bool, Failure> {
         let Some(limit) = parts::limit(&self.chat, found) else { return Ok(false) };
-        let summary = format!("The answer was cut off at {limit} tokens, the limit that the app sets.");
-        let fix = "Raise the limit for the length of an answer in the settings of the app.";
+        let share = self.lab.recorded.as_ref().and_then(share_of_thoughts).filter(|share| *share > 50);
+        let (more, fix) = match share {
+            Some(share) => (
+                format!(" The model thinks first, and its thoughts took {share} % of that."),
+                "Raise the limit for the length of an answer in the settings of the app by several times, or switch the \
+                 thinking off.",
+            ),
+            None => {
+                (String::new(), "Raise the limit for the length of an answer in the settings of the app.")
+            }
+        };
+        let summary = format!("The answer was cut off at {limit} tokens, the limit that the app sets.{more}");
         self.confirm_as(found, CauseKind::Settings, summary, advice(FixKind::Request, fix, true))
     }
 

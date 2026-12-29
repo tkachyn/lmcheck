@@ -47,6 +47,8 @@ pub(crate) struct Lab<'a> {
     pub is_numbered: bool,
     /// Whether the answers come in pieces, as the app asked for them.
     pub streams: bool,
+    /// Whether the attempts have only the limits of the app, so that the ones of the server come to light.
+    pub is_unlimited: bool,
     /// How many answers were only a control.
     pub checks: u32,
     /// Seeds that gave the mistake with the request as it was.
@@ -92,6 +94,7 @@ impl<'a> Lab<'a> {
             server: Vec::new(),
             is_numbered: false,
             streams: is_streamed(turn, dialect),
+            is_unlimited: false,
             checks: 0,
             seeds: Vec::new(),
             ids: RefCell::default(),
@@ -245,7 +248,9 @@ impl<'a> Lab<'a> {
         }
         let place = if is_native { &mut options } else { &mut body };
         place.insert("seed".into(), json!(seed));
-        shorten(place, if is_native { "num_predict" } else { "max_tokens" }, self.enough);
+        if !self.is_unlimited {
+            shorten(place, if is_native { "num_predict" } else { "max_tokens" }, self.enough);
+        }
         if is_native {
             body.insert("options".into(), Value::Object(options));
         }
@@ -257,6 +262,10 @@ impl<'a> Lab<'a> {
             body.insert("tools".into(), Value::Array(chat.tools.clone()));
         }
         body.insert("stream".into(), json!(streams));
+        if !streams {
+            // Servers refuse it without a stream.
+            body.shift_remove("stream_options");
+        }
         Request::post(path, Value::Object(body))
     }
 

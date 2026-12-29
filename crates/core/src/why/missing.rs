@@ -321,6 +321,50 @@ impl Investigation<'_> {
         })
     }
 
+    /// Whether the person expected a tool, and the app sent none at all. If the model calls one of this name as soon as there
+    /// is one, nothing else is wrong.
+    pub(super) fn offer_first_tool(&mut self) -> Result<bool, Failure> {
+        let Mistake::Lacks(name) = self.lab.mistake.clone() else { return Ok(false) };
+        // Two words in one, because a single one can be any answer.
+        let is_name = name.len() < 60
+            && name.starts_with(char::is_alphabetic)
+            && name.contains(['_', '-', '.'])
+            && name.chars().all(|letter| letter.is_ascii_alphanumeric() || "-_.".contains(letter));
+        let speaks = self.lab.recorded.as_ref().is_some_and(|answer| answer.calls.is_empty());
+        if !is_name || !speaks || !self.chat.tools.is_empty() || parts::has_words(&self.chat, &name) {
+            return Ok(false);
+        }
+        let mut chat = self.chat.clone();
+        chat.tools.push(json!({"type": "function", "function": {
+            "name": name, "description": name.replace(['_', '-', '.'], " "),
+            "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}
+        }}));
+        let lacks = "Your app sent no tools with this request";
+        let is_called = |seed: u32| {
+            let answer = self.lab.answer(&chat, seed)?;
+            Ok(answer.calls.is_empty())
+        };
+        let change = "With a tool of the name that you expected";
+        let helps = self.lab.may_help_with(change, &is_called)?;
+        let counts = if helps { self.lab.count_with(change, is_called)? } else { self.lab.before };
+        let name = clean(&name, 60);
+        if !helps || !self.judge(change.to_owned(), counts)? {
+            self.result.also.push(format!("{lacks}. If {name} is one of them, the model cannot call it."));
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::Tools,
+            format!("{lacks}, so the model cannot call {name}. If there is a tool of this name, it calls it."),
+            advice(
+                FixKind::Request,
+                "Look why the app does not send its tools. They may be switched off, their server, such as an MCP server, may \
+                 not be connected yet, or the app takes the model for one that cannot use them.",
+                false,
+            ),
+        );
+        Ok(true)
+    }
+
     /// Whether every answer is a complete call that arrived as text. For servers that do not show what the model wrote.
     pub(super) fn is_call_not_read(&mut self) -> bool {
         let (Mistake::CallAsText(tool), Some(recorded)) = (&self.lab.mistake, &self.lab.recorded) else {

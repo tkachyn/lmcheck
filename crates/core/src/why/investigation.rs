@@ -29,9 +29,6 @@ use crate::text::{clean, group, mentions, model_name};
 /// Attempts for one search. Enough to find one message among a hundred.
 pub(super) const MAX_SEARCH: usize = 40;
 
-/// Tokens in which a model that ends its answers has said hello, even if it thinks first.
-const ENDLESS: u32 = 1024;
-
 /// Says that nothing was lost, and no more than can be seen.
 pub(super) fn everything_arrived(chat: &Chat) -> &'static str {
     if has_images(&chat.messages) {
@@ -87,8 +84,6 @@ pub(crate) struct Investigation<'a> {
     pub(super) outdated: Vec<(usize, usize)>,
     /// Whether this is only a short copy of the conversation that the search is about.
     pub(super) is_copy: bool,
-    /// Whether the model writes on until it is cut off, however much room there is.
-    is_endless: bool,
     pub(super) result: &'a mut Explanation,
 }
 
@@ -149,7 +144,6 @@ impl<'a> Investigation<'a> {
             data: Vec::new(),
             outdated: Vec::new(),
             is_copy: false,
-            is_endless: false,
             result,
         })
     }
@@ -435,7 +429,7 @@ impl<'a> Investigation<'a> {
             }
             Area::Unknown => self.search_everywhere((is_replaced, is_changed))?,
         };
-        if is_found || self.is_copy || self.blame_missing_end()? {
+        if is_found || self.is_copy {
             return Ok(());
         }
         let knows = knows_simple_things(&self.lab)?;
@@ -774,7 +768,7 @@ impl<'a> Investigation<'a> {
         Ok(recorded)
     }
 
-    fn tell_mistake(&mut self, recorded: &ModelAnswer) {
+    pub(super) fn tell_mistake(&mut self, recorded: &ModelAnswer) {
         let mistake = &self.lab.mistake;
         self.result.mistake = (!self.is_fine()).then(|| MistakeInfo {
             id: mistake.id().to_owned(),
@@ -785,6 +779,8 @@ impl<'a> Investigation<'a> {
 
     /// Whether the answer ended because there was no more room for it. Leaving out any text would give it more room.
     fn has_filled_context(&mut self, recorded: &ModelAnswer) -> Result<bool, Failure> {
+        /// Enough for most answers that come to an end.
+        const MANY: u64 = 1024;
         /// With so little room, hardly any answer has a place.
         const LITTLE: u64 = 512;
         let (true, Some(prompt), Ok(context)) =
@@ -803,14 +799,15 @@ impl<'a> Investigation<'a> {
             return Ok(false);
         }
         // A model that does not stop fills every context, and a larger one only makes its answer longer.
-        if room >= LITTLE && (goes_in_circles(&recorded.text) || self.never_stops()?) {
-            self.lab.allow(ENDLESS.into());
-            self.is_endless = true;
+        let is_in_circles = goes_in_circles(&recorded.text);
+        if room >= LITTLE && (self.never_stops()? || is_in_circles) {
             if self.lab.mistake == Mistake::NoTool {
                 self.lab.mistake = Mistake::CutOff;
                 self.tell_mistake(recorded);
             }
-            return Ok(false);
+            // It stops after a short answer, so something in this request makes it go on.
+            self.lab.allow(MANY);
+            return Ok(self.result.cause.is_some());
         }
         let needed = (own + own / 2).next_multiple_of(1024);
         self.conclude(
@@ -826,33 +823,6 @@ impl<'a> Investigation<'a> {
         if room >= LITTLE || recorded.pace.is_none() {
             self.is_only_likely();
         }
-        Ok(true)
-    }
-
-    /// Whether even the answer to a simple question does not come to its end.
-    fn never_stops(&self) -> Result<bool, Failure> {
-        self.say(Progress::Step("looking whether the model ends a short answer"));
-        let messages = vec![json!({"role": "user", "content": "Say hello."})];
-        let mut chat = Chat { messages, tools: Vec::new(), ..self.chat.clone() };
-        chat.extra.remove("response_format");
-        chat.extra.remove("format");
-        self.lab.limit(&mut chat, ENDLESS);
-        let answer = self.lab.answer(&chat, 1)?;
-        Ok(answer.refusal.is_none() && answer.is_cut_off)
-    }
-
-    /// For a model that does not end its answers, if nothing else explains it.
-    fn blame_missing_end(&mut self) -> Result<bool, Failure> {
-        if !self.is_endless || !self.never_stops()? {
-            return Ok(false);
-        }
-        self.conclude(
-            CauseKind::WrongFormat,
-            "The model does not stop: its answer to a simple question also goes on until it is cut off. The server \
-             probably does not know the mark with which this model ends an answer."
-                .to_owned(),
-            self.engine.fix(&Remedy::CorrectTemplate),
-        );
         Ok(true)
     }
 

@@ -12,8 +12,8 @@ use culp_core::{
     visible_mistake,
 };
 use made_up::{
-    FakeServer, answer, call, cause, default_question, expected, explain, healthy, say, text, tool, turn,
-    wrong,
+    FakeServer, MARKS, answer, call, cause, chat_ml, default_question, expected, explain, healthy, say, text,
+    tool, turn, wrong,
 };
 use serde_json::{Value, json};
 
@@ -756,6 +756,39 @@ fn a_model_that_never_stops_does_not_need_more_context() {
         let (kind, summary) = cause(&explanation);
         assert_eq!(kind, CauseKind::WrongFormat, "{explanation:#?}");
         assert!(summary.contains("does not stop"), "{summary}");
+    }
+}
+
+/// Why it does not stop shows if culp writes the prompt itself.
+#[test]
+fn says_why_a_model_never_stops() {
+    fn endless(before: &str) -> Value {
+        json!({"content": format!("{before}{}", "And so on. ".repeat(300)), "is_cut_off": true})
+    }
+    let ignores_the_mark = FakeServer {
+        marks: MARKS,
+        reader: |mut message| {
+            let said = message["content"].as_str().unwrap().replace("<|im_end|>", "");
+            message["content"] = json!(said);
+            message
+        },
+        ..FakeServer::llama_server(chat_ml, |_, _| endless("Hello.<|im_end|>\n"))
+    };
+    let has_wrong_template = FakeServer {
+        marks: MARKS,
+        ..FakeServer::llama_server(healthy, |prompt, _| {
+            if prompt.starts_with("<|im_start|>") { text("Hello.") } else { endless("Hello. ") }
+        })
+    };
+    let request = json!({"messages": [say("user", "Say hello to the team.")]});
+    for (server, words) in
+        [(ignores_the_mark, "the server ignores the mark"), (has_wrong_template, "In that form, it stops")]
+    {
+        let recorded = filled(&"And so on. ".repeat(1500), 30, Some(4066));
+        let explanation = explain(&server, vec![turn(request.clone(), recorded)], &default_question());
+        let (kind, summary) = cause(&explanation);
+        assert_eq!(kind, CauseKind::WrongFormat, "{explanation:#?}");
+        assert!(summary.contains(words), "{summary}");
     }
 }
 

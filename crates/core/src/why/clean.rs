@@ -33,7 +33,7 @@ type IsFine = Box<dyn Fn(&str) -> bool>;
 
 /// A family of models that read a conversation in the same form, tools included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Family {
+pub(super) enum Family {
     ChatMl,
     Llama3,
     Gemma,
@@ -238,7 +238,7 @@ impl Investigation<'_> {
     }
 
     /// The family of the model, and whether it writes thoughts unless it is told not to.
-    fn family(&self) -> Result<Option<(Family, bool)>, Failure> {
+    pub(super) fn family(&self) -> Result<Option<(Family, bool)>, Failure> {
         let mut known = Vec::new();
         for (family, marks) in FAMILIES {
             if are_known(self.engine, &marks)? {
@@ -333,8 +333,18 @@ fn each_tool(chat: &Chat, before: &str, after: &str) -> String {
 }
 
 impl Family {
+    /// What these models write when an answer is complete.
+    pub const fn end(self) -> &'static str {
+        match self {
+            Self::ChatMl => "<|im_end|>",
+            Self::Llama3 => "<|eot_id|>",
+            Self::Gemma => "<end_of_turn>",
+            Self::Exaone => "[|endofturn|]",
+        }
+    }
+
     /// The conversation as the makers of these models write it. `is_quiet` ends the thoughts before they begin.
-    fn write(self, chat: &Chat, is_quiet: bool) -> String {
+    pub fn write(self, chat: &Chat, is_quiet: bool) -> String {
         let (rules, turns) = said(chat);
         let prompt = match self {
             Self::ChatMl => chat_ml(chat, rules, &turns),

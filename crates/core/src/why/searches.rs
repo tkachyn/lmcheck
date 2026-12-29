@@ -232,6 +232,9 @@ impl Investigation<'_> {
             settings.iter().filter(|unit| parts::limit(&self.chat, std::slice::from_ref(unit)).is_some());
         let limits: Vec<_> = limits.cloned().collect();
         if !helps && !limits.is_empty() && self.lab.cut_off.get() > cut_off {
+            if self.never_stops()? {
+                return Ok(true);
+            }
             if self.lab.recorded.as_ref().is_some_and(|recorded| recorded.is_cut_off) {
                 return self.raise_limit(&limits);
             }

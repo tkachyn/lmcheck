@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 
-use super::investigation::{Investigation, MAX_SEARCH, advice};
+use super::investigation::{Investigation, MAX_SEARCH, MORE, advice};
 use super::losses::{Delivery, Losses, difference_in_tokens, into_last_message};
 use super::mistake::{CALL_MARKS, Mistake, is_tool, mark_in, written_mark};
 use super::parts::{self, Definition, Rule, RuleKind, Unit};
@@ -219,6 +219,30 @@ impl Investigation<'_> {
         }
         let counts = self.lab.count(chat, &change)?;
         self.judge(change, counts)
+    }
+
+    /// Tries once more a change that there is a good reason for, if some answers with it were good. The harmless words at the
+    /// end of the attempts can lead a small model astray by themselves, so this time every attempt has the words of the app.
+    pub(super) fn with_exact_words(
+        &mut self,
+        helps: impl FnOnce(&mut Self) -> Result<bool, Failure>,
+    ) -> Result<bool, Failure> {
+        let was_near = self.result.trials.last().is_some_and(|trial| trial.mistakes * 2 <= trial.answers);
+        if !was_near || !self.lab.varies || self.lab.is_steady(&self.chat) {
+            return Ok(false);
+        }
+        let varied = self.lab.before;
+        let (mistakes, are_same) = self.ask_exactly()?;
+        if are_same {
+            // Copies of one answer say nothing.
+            return Ok(false);
+        }
+        self.lab.before = (mistakes, MORE);
+        self.lab.varies = false;
+        let is_better = helps(self);
+        self.lab.before = varied;
+        self.lab.varies = true;
+        is_better
     }
 
     /// Sends the tools that got lost before the others. Programs that pass on only some of them take the first ones.

@@ -4,7 +4,7 @@
 #[path = "support/made_up.rs"]
 mod made_up;
 
-use culp_core::{CauseKind, Explanation, Level, ModelAnswer};
+use culp_core::{CauseKind, Explanation, Level, ModelAnswer, Turn};
 use made_up::{
     FakeServer, answer, ask, call, cause, default_question, expected, explain, healthy, say, text, tool,
     turn, wrong,
@@ -130,9 +130,8 @@ fn thinks_aloud(prompt: &str, _: u64) -> Value {
     }
 }
 
-#[test]
-fn thoughts_that_an_app_sends_back_as_text_are_found() {
-    let server = FakeServer::llama_server(healthy, thinks_aloud);
+/// An earlier answer whose thoughts the app sends back as if they had been said, and the turn that goes wrong after it.
+fn with_thoughts_as_text() -> (Turn, Turn) {
     let asked = call("find_courses", "{}");
     let start = vec![say("user", "Which courses are there?")];
     let tools = json!([tool("find_courses"), tool("book_place")]);
@@ -145,10 +144,17 @@ fn thoughts_that_an_app_sends_back_as_text_are_found() {
         json!({"role": "assistant", "content": THOUGHTS, "tool_calls": asked["tool_calls"]}),
         say("tool", "Course S-31"),
         say("assistant", "There is S-31."),
-        say("user", "Book it."),
+        say("user", "Book the last place."),
     ]);
     let request = json!({"messages": messages, "tools": tools});
     let last = turn(request, answer(&thinks_aloud(THOUGHTS, 1)));
+    (first, last)
+}
+
+#[test]
+fn thoughts_that_an_app_sends_back_as_text_are_found() {
+    let server = FakeServer::llama_server(healthy, thinks_aloud);
+    let (first, last) = with_thoughts_as_text();
     let explanation = explain(&server, vec![first, last.clone()], &expected("book_place"));
     let (kind, summary) = cause(&explanation);
     assert_eq!((kind, level(&explanation)), (CauseKind::Conversation, Level::Likely), "{explanation:#?}");
@@ -159,6 +165,29 @@ fn thoughts_that_an_app_sends_back_as_text_are_found() {
     let (kind, summary) = cause(&explanation);
     assert_eq!((kind, level(&explanation)), (CauseKind::Conversation, Level::Likely), "{explanation:#?}");
     assert!(summary.contains("long texts that stand beside its earlier calls"), "{summary}");
+}
+
+/// Takes any thanks at the end for the end of the conversation.
+fn is_led_astray_by_thanks(prompt: &str, seed: u64) -> Value {
+    if prompt.contains(THOUGHTS) {
+        text(&format!("It is done. {seed}"))
+    } else if prompt.contains("Thank you") {
+        text(&format!("You are welcome! {seed}"))
+    } else {
+        thinks_aloud(prompt, seed)
+    }
+}
+
+#[test]
+fn harmless_words_that_mislead_the_model_do_not_hide_the_cause() {
+    let server = FakeServer::llama_server(healthy, is_led_astray_by_thanks);
+    let (first, last) = with_thoughts_as_text();
+    let explanation = explain(&server, vec![first, last], &expected("book_place"));
+    let (_, summary) = cause(&explanation);
+    assert!(summary.contains("thought before its earlier answers as if it had said it"), "{explanation:#?}");
+    let tried =
+        explanation.trials.iter().find(|trial| trial.change.contains("in the exact words of your app"));
+    assert_eq!(tried.map(|trial| trial.mistakes), Some(0), "{explanation:#?}");
 }
 
 /// Takes the result of a tool only after a call, as many templates do.

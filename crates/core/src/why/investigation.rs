@@ -101,7 +101,7 @@ fn is_very_small(quantization: &str) -> bool {
 }
 
 /// Answers to exactly the request of the app if it matters whether other words at its end change something.
-const MORE: u32 = 6;
+pub(super) const MORE: u32 = 6;
 /// Seeds for them.
 const EXACT_SEEDS: u32 = 9000;
 
@@ -905,7 +905,7 @@ impl<'a> Investigation<'a> {
 
     /// Sends exactly the request of the app a few more times. Returns how many answers were wrong, and whether all of them
     /// were the same.
-    fn ask_exactly(&mut self) -> Result<(u32, bool), Failure> {
+    pub(super) fn ask_exactly(&mut self) -> Result<(u32, bool), Failure> {
         const CHANGE: &str = "As your app sent it, more often";
         self.lab.said.take();
         self.say(Progress::Trying(CHANGE));

@@ -48,7 +48,14 @@ impl Investigation<'_> {
         } else {
             "the long texts beside earlier calls of tools"
         };
-        if !self.try_change(&chat, format!("Without {what}"))? || !self.is_good_at_full_length(&chat)? {
+        let helps = |search: &mut Self, words: &str| {
+            Ok(search.try_change(&chat, format!("Without {what}{words}"))?
+                && search.is_good_at_full_length(&chat)?)
+        };
+        if !helps(self, "")?
+            && !(is_known
+                && self.with_exact_words(|search| helps(search, ", in the exact words of your app"))?)
+        {
             return Ok(false);
         }
         let (summary, text) = if is_known {

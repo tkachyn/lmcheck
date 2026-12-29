@@ -751,7 +751,7 @@ impl<'a> Investigation<'a> {
         };
         self.lab.mistake = match (&self.question.wrong, &self.question.expected) {
             _ if recorded.refusal.is_some() => Mistake::Refused,
-            (Some(words), None) => Mistake::Contains(words.clone()),
+            (Some(words), None) => Mistake::unwanted(words, Some(&recorded)),
             // Words that are there, but in a call that arrived as text, are not what is wrong.
             (_, Some(words)) => match Mistake::in_answer(&recorded, &self.chat) {
                 mistake if mistake.is_certain() && contains(&recorded, words) => mistake,

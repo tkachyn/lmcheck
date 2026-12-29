@@ -11,6 +11,7 @@
   the search. The result is also available as JSON with a schema.
 - `culp try` tests an idea of a person or a coding agent about the cause: a change to the request, with controls that show
   whether the change only gives the answer away. `culp show` lists the parts that can be changed.
+- `culp why --wrong` also finds a word that is joined to another one, as in "plumberassistant".
 - `culp report` prints the last result as Markdown for a bug report, without the conversation.
 - `culp why` also reads files that PowerShell has saved as UTF-16 or with a byte order mark.
 - `culp record --save` replaces only recordings, never another file, and stops recording when the disk is full.

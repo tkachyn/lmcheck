@@ -381,12 +381,6 @@ pub fn visible_mistake(turn: &Turn) -> Option<String> {
     mistake.is_certain().then(|| mistake.describe_in(answer, &chat))
 }
 
-/// The mistake that the person named. Words that should be there say more than those that should not.
-fn named_mistake(question: &Question) -> Option<Mistake> {
-    let expected = question.expected.clone().map(Mistake::Lacks);
-    expected.or_else(|| question.wrong.clone().map(Mistake::Contains))
-}
-
 /// The number of the answer that a question is about. Nothing if none has the mistake.
 #[must_use]
 pub fn answer_to_explain(session: &Session, question: &Question) -> Option<usize> {
@@ -396,22 +390,28 @@ pub fn answer_to_explain(session: &Session, question: &Question) -> Option<usize
 /// The answer with the mistake that the person named. An agent repeats wrong words that it has written once, so these are
 /// looked for from the last question of the user on. Expected words are missing in most steps before the last one.
 fn asked_about(session: &Session, question: &Question) -> Option<usize> {
-    let wrong = question.wrong.clone().map(Mistake::Contains);
-    let is_about_wrong = wrong.is_some();
-    let mistake = wrong.or_else(|| named_mistake(question))?;
     let offers_tools = |turn: &Turn| !turn.chat().tools.is_empty();
     // Apps ask for a title of the conversation, without tools. Nobody means that answer without its number.
     let uses_tools = session.turns.iter().any(offers_tools);
     let is_meant = |turn: &Turn| !uses_tools || offers_tools(turn);
-    let has_it = |turn: &Turn| {
-        let answer = turn.answer.as_ref();
-        is_meant(turn) && answer.is_some_and(|answer| mistake.is_in(answer, &turn.chat()))
+    let is_about_wrong = question.wrong.is_some();
+    // Whole words come first, wherever they are: "write" is also in "rewrite".
+    let mistakes = match (&question.wrong, &question.expected) {
+        (Some(words), _) => vec![Mistake::Contains(words.clone()), Mistake::ContainsInside(words.clone())],
+        (None, Some(words)) => vec![Mistake::Lacks(words.clone())],
+        (None, None) => Vec::new(),
     };
-    let last = session.turns.iter().rposition(has_it)?;
-    let asked = asked_in(session.turns.get(last)?);
-    let first =
-        session.turns.iter().position(|turn| is_about_wrong && has_it(turn) && asked_in(turn) == asked);
-    Some(first.unwrap_or(last) + 1)
+    mistakes.into_iter().find_map(|mistake| {
+        let has_it = |turn: &Turn| {
+            let answer = turn.answer.as_ref();
+            is_meant(turn) && answer.is_some_and(|answer| mistake.is_in(answer, &turn.chat()))
+        };
+        let last = session.turns.iter().rposition(has_it)?;
+        let asked = asked_in(session.turns.get(last)?);
+        let first =
+            session.turns.iter().position(|turn| is_about_wrong && has_it(turn) && asked_in(turn) == asked);
+        Some(first.unwrap_or(last) + 1)
+    })
 }
 
 /// The answer to explain if nobody says which one: where the last question of the user went wrong first. What an agent
@@ -448,13 +448,17 @@ fn investigate(
     let earlier = |number: usize| session.turns.get(..number.saturating_sub(1)).unwrap_or_default();
     let any =
         turn(chosen.unwrap_or(last)).ok_or_else(|| bad_session("the session does not have this answer"))?;
-    let named =
-        [question.wrong.clone().map(Mistake::Contains), question.expected.clone().map(Mistake::Lacks)];
+    let named = [
+        question.wrong.as_deref().map(|words| Mistake::unwanted(words, any.answer.as_ref())),
+        question.expected.clone().map(Mistake::Lacks),
+    ];
     if let Some(answer) = any.answer.as_ref().filter(|answer| answer.refusal.is_none())
         && let Some(mistake) = named.iter().flatten().find(|mistake| !mistake.is_in(answer, &any.chat()))
     {
         return Err(bad_session(match mistake {
-            Mistake::Contains(_) => "the answer does not have the words that should be wrong in it",
+            Mistake::Contains(_) | Mistake::ContainsInside(_) => {
+                "the answer does not have the words that should be wrong in it"
+            }
             _ => "the answer already has the words that you expected",
         }));
     }

@@ -20,7 +20,7 @@ use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
 use crate::session::history::{Original, first_new_text, lost_tools, only_earlier, original, similar_word};
 use crate::session::{ModelAnswer, has_images, is_rules, role, text_of};
-use crate::text::{clean, mentions, mentions_in_json, without_thoughts};
+use crate::text::{clean, mentions, mentions_in_json, mentions_inside, without_thoughts};
 use crate::tools::unusual_field;
 
 /// How many lines of a template about tools are tried.
@@ -548,6 +548,9 @@ impl Investigation<'_> {
             Mistake::Lacks(words) => Box::new(move |text| written_words(text, &words)),
             Mistake::Contains(words) => {
                 Box::new(move |text| !text.trim().is_empty() && !written_words(text, &words))
+            }
+            Mistake::ContainsInside(words) => {
+                Box::new(move |text| !text.trim().is_empty() && !mentions_inside(text, &words))
             }
             _ => return None,
         })

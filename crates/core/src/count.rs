@@ -3,7 +3,7 @@
 //! A part has arrived if the prompt becomes longer when the part does. This works with every server that reports the
 //! tokens it was sent, but sees only whether a text arrived, not whether all of it did.
 
-use crate::account::{Account, Fate, Role, all_parts, longer};
+use crate::account::{Account, Fate, Role, all_parts, can_be_longer, longer};
 use crate::engine::Chat;
 use crate::http::Failure;
 
@@ -11,7 +11,7 @@ use crate::http::Failure;
 const FILLER: &str =
     " one two three four five six seven eight nine ten one two three four five six seven eight nine ten";
 /// More parts would make the request much longer than it was.
-const MAX_PARTS: usize = 60;
+const MAX_PARTS: usize = 80;
 /// Enough to find a few lost parts among many.
 const MAX_COUNTS: usize = 24;
 
@@ -45,28 +45,44 @@ impl<'a> Counter<'a> {
     /// Nothing if the server does not count this request.
     pub fn account(&self, chat: &Chat) -> Result<Option<Account>, Failure> {
         let parts = all_parts(chat);
-        let judged = parts.iter().enumerate().filter(|(_, part)| is_text(part.role));
+        let judged =
+            parts.iter().enumerate().filter(|(_, part)| is_text(part.role) && can_be_longer(chat, part));
         // The last ones matter most: the last messages and the tools.
         let mut judged: Vec<usize> = judged.map(|(index, _)| index).rev().take(MAX_PARTS).collect();
         judged.extend(parts.iter().position(|part| part.role == Role::System));
         judged.sort_unstable();
         judged.dedup();
         let mut fates = vec![Fate::Unclear; parts.len()];
-        let mut groups = vec![judged];
+        // With the number of tokens that they add, and whether that was counted or only follows from other counts.
+        let mut groups = vec![(judged, None)];
         let mut counts = 0;
-        while let Some(group) = groups.pop() {
-            if group.is_empty() || counts >= MAX_COUNTS {
+        while let Some((group, known)) = groups.pop() {
+            if group.is_empty() {
                 continue;
             }
-            counts += 1;
-            let Some(added) = self.added(chat, &group, &|chat| chat.clone())? else { return Ok(None) };
+            // What only follows is enough to say that all is well, and not that something is lost.
+            let added = match known {
+                Some((added, is_counted)) if is_counted || self.is_all(added, group.len()) => added,
+                _ if counts >= MAX_COUNTS => continue,
+                _ => {
+                    counts += 1;
+                    let Some(added) = self.added(chat, &group, &|chat| chat.clone())? else {
+                        return Ok(None);
+                    };
+                    added
+                }
+            };
             let fate = if self.is_all(added, group.len()) {
                 Fate::Arrived
             } else if added == 0 {
                 Fate::Lost
             } else if group.len() > 1 {
+                // The end comes first: servers have read everything before it already, and it is lost more often.
                 let (left, right) = group.split_at(group.len() / 2);
-                groups.extend([right.to_vec(), left.to_vec()]);
+                counts += 1;
+                let Some(end) = self.added(chat, right, &|chat| chat.clone())? else { return Ok(None) };
+                groups.push((left.to_vec(), Some((added.saturating_sub(end), false))));
+                groups.push((right.to_vec(), Some((end, true))));
                 continue;
             } else {
                 Fate::Unclear
@@ -131,19 +147,31 @@ impl<'a> Counter<'a> {
         chosen: &[usize],
         remedy: &dyn Fn(&Chat) -> Chat,
     ) -> Result<Option<u64>, Failure> {
-        let before = (self.count)(&remedy(chat))?;
+        // The arguments of a call are written anew if they get longer, so the shorter ones have to be, too.
+        let before = (self.count)(&remedy(&longer(chat, chosen, "")))?;
         let after = (self.count)(&remedy(&longer(chat, chosen, FILLER)))?;
-        Ok(before.zip(after).map(|(before, after)| after.saturating_sub(before)))
+        // A prompt that gets shorter shows nothing, but it does not show that nothing arrives either.
+        Ok(before.zip(after).map(|(before, after)| after.checked_sub(before).unwrap_or(1)))
     }
 
-    /// The same words can take a few tokens more or less next to other text.
+    /// The same words can take a few tokens more or less next to other text, but less than a whole part.
     fn is_all(&self, added: u64, parts: usize) -> bool {
-        added * 10 >= self.unit * parts as u64 * 9
+        let expected = self.unit * parts as u64;
+        added + (expected / 10).min(self.unit / 2) >= expected
     }
 }
 
 fn is_text(role: Role) -> bool {
-    matches!(role, Role::System | Role::User | Role::Assistant | Role::ToolResult | Role::ToolDescription)
+    matches!(
+        role,
+        Role::System
+            | Role::User
+            | Role::Assistant
+            | Role::ToolResult
+            | Role::Other
+            | Role::ToolArguments
+            | Role::ToolDescription
+    )
 }
 
 #[cfg(test)]

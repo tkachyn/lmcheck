@@ -228,6 +228,8 @@ impl<'a> Investigation<'a> {
     fn search_content(&mut self) -> Result<bool, Failure> {
         Ok(self.has_lost_data()
             || self.has_cut_result()
+            || self.is_subject_cut()
+            || self.has_cleared_results()
             || self.restore_letters()?
             || self.fill_placeholder()?
             || self.has_empty_part()?
@@ -267,6 +269,8 @@ impl<'a> Investigation<'a> {
         Ok((is_replaced && self.explain_replaced()?)
             || self.has_lost_data()
             || self.has_cut_result()
+            || self.is_subject_cut()
+            || self.has_cleared_results()
             || self.restore_letters()?
             || self.fill_placeholder()?
             || self.has_empty_part()?
@@ -343,6 +347,9 @@ impl<'a> Investigation<'a> {
     }
 
     fn find_cause(&mut self) -> Result<(), Failure> {
+        if self.has_given_up()? {
+            return Ok(());
+        }
         let recorded = self.find_mistake()?;
         if self.lab.mistake == Mistake::Refused {
             if recorded.status >= 500 && explain_length(self.engine, &recorded, self.result) {
@@ -387,6 +394,9 @@ impl<'a> Investigation<'a> {
                 self.rule_out(everything_arrived(&self.chat));
             }
             return losses.map_or(Ok(()), |losses| self.report_loss(&losses));
+        }
+        if losses.is_none() && !self.lab.is_numbered && self.copies_old_name()? {
+            return Ok(());
         }
         let is_back = match self.repeat() {
             Err(failure) => {
@@ -436,6 +446,8 @@ impl<'a> Investigation<'a> {
         }
         if self.has_lost_data()
             || self.has_cut_result()
+            || self.is_subject_cut()
+            || self.has_cleared_results()
             || self.restore_letters()?
             || self.fill_placeholder()?
             || self.has_empty_part()?

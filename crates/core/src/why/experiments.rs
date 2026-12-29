@@ -18,7 +18,9 @@ use crate::engine::{Chat, OwnSetting, Remedy, Writing};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
-use crate::session::history::{Original, first_new_text, lost_tools, only_earlier, original, similar_word};
+use crate::session::history::{
+    Original, first_new_text, is_same, lost_tools, only_earlier, original, similar_word,
+};
 use crate::session::{ModelAnswer, has_images, is_rules, role, text_of};
 use crate::text::{clean, mentions, mentions_in_json, mentions_inside, without_thoughts};
 use crate::tools::unusual_field;
@@ -37,6 +39,46 @@ fn written_words(text: &str, words: &str) -> bool {
 type IsFine = Box<dyn Fn(&str) -> bool>;
 
 impl Investigation<'_> {
+    /// A sentence on how the conversation is different from what it was, with which the model gives a good answer.
+    fn what_was_changed(&mut self, before: &[Value]) -> Result<String, Failure> {
+        let rules =
+            |messages: &[Value]| messages.first().filter(|message| is_rules(message)).and_then(text_of);
+        let (old, new) = (rules(before), rules(&self.chat.messages));
+        if old != new
+            && let Some(old) = old
+        {
+            let mut messages = self.chat.messages.clone();
+            if new.is_some() {
+                messages.remove(0);
+            }
+            messages.splice(0..0, before.first().cloned());
+            let change = "With only the system prompt as it was";
+            if self.lab.may_help(&Chat { messages, ..self.chat.clone() }, change)? {
+                let length = |text: &str| text.chars().count();
+                return Ok(match new {
+                    Some(new) => format!(
+                        "The system prompt is another one: it has {} characters now, and had {}. The old one alone is \
+                         enough for a good answer.",
+                        length(&new),
+                        length(&old)
+                    ),
+                    None => "The system prompt is gone, and with it alone, the answer is good.".to_owned(),
+                });
+            }
+        }
+        let mut pairs = before.iter().zip(&self.chat.messages);
+        let first = pairs
+            .position(|(old, new)| !is_same(old, new))
+            .unwrap_or(before.len().min(self.chat.messages.len()));
+        let gone = before.len().saturating_sub(self.chat.messages.len());
+        let name = parts::name_of_message(&self.chat, first);
+        Ok(match gone {
+            0 => format!("The first difference is in {name}."),
+            1 => format!("One message is gone, and the first difference is in {name}."),
+            _ => format!("{gone} messages are gone, and the first difference is in {name}."),
+        })
+    }
+
     /// Puts back what the app changed or left out of the earlier conversation.
     pub(super) fn restore_history(&mut self) -> Result<bool, Failure> {
         let original = original(self.earlier, self.turn);
@@ -46,9 +88,10 @@ impl Investigation<'_> {
             if self.try_change(&chat, format!("With the earlier conversation as it was in {place}"))? {
                 let quote = first_new_text(&original.messages, &self.chat.messages);
                 self.result.quote = quote.map(|text| clean(&text, 160));
+                let what = self.what_was_changed(&original.messages)?;
                 self.blame_app_for_history(format!(
                     "Your app changed the earlier conversation after {place}. Something that the model needs was \
-                     lost or came out wrong."
+                     lost or came out wrong. {what}"
                 ));
                 return Ok(true);
             }

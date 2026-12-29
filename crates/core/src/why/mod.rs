@@ -22,9 +22,11 @@ mod lab;
 mod losses;
 mod missing;
 mod mistake;
+mod names;
 mod normal;
 mod orders;
 mod parts;
+mod patience;
 mod proof;
 mod refusal;
 mod rendering;
@@ -390,7 +392,8 @@ pub fn visible_mistake(turn: &Turn) -> Option<String> {
 /// The number of the answer that a question is about. Nothing if none has the mistake.
 #[must_use]
 pub fn answer_to_explain(session: &Session, question: &Question) -> Option<usize> {
-    question.turn.or_else(|| asked_about(session, question)).or_else(|| visibly_wrong(session))
+    let named = question.turn.or_else(|| asked_about(session, question));
+    named.or_else(|| visibly_wrong(session)).or_else(|| patience::given_up(session))
 }
 
 /// The answer with the mistake that the person named. An agent repeats wrong words that it has written once, so these are

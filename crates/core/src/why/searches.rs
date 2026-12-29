@@ -5,8 +5,9 @@ use serde_json::Value;
 use super::controls::Reason;
 use super::investigation::{Investigation, MAX_SEARCH, advice};
 use super::lab::MOST_TOKENS;
+use super::losses::into_last_message;
 use super::mistake::{Mistake, is_tool};
-use super::parts::{self, RuleKind, Unit};
+use super::parts::{self, Definition, RuleKind, Unit};
 use super::search::{is_fewer, isolate, minimise};
 use super::spoiled::share_of_thoughts;
 use super::suspects::{are_rows, suspects};
@@ -198,6 +199,9 @@ impl Investigation<'_> {
         if !self.judge(change, counts)? {
             return Ok(false);
         }
+        if kind == CauseKind::Tools && self.helps_as_text(found)? {
+            return Ok(true);
+        }
         let is_tool =
             |unit: &Unit| matches!(unit, Unit::Tool(_) | Unit::Descriptions(_) | Unit::Description(..));
         if kind == CauseKind::Tools && found.iter().all(is_tool) && self.are_too_many_tools(found)? {
@@ -215,6 +219,71 @@ impl Investigation<'_> {
         }
         self.result.quote = parts::quote(&self.chat, found);
         self.conclude(kind, summary, fix);
+        Ok(true)
+    }
+
+    /// For a server that does not show what it makes of the tools: whether the model does it right as soon as the request says
+    /// once more, in plain text, what it says about them already. Then that is right, and the model gets something else.
+    fn helps_as_text(&mut self, found: &[Unit]) -> Result<bool, Failure> {
+        if self.engine.cannot_render(&self.chat).is_none() {
+            return Ok(false);
+        }
+        let mut tools: Vec<usize> = Vec::new();
+        for unit in found {
+            let (Unit::Tool(tool)
+            | Unit::Descriptions(tool)
+            | Unit::Description(tool, _)
+            | Unit::Rules(Definition::Tool(tool), _)) = unit
+            else {
+                return Ok(false);
+            };
+            tools.extend((!tools.contains(tool)).then_some(*tool));
+        }
+        // Two tools can say the same, so the one that the model chose in place of the right one belongs to it.
+        let chosen = self.lab.recorded.iter().flat_map(|answer| &answer.calls).map(|call| call.name.as_str());
+        let chosen: Vec<_> = chosen.collect();
+        let others = self.chat.tools.iter().enumerate();
+        let others = others.filter(|(_, tool)| tool_name(tool).is_some_and(|name| chosen.contains(&name)));
+        let others: Vec<_> = others.map(|(index, _)| index).filter(|index| !tools.contains(index)).collect();
+        tools.extend(others);
+        let texts = tools.iter().filter_map(|index| {
+            let tool = self.chat.tools.get(*index)?;
+            let name = tool_name(tool)?;
+            let about = |value: &Value| value.get("description").and_then(Value::as_str).map(str::to_owned);
+            let own = tool.get("function").and_then(about).map(|text| format!("The tool {name}: {text}"));
+            let fields = tool.pointer("/function/parameters/properties").and_then(Value::as_object);
+            let fields = fields.into_iter().flatten();
+            let fields =
+                fields.filter_map(|(field, schema)| Some(format!("{field} of {name}: {}", about(schema)?)));
+            Some(own.into_iter().chain(fields).collect::<Vec<_>>().join("\n"))
+        });
+        let texts: Vec<_> = texts.filter(|text| !text.is_empty()).collect();
+        if texts.is_empty() {
+            return Ok(false);
+        }
+        let texts = [format!("About the tools:\n{}", texts.join("\n"))];
+        let what = match tools.len() {
+            1 => "this tool",
+            _ => "these tools",
+        };
+        let Some(chat) = into_last_message(&self.chat, &texts) else { return Ok(false) };
+        let change = format!("With what the app says about {what} once more, in the last message");
+        if !self.try_change(&chat, change)? {
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::OnTheWay,
+            format!(
+                "What your app says about {what} is right: the model does it as soon as the same words stand in a message. So \
+                 it does not get the definitions as your app sends them. This server does not show what it makes of them."
+            ),
+            advice(
+                FixKind::Option,
+                "Look at the chat template of the server, and at any program between it and your app that changes the tools.",
+                false,
+            ),
+        );
+        self.is_only_likely();
         Ok(true)
     }
 

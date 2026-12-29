@@ -221,6 +221,7 @@ impl<'a> Investigation<'a> {
             || self.is_spoiled_in_pieces()?
             || self.has_mixed_up_name()?
             || (is_changed && self.compare_with_written()?)
+            || (is_replaced && self.is_withheld()?)
             || self.has_unknown_marks()?
             || self.try_usual_field()?
             || self.restore_thoughts()?
@@ -296,6 +297,7 @@ impl<'a> Investigation<'a> {
             || self.has_mixed_up_name()?
             // If a program in between changes the request, everything else that helps may only do so by accident.
             || (is_changed && self.compare_with_written()?)
+            || (is_replaced && self.is_withheld()?)
             || self.has_unknown_marks()?
             || self.try_usual_field()?
             || self.restore_history()?
@@ -1268,14 +1270,45 @@ impl<'a> Investigation<'a> {
         let summary = "The words that you expected are in the conversation, but the model gets something else in their \
                        place. Something between your app and the model replaces them.";
         if !self.judge(change.to_owned(), counts)? {
-            self.result.also.push(
-                "The words that you expected are in the conversation, but the model does not get them as they are. A plain \
-                 word in their place made no clear difference."
-                    .to_owned(),
-            );
             return Ok(false);
         }
         self.conclude(CauseKind::NeverArrived, summary.to_owned(), advice(FixKind::Option, FILTER, false));
+        Ok(true)
+    }
+
+    /// The expected words are in the request, but the prompt gets no longer with more letters there. So the server leaves out
+    /// that part of the text, which it does not show. Nothing that the app says can explain the mistake then.
+    fn is_withheld(&mut self) -> Result<bool, Failure> {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return Ok(false) };
+        let messages = self.chat.messages.iter().enumerate();
+        let place = messages.rev().filter(|(_, message)| role(message) != "assistant").find_map(
+            |(index, message)| {
+                let text = text_of(message)?;
+                let line = text.lines().rfind(|line| mentions(line, words))?;
+                // The marks around it can be why it was left out.
+                Some((index, line.trim_matches(|letter: char| !letter.is_alphanumeric()).to_owned()))
+            },
+        );
+        let Some((index, line)) = place else { return Ok(false) };
+        let place = parts::name_of_message(&self.chat, index);
+        let summary = format!(
+            "What you expected is in {place}, but the model does not get it from there: the prompt gets no longer if more \
+             stands in its place."
+        );
+        self.result.ruled_out.retain(|line| !line.starts_with("Everything that your app sent"));
+        let mut chat = self.chat.clone();
+        if let Some(last) = chat.messages.iter_mut().rfind(|message| role(message) == "user") {
+            let text = text_of(last).unwrap_or_default();
+            parts::set_text(last, &format!("{line}. {text}"));
+        }
+        let is_delivered = self
+            .try_change(&chat, format!("With this line of {place} once more in front of the last message"))?;
+        let text = "Look for a limit for the length of a message, or a filter, in the server and in any program between it \
+                    and your app.";
+        self.conclude(CauseKind::NeverArrived, summary, advice(FixKind::Option, text, false));
+        if !is_delivered {
+            self.is_only_likely();
+        }
         Ok(true)
     }
 

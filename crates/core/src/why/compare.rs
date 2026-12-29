@@ -135,10 +135,37 @@ fn align(pieces: &mut [Piece], stands: &[Stand], prompt: &str) -> bool {
     true
 }
 
+/// Gives what a template writes beside the name of a tool to that tool, if it says it about another one. So the place
+/// counts as changed.
+fn undo_mix_up(pieces: &mut [Piece], stands: &[Stand]) {
+    let mut current = None;
+    for piece in pieces {
+        let Piece::Text { stand, .. } = piece else { continue };
+        match stands.get(*stand).map(|stand| &stand.owner) {
+            Some(Owner::ToolName(tool)) => current = Some(*tool),
+            Some(Owner::Tool(tool, part)) => {
+                // Without a name in front of it, the template writes the name after it.
+                let Some(current) = current else { return };
+                let is_meant = |other: &Stand| {
+                    matches!(&other.owner, Owner::Tool(owner, other) if *owner == current
+                        && other.role == part.role && other.field == part.field)
+                };
+                if *tool != current
+                    && let Some(meant) = stands.iter().position(is_meant)
+                {
+                    *stand = meant;
+                }
+            }
+            _ => current = None,
+        }
+    }
+}
+
 impl Comparison {
     fn new(stands: Vec<Stand>, shown: &str, prompt: &str) -> Self {
         let mut pieces = pieces(shown, &stands);
         let is_rough = !align(&mut pieces, &stands, prompt);
+        undo_mix_up(&mut pieces, &stands);
         let mut changed = Vec::new();
         for piece in &pieces {
             let Piece::Text { stand, written } = piece else { continue };
@@ -450,6 +477,31 @@ mod tests {
         {
             let comparison = compare(change);
             assert!(comparison.is_empty() && !comparison.is_rough);
+        }
+    }
+
+    #[test]
+    fn sees_that_the_descriptions_of_two_tools_were_mixed_up() {
+        let tool = |name: &str, about: &str| json!({"type": "function", "function": {"name": name, "description": about}});
+        let chat = Chat {
+            tools: vec![tool("lend_book", "Lends a book."), tool("find_shelf", "Finds a shelf.")],
+            ..Chat::default()
+        };
+        let write = |chat: &Chat, is_mixed: bool| {
+            let mut tools = chat.tools.clone();
+            if is_mixed {
+                let first = tools[0]["function"]["description"].take();
+                tools[0]["function"]["description"] = tools[1]["function"]["description"].take();
+                tools[1]["function"]["description"] = first;
+            }
+            json!(tools).to_string()
+        };
+        let (other, stands) = with_stands(&chat, false);
+        for is_mixed in [false, true] {
+            let comparison =
+                Comparison::new(stands.clone(), &write(&other, is_mixed), &write(&chat, is_mixed));
+            assert_eq!(comparison.changed.len(), if is_mixed { 2 } else { 0 });
+            assert_eq!(comparison.mended(&comparison.changed), write(&chat, false));
         }
     }
 

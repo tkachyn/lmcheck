@@ -210,7 +210,23 @@ fn think(prompt: &str) -> Value {
         return text(&format!("It is {}.", rule.or(fact).unwrap_or(GUESS)));
     }
     let Some(name) = after(prompt, "for 2 hours for ") else { return text("How can I help you?") };
-    let tools = shown_tools(prompt);
+    let mut tools = shown_tools(prompt);
+    // Plain words about a tool are as good as those in its definition.
+    let said = |words: &str| {
+        let line = prompt.lines().rev().find_map(|line| line.strip_prefix(words));
+        line.map(|text| json!(text.trim()))
+    };
+    for tool in &mut tools {
+        let name = tool["name"].as_str().unwrap().to_owned();
+        if let Some(text) = said(&format!("The tool {name}:")) {
+            tool["description"] = text;
+        }
+        for (field, schema) in tool["parameters"]["properties"].as_object_mut().into_iter().flatten() {
+            if let Some(text) = said(&format!("{field} of {name}:")) {
+                schema["description"] = text;
+            }
+        }
+    }
     let is_described = |tool: &&Value| tool["description"].as_str().is_some_and(|text| text.contains("van"));
     let is_named = |tool: &&Value| tool["name"].as_str().unwrap().contains("van");
     let Some(tool) = tools.iter().find(is_described).or_else(|| tools.iter().find(is_named)) else {

@@ -180,7 +180,7 @@ fn a_mistake_that_does_not_come_back_was_chance() {
         if seed == 1 { text("No.") } else { call("read", "{\"path\": \"a\"}") }
     });
     let request = json!({"messages": [{"role": "user", "content": "Go"}], "tools": [tool("read")]});
-    let explanation = ask(&server, request, &default_question());
+    let explanation = ask(&server, request, &expected("read"));
     assert_eq!(cause(&explanation).0, CauseKind::Chance);
     // One of five says too little, so it asks five more times.
     assert_eq!(counts(&explanation), [(1, 2), (1, 10)]);
@@ -812,9 +812,14 @@ fn a_loss_is_mentioned_even_if_the_mistake_was_chance() {
     let server = FakeServer::llama_server(forgetful, |_, seed| {
         if seed == 1 { text("It is probably 7.") } else { call("read", "{\"path\": \"a\"}") }
     });
-    let explanation = ask(&server, careful_request(), &default_question());
+    let explanation = ask(&server, careful_request(), &expected("read"));
     assert_eq!(cause(&explanation).0, CauseKind::Chance);
     assert!(explanation.also[0].contains("never reached the model"), "{explanation:#?}");
+    // If nobody says that a tool was needed, only the loss is a fault.
+    let explanation = ask(&server, careful_request(), &default_question());
+    let (kind, summary) = cause(&explanation);
+    assert_eq!((kind, &explanation.mistake), (CauseKind::NeverArrived, &None));
+    assert!(summary.contains("never reached the model"), "{summary}");
 }
 
 #[test]

@@ -29,9 +29,6 @@ use crate::text::{clean, group, mentions, model_name};
 /// Attempts for one search. Enough to find one message among a hundred.
 pub(super) const MAX_SEARCH: usize = 40;
 
-/// Models with fewer parameters often fail at tasks with several steps.
-const SMALL: u64 = 10_000_000_000;
-
 /// Says that nothing was lost, and no more than can be seen.
 pub(super) fn everything_arrived(chat: &Chat) -> &'static str {
     if has_images(&chat.messages) {
@@ -335,7 +332,7 @@ impl<'a> Investigation<'a> {
             }
             return explain_refusal(self.engine, &self.chat, &recorded, self.result);
         }
-        if self.has_filled_context(&recorded) {
+        if self.has_filled_context(&recorded)? {
             return Ok(());
         }
         if self.is_image_lost()? {
@@ -392,6 +389,9 @@ impl<'a> Investigation<'a> {
             if let Some(losses) = losses
                 && !self.is_expected_in_any(&losses)?
             {
+                if self.lab.mistake == Mistake::NoTool {
+                    return self.report_loss(&losses);
+                }
                 self.result.also.push(losses.describe(&self.chat));
             }
             return Ok(());
@@ -537,20 +537,16 @@ impl<'a> Investigation<'a> {
                 return;
             }
         }
-        let size = self.engine.parameters().filter(|count| *count < SMALL);
-        let size =
-            size.map(|count| format!(" This one is small, with {} billion parameters.", billions(count)));
-        let text = format!(
-            "Ask for one small step at a time and say exactly what to do, or try a larger model.{}",
-            size.unwrap_or_default()
-        );
+        // Something that affects every request looks the same as a model that is too weak, so this is a way to find out.
         let text = match self.engine.quantization().filter(|name| is_very_small(name)) {
             Some(name) => format!(
-                "Try the same model with its numbers stored more exactly, such as Q4_K_M. This one is stored as {}, which \
-                 keeps very little of them, and that alone can be the reason.",
+                "Send the same request to the same model with its numbers stored more exactly, such as Q4_K_M. This one is \
+                 stored as {}, which keeps very little of them. If the answer is still wrong, the reason is another one.",
                 crate::text::clean(name, 20)
             ),
-            None => text,
+            None => "Send the same request to a larger model. If its answer is good, this step is too hard for the model \
+                     that you use. If it is wrong too, the fault is somewhere else."
+                .to_owned(),
         };
         self.result.fix = self.helps.take().or_else(|| Some(advice(FixKind::Model, &text, false)));
     }
@@ -763,35 +759,55 @@ impl<'a> Investigation<'a> {
             },
             (None, None) => Mistake::in_answer(&recorded, &self.chat),
         };
-        let mistake = &self.lab.mistake;
         self.lab.recorded = Some(recorded.clone());
         if let Mistake::Lacks(words) = &self.lab.mistake {
             self.data = lines_of_data(&self.chat, words);
             self.outdated = outdated_lines(&self.chat, words);
         }
-        self.result.mistake = (!self.is_fine()).then(|| MistakeInfo {
-            id: mistake.id().to_owned(),
-            summary: mistake.describe_without_words(&recorded, &self.chat),
-            detail: Some(mistake.describe_in(&recorded, &self.chat)),
-        });
+        self.tell_mistake(&recorded);
         Ok(recorded)
     }
 
+    pub(super) fn tell_mistake(&mut self, recorded: &ModelAnswer) {
+        let mistake = &self.lab.mistake;
+        self.result.mistake = (!self.is_fine()).then(|| MistakeInfo {
+            id: mistake.id().to_owned(),
+            summary: mistake.describe_without_words(recorded, &self.chat),
+            detail: Some(mistake.describe_in(recorded, &self.chat)),
+        });
+    }
+
     /// Whether the answer ended because there was no more room for it. Leaving out any text would give it more room.
-    fn has_filled_context(&mut self, recorded: &ModelAnswer) -> bool {
+    fn has_filled_context(&mut self, recorded: &ModelAnswer) -> Result<bool, Failure> {
+        /// Enough for most answers that come to an end.
+        const MANY: u64 = 1024;
+        /// With so little room, hardly any answer has a place.
+        const LITTLE: u64 = 512;
         let (true, Some(prompt), Ok(context)) =
             (recorded.is_cut_off, recorded.prompt_tokens, self.engine.context())
         else {
-            return false;
+            return Ok(false);
         };
         let all: Vec<_> = parts::settings(&self.chat);
         let limit = all.iter().find_map(|unit| parts::limit(&self.chat, std::slice::from_ref(unit)));
         let own = self.chat.own_context().unwrap_or(context.per_slot);
         let room = own.saturating_sub(prompt);
-        // Much shorter answers were ended by something else.
-        let is_long = recorded.pace.is_none_or(|pace| pace.written_tokens + 16 >= room);
+        // Much shorter answers were ended by something else. If nobody knows how long it was, a prompt that takes most of
+        // the context says enough.
+        let is_long = written_tokens(recorded) + 16 >= room || (recorded.pace.is_none() && room < own / 4);
         if limit.is_some_and(|limit| limit < room) || !is_long {
-            return false;
+            return Ok(false);
+        }
+        // A model that does not stop fills every context, and a larger one only makes its answer longer.
+        let is_in_circles = goes_in_circles(&recorded.text);
+        if room >= LITTLE && (self.never_stops()? || is_in_circles) {
+            if self.lab.mistake == Mistake::NoTool {
+                self.lab.mistake = Mistake::CutOff;
+                self.tell_mistake(recorded);
+            }
+            // It stops after a short answer, so something in this request makes it go on.
+            self.lab.allow(MANY);
+            return Ok(self.result.cause.is_some());
         }
         let needed = (own + own / 2).next_multiple_of(1024);
         self.conclude(
@@ -804,7 +820,10 @@ impl<'a> Investigation<'a> {
             ),
             self.engine.fix(&Remedy::RaiseContext { needed, context }),
         );
-        true
+        if room >= LITTLE || recorded.pace.is_none() {
+            self.is_only_likely();
+        }
+        Ok(true)
     }
 
     pub(super) fn rule_out(&mut self, what: &str) {
@@ -950,6 +969,16 @@ impl<'a> Investigation<'a> {
 
     /// `mistakes` is how often the mistake came again, and `is_tipped` whether harmless words end it.
     fn blame_chance(&mut self, mistakes: u32, is_tipped: bool) {
+        if self.lab.mistake == Mistake::NoTool {
+            // Often a tool and words are both fine, so doing either is no mistake.
+            self.result.also.push(
+                "The model answered without a tool here, but uses one in other answers to the same request. If it should \
+                 always use one, name the tool with --expected, and culp looks for the cause."
+                    .to_owned(),
+            );
+            self.is_known = true;
+            return;
+        }
         let is_steady = self.lab.is_steady(&self.chat);
         let summary = if mistakes == 0 && is_steady {
             "The same request gets a good answer now, although your app always asks for the likeliest one. Either \
@@ -1418,4 +1447,23 @@ impl<'a> Investigation<'a> {
         }
         Ok(())
     }
+}
+
+/// How long an answer is. If the server does not say it, no more than one token for two letters, because a claim about a
+/// full context needs a long answer.
+fn written_tokens(answer: &ModelAnswer) -> u64 {
+    let calls = answer.calls.iter().map(|call| call.arguments.len()).sum::<usize>();
+    let letters = answer.text.len() + answer.reasoning.len() + calls;
+    answer.pace.map_or(letters as u64 / 2, |pace| pace.written_tokens)
+}
+
+/// Whether a long text ends with words that it has already said several times.
+fn goes_in_circles(text: &str) -> bool {
+    const LETTERS: usize = 60;
+    const TIMES: usize = 4;
+    let text = text.trim_end();
+    let start = text.char_indices().rev().nth(LETTERS).map(|(at, _)| at);
+    // The last word may be cut off.
+    let end = start.and_then(|start| text.get(start..)).and_then(|end| Some(end.rsplit_once(' ')?.0));
+    end.is_some_and(|end| text.matches(end).count() >= TIMES)
 }

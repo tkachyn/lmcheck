@@ -65,3 +65,28 @@ sends it to `/v1/chat/completions`.
 - To find out which server it is, culp asks it for `/api/version`, and Ollama also for `/api/show`.
 - Servers with an `http` address. For a server with a key, set `CULP_API_KEY` for `culp why`, because the key of the
   app is not kept.
+
+## A result for a bug report
+
+`culp report` prints the last result of `culp why`. The names of tools and settings are in it, but no words of the
+conversation. For the greeting in the [examples](../examples/README.md#a-greeting-that-becomes-a-file):
+
+> **The model called write, but the call arrived as ordinary text**
+>
+> | | |
+> | --- | --- |
+> | Cause | Your system prompt, 4 of 10 tools and 4 parts of the tool definitions never reached the model. The conversation is too long for the context of 4,096 tokens. The server kept only the last 2,050 of about 6,500 tokens, and did not tell your app. |
+> | How it is known | Seen in what the server gave to the model. What was tried is below |
+> | Advice | Raise the context length in the settings of the Ollama app, or quit Ollama and start it with this environment variable. If the app sends num_ctx, raise it there, because it has priority. This uses more memory. Worked in the count below. `OLLAMA_CONTEXT_LENGTH=16384` |
+> | Looked at | answer 2 of 2 |
+> | Model | qwen2.5-coder:7b (Q4_K_M) |
+> | Server | ollama 0.40.26 |
+> | Context | 4,096 tokens |
+> | Settings of the app | max_tokens 32000 |
+> | culp | 0.1.0 on linux x86_64 |
+>
+> | Request | Wrong answers |
+> | --- | --- |
+> | As your app sent it | 5 of 5 |
+> | With a context of 16384 instead of 4096 tokens | 0 of 5 |
+> | As your app sent it, once more | 1 of 1 |

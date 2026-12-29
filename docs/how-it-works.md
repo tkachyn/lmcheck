@@ -56,8 +56,8 @@ because every look would be another chance for luck. A change that only replaces
   not. Whether a program that the model wrote is correct cannot be judged.
 - Some changes help every model, such as repeating the instructions in the last message, or asking the question alone. If
   only such a change helps, culp shows it without calling it the cause.
-- "culp cannot tell" is a possible result. The model is blamed only if a larger one on the same server gives a good
-  answer to the same request. culp can try that on Ollama.
+- "culp cannot tell" is a possible result. The model is named as the cause only if a larger one on the same server gives a
+  good answer to the same request. culp can try that on Ollama.
 
 ## How often it names a wrong cause
 
@@ -68,9 +68,9 @@ conversation that is too long. The made-up models are as unreliable as real ones
 not every time with it. Some have no fault that could be found. The test fails if more than 2 of 100 results name a wrong
 cause. Real models are less regular than these, so the next section counts more.
 
-[Another test](../tests/reported.rs) rebuilds 40 faults that people reported for real servers and apps, such as Ollama,
-llama.cpp, vLLM, LiteLLM and Cline, with a link to each report. For about a third of them culp cannot tell the cause.
-Six of them led it to a wrong one when they were first tried.
+[Another test](../tests/reported.rs), also with made-up models, rebuilds 40 faults that people reported for real
+servers and apps, such as Ollama, llama.cpp, vLLM, LiteLLM and Cline, with a link to each report. For about a third of
+them culp cannot tell the cause. Six of them led it to a wrong one when they were first tried.
 
 ## How often it finds the cause
 
@@ -106,6 +106,19 @@ that were not at hand were imitated. It shows where culp is weak:
 The long sessions were allowed 40 minutes on 4 processor cores without a graphics card, and 8 of all 23 long ones ended
 without a result. 6 of the 10 wrong results named no cause, but advised a larger model, which would not have helped. In
 10 more sessions the model was too weak for the task, and culp blamed nothing else in any of them.
+
+How much a result is worth depends on what it says first, or on `cause.level` in the JSON. These are all 73 sessions of
+set 8, also those in which nothing was wrong:
+
+| Result | Count | Right | In part | Wrong or missed |
+| --- | --- | --- | --- | --- |
+| `likely`: a change there ended the mistake | 22 | 14 | 8 | 0 |
+| `proven`: seen in what the server got or did | 13 | 5 | 2 | 6 |
+| No cause named | 28 | 21 | | 7 |
+| Out of time, or not started | 10 | 1 | | 9 |
+
+So what a change has shown was more reliable than what culp only read. 4 of the 6 wrong ones with `proven` said that
+the model is unsure and happened to be wrong.
 
 ## Time
 

@@ -4,7 +4,7 @@ Finds out why a local AI model gave a wrong answer. It sends the request again a
 narrows down what makes the difference.
 
 Works with Ollama, llama-server (llama.cpp) and similar servers, and with the apps that use them, such as OpenCode. It
-needs no graphics card, sends nothing to anyone else and leaves your settings as they are.
+needs no graphics card, talks only to the model server that you name, and leaves your settings as they are.
 
 Say "hi" to [OpenCode](https://opencode.ai) with qwen2.5-coder 7B on Ollama, and the answer can be this:
 
@@ -26,6 +26,16 @@ The model never saw its instructions. Ollama had cut them off, which only a line
 culp suggests, the same model says hello, in OpenCode too. The search took about 8 minutes on 4 processor cores,
 without a graphics card. It repeats the request, but never runs the tools that the model asks for.
 
+## Install
+
+There is no release yet, so for now it needs [Rust](https://rustup.rs) 1.88 or later:
+
+```sh
+cargo install --locked --git https://github.com/tkachyn/lmcheck culp
+```
+
+It is one program without dependencies, for Linux, macOS and Windows.
+
 ## If the reason is not a known one, it searches
 
 Ask Llama 3.1 8B for the capital of France in an app that also offers it two tools, one for the weather and one for web
@@ -42,59 +52,7 @@ and writes the corrected model file.
 
 To test that file, we asked both models [five questions](examples/README.md#a-question-that-becomes-a-web-search), five
 times each. The corrected one answered in words or called a tool, whichever was right, 25 of 25 times, the original 17
-of 25 times. culp brings the sentence along, but it knows neither this model nor the line that needs it.
-
-## Test your own idea, or that of a coding agent
-
-A coding agent that reads the conversation quickly has an idea what went wrong. Often it is a wrong one that sounds
-right. `culp try` takes the idea as a change to the request and tests it on your model. In [one of the
-examples](examples/README.md#a-zip-code-that-becomes-0), the assistant of a book shop gets the ZIP code 02139 wrong. The
-first idea is to tell it "Take numbers exactly as the customer writes them":
-
-```
-No        The mistake stays with this change.
-
-Wrong  2 of 2  As your app sent it
-       5 of 5  The same, with other harmless words at the end each time
-       3 of 3  With the change
-```
-
-The second idea is that the app declares the ZIP code as an integer. Declared as a string:
-
-```
-Likely    The mistake is gone with this change and comes back without it. No
-          control had the same effect.
-
-Wrong  2 of 2  As your app sent it
-       5 of 5  The same, with other harmless words at the end each time
-       0 of 5  With the change
-       1 of 1  As your app sent it, once more
-```
-
-A change can also end the mistake because it gives the answer away. Then a control fails, and culp says so. In a test
-with 45 ideas of an AI, 1 of the 25 wrong ones was called a likely cause, and none after a repair. Of the 20 right ones,
-13 were. [How to use it](docs/integrate.md#testing-an-idea-about-the-cause)
-
-## How often is it right?
-
-Less often than we want. The newest test had 48 faults that culp had never seen, rebuilt from what users had reported.
-It found 19, found 10 more in part, could not tell for 9, and was wrong about 10. Of the kinds of faults that an
-earlier test had, it found 16 of 27, of new kinds only 3 of 21. In 3 of 15 healthy sessions it saw a mistake where
-there was none. Long sessions are harder: without a graphics card, many ran out of time.
-
-So it shows how it got there. "Why" stands before a cause that was seen, such as a text that never reached the model.
-"Likely" stands before a conclusion: a change there made the mistake go away. The numbers below say how often. [The
-method, all results, and what it cannot do](docs/how-it-works.md)
-
-## Install
-
-There is no release yet, so for now it needs [Rust](https://rustup.rs) 1.88 or later:
-
-```sh
-cargo install --locked --git https://github.com/tkachyn/lmcheck culp
-```
-
-It is one program without dependencies, for Linux, macOS and Windows.
+of 25 times. The sentence is part of culp and is tried with every template. culp has no list of models or of bad lines.
 
 ## Use
 
@@ -112,27 +70,25 @@ culp why 3 --wrong write         # answer 3 should not have used the tool write
 
 `culp why --list` shows every answer of a long session with its number.
 
-`culp report` prints the last result as Markdown for a bug report, without the conversation:
+`culp report` prints the last result as Markdown for a bug report: the cause, how it is known, the model, the server,
+the settings and the counts, but nothing of the conversation. [An example](docs/apps.md#a-result-for-a-bug-report)
 
-> **The model called write, but the call arrived as ordinary text**
->
-> | | |
-> | --- | --- |
-> | Cause | Your system prompt, 4 of 10 tools and 4 parts of the tool definitions never reached the model. The conversation is too long for the context of 4,096 tokens. The server kept only the last 2,050 of about 6,500 tokens, and did not tell your app. |
-> | How it is known | Seen in what the server gave to the model. What was tried is below |
-> | Advice | Raise the context length in the settings of the Ollama app, or quit Ollama and start it with this environment variable. If the app sends num_ctx, raise it there, because it has priority. This uses more memory. Worked in the count below. `OLLAMA_CONTEXT_LENGTH=16384` |
-> | Looked at | answer 2 of 2 |
-> | Model | qwen2.5-coder:7b (Q4_K_M) |
-> | Server | ollama 0.40.26 |
-> | Context | 4,096 tokens |
-> | Settings of the app | max_tokens 32000 |
-> | culp | 0.1.0 on linux x86_64 |
->
-> | Request | Wrong answers |
-> | --- | --- |
-> | As your app sent it | 5 of 5 |
-> | With a context of 16384 instead of 4096 tokens | 0 of 5 |
-> | As your app sent it, once more | 1 of 1 |
+## How often is it right?
+
+It was tested on 73 recorded sessions that culp had never seen: 48 with a fault rebuilt from what users had reported,
+10 in which the model was too weak for its task, and 15 without a mistake. What culp says first shows how much the
+result is worth:
+
+| culp says | How often | Right | Partly right | Wrong |
+| --- | --- | --- | --- | --- |
+| Likely: a change there ended the mistake | 22 | 14 | 8 | 0 |
+| Why: seen, such as a text that never reached the model | 13 | 5 | 2 | 6, of them 3 where nothing was wrong |
+| No cause, or out of time | 38 | 22, there was no fault to find | | 16, a fault was missed |
+
+So it found 19 of the 48 faults, and 10 more in part. "Partly right" means the right place without the exact reason. Of
+the kinds of faults that an earlier test had, it found 16 of 27, of new kinds only 3 of 21. In sessions with over
+10,000 tokens it found 3 of 15, because without a graphics card many ran out of time. [The method, all results, and
+what it cannot do](docs/how-it-works.md)
 
 ## What it finds
 
@@ -158,6 +114,40 @@ chat template at fault, it writes a corrected one.
 
 "Good" means that the mistake is gone, not that the answer is the best one. It cannot judge whether a program that the
 model wrote is correct. To compare models, use a benchmark.
+
+## Test your own idea, or that of a coding agent
+
+A coding agent that reads the conversation soon has a theory of what went wrong. Often it sounds right and is not.
+`culp try` tests it on your model: write the theory as a change to the request, and culp counts whether the mistake
+goes away.
+
+In [one of the examples](examples/README.md#a-zip-code-that-becomes-0), a model gets the ZIP code 02139 wrong. Theory
+1: the system prompt should say "Take numbers exactly as the customer writes them". With that line added:
+
+```
+No        The mistake stays with this change.
+
+Wrong  2 of 2  As your app sent it
+       5 of 5  The same, with other harmless words at the end each time
+       3 of 3  With the change
+```
+
+Theory 2: the app declares the ZIP code as an integer, and an integer cannot begin with 0. With the type changed to
+string:
+
+```
+Likely    The mistake is gone with this change and comes back without it. No
+          control had the same effect.
+
+Wrong  2 of 2  As your app sent it
+       5 of 5  The same, with other harmless words at the end each time
+       0 of 5  With the change
+       1 of 1  As your app sent it, once more
+```
+
+A change can also end the mistake because it gives the answer away. Then a control ends it too, and culp says so. We
+tried 45 theories of an AI: 13 of the 20 right ones were called likely, and 1 of the 25 wrong ones, which led to a
+repair. [How to use it](docs/integrate.md#testing-an-idea-about-the-cause)
 
 ## Before something goes wrong
 

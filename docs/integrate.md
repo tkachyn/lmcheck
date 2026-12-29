@@ -109,10 +109,19 @@ result contains this:
 
 The format has [its own JSON schema](../schema/why.v1.json).
 
+An app should show the numbers beside the cause, not the cause as a fact: [how often it was
+right](how-it-works.md#how-often-it-finds-the-cause) in the last test, for each `cause.level`.
+
+- `--expected` with the name of a tool means that the model should have called it, `--wrong` that it should not have.
+- `fix.tried` is `true` if the fix was tried and the answers were good with it.
+- To stop a search, end the process. culp changes nothing on the server.
+- `culp why` takes the address as `--server`, because the request comes first. The checks take it as `--url` or alone.
+
 ## Testing an idea about the cause
 
 If `culp why` cannot tell, a person or a coding agent that reads the conversation may have an idea. `culp try` tests it
-and says whether it holds:
+and says whether it holds. Both commands below read the last recorded session. `--session` names another recording, or a
+file with one request as above, whose answer is number 1.
 
 ```sh
 culp show 3                      # the parts of the request that led to answer 3: m1, m2, t1 and so on
@@ -129,16 +138,41 @@ With this in `edit.json`, or on standard input with `-` in its place:
 An edit replaces, adds, removes or moves text, or changes a setting. `culp try --help` lists the forms, and how to make
 several at once.
 
+The result, for the [ZIP code in the examples](../examples/README.md#a-zip-code-that-becomes-0):
+
+```json
+{
+  "schema": 1,
+  "tool_version": "0.1.0",
+  "answer": 1,
+  "verdict": "likely",
+  "say": "The mistake is gone with this change and comes back without it. No control had the same effect.",
+  "next": "Tell the person what was changed, and that it is likely and not certain.",
+  "ideas_tested": 1,
+  "failed_control": null,
+  "trials": [
+    { "change": "As your app sent it", "answers": 2, "mistakes": 2 },
+    { "change": "The same, with other harmless words at the end each time", "answers": 5, "mistakes": 5 },
+    { "change": "With the change", "answers": 5, "mistakes": 0 },
+    { "change": "As your app sent it, once more", "answers": 1, "mistakes": 1 }
+  ],
+  "example_answer": "find_shop {\"zip_code\": \"02139\", \"open_now\": true}",
+  "duration_ms": 34436,
+  "error": null
+}
+```
+
+- `say` is for the person, `next` for the agent.
 - `verdict` is `likely` if the change ended the mistake and the controls did not. `helps` means that it ended the mistake
   but a control failed, so the change may only give the answer away. `no` and `unsure` are no support for the idea.
 - An agent often has a time limit for its commands. After `--seconds`, the verdict is `running` and the exit code 2. The
   same command goes on from there and does not repeat what was counted.
-- `culp show` prints the conversation. Everything it prints is private.
+- `example_answer` and everything that `culp show` prints come from the conversation, so they are private.
 
 The format has [its own JSON schema](../schema/try.v1.json) too.
 
 ## What stays the same
 
-The three JSON formats with a schema, the exit codes and the options on this page. Within a version of a format, fields and values are
-only added. The text for people can change at any time, so do not read it with a program. The Rust crate `culp-core`
-is there for the program and can change with every version.
+The three JSON formats with a schema, the exit codes and the options on this page. Within a version of a format, fields
+and values are only added. The text for people can change at any time, so do not read it with a program. The Rust crate
+`culp-core` is there for the program and can change with every version.

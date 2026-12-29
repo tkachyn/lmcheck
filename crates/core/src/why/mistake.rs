@@ -7,13 +7,15 @@ use crate::checks::{calls_in, contains_call, names_in_calls};
 use crate::engine::Chat;
 use crate::options::tool_name;
 use crate::session::{Call, ModelAnswer, role, text_of};
-use crate::text::{clean, mentions, mentions_in_json, without_thoughts};
+use crate::text::{clean, mentions, mentions_in_json, mentions_inside, without_thoughts};
 use crate::tools::schema;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Mistake {
     /// Words that the person did not want to see in the answer.
     Contains(String),
+    /// The same inside a longer word, such as "assistant" in "plumberassistant", which a model writes that does not stop.
+    ContainsInside(String),
     /// Words that the person wanted to see in the answer, such as the name of a tool.
     Lacks(String),
     Refused,
@@ -117,6 +119,7 @@ impl Mistake {
             // The conversation may have been changed so that the earlier call looks different now.
             Self::Repeated(call) if answer.calls.iter().any(|other| is_same_call(other, call)) => false,
             Self::Contains(words) => !contains(answer, words) && !other.is_certain(),
+            Self::ContainsInside(words) => !mentions_inside(said(answer), words) && !other.is_certain(),
             Self::Ignores(order) => !order.is_broken_by(answer) && !other.is_certain(),
             Self::NoTool | Self::UnknownTool(_) => matches!(other, Self::Calls(_)),
             // Another tool that is easier to call does not show that the model can call this one now.
@@ -130,7 +133,7 @@ impl Mistake {
     /// Whether a new answer still has the form of the recorded one. Words that are only gone because the model does
     /// something else now, such as after its task was left out, prove nothing.
     pub fn keeps_form(&self, answer: &ModelAnswer, recorded: &ModelAnswer) -> bool {
-        let Self::Contains(words) = self else { return true };
+        let (Self::Contains(words) | Self::ContainsInside(words)) = self else { return true };
         if recorded.calls.iter().any(|call| call.name == *words) {
             return true;
         }
@@ -150,10 +153,19 @@ impl Mistake {
         self.is_corrected_by(answer, chat) || (is_wrong_call && speaks())
     }
 
+    /// The mistake of an answer with words that should not be there.
+    pub fn unwanted(words: &str, answer: Option<&ModelAnswer>) -> Self {
+        let is_only_inside =
+            |answer: &ModelAnswer| !contains(answer, words) && mentions_inside(said(answer), words);
+        let words = words.to_owned();
+        if answer.is_some_and(is_only_inside) { Self::ContainsInside(words) } else { Self::Contains(words) }
+    }
+
     /// Whether an answer has this mistake, which the person may have remembered from another one.
     pub fn is_in(&self, answer: &ModelAnswer, chat: &Chat) -> bool {
         match self {
             Self::Contains(words) => contains(answer, words),
+            Self::ContainsInside(words) => mentions_inside(said(answer), words),
             _ => !self.is_corrected_by(answer, chat),
         }
     }
@@ -162,7 +174,7 @@ impl Mistake {
     pub fn describe(&self) -> String {
         let name = |name: &str| clean(name, 60);
         match self {
-            Self::Contains(words) => format!("wrote \"{}\"", name(words)),
+            Self::Contains(words) | Self::ContainsInside(words) => format!("wrote \"{}\"", name(words)),
             Self::Lacks(words) => format!("did not write \"{}\"", name(words)),
             Self::Refused => "did not get the request, because the server refused it".to_owned(),
             Self::Empty => "gave an empty answer".to_owned(),
@@ -222,7 +234,7 @@ impl Mistake {
     /// The same without the words that the person asked about, which can come from the conversation. Names of tools stay.
     pub fn describe_without_words(&self, answer: &ModelAnswer, chat: &Chat) -> String {
         match self {
-            Self::Contains(words) if !is_tool(chat, words) => {
+            Self::Contains(words) | Self::ContainsInside(words) if !is_tool(chat, words) => {
                 "wrote words that should not be there".to_owned()
             }
             Self::Lacks(words) if !is_tool(chat, words) => {
@@ -235,7 +247,7 @@ impl Mistake {
     /// Permanent name for programs that read the result.
     pub fn id(&self) -> &'static str {
         match self {
-            Self::Contains(_) => "contains-words",
+            Self::Contains(_) | Self::ContainsInside(_) => "contains-words",
             Self::Lacks(_) => "lacks-words",
             Self::Refused => "refused",
             Self::Empty => "empty-answer",
@@ -528,6 +540,26 @@ mod tests {
         let pytest = Mistake::Contains("pytest".to_owned());
         assert!(corrects(&pytest, &good) && !corrects(&pytest, &bad) && !corrects(&pytest, &text));
         assert!(corrects(&Mistake::Lacks("pytest".to_owned()), &text));
+    }
+
+    #[test]
+    fn finds_unwanted_words_that_are_joined_to_another_one() {
+        let said = |text: &str| ModelAnswer { text: text.to_owned(), ..ModelAnswer::default() };
+        let joined = said("plumberassistant\n\n<form>");
+        let mistake = Mistake::unwanted("assistant", Some(&joined));
+        assert_eq!(mistake, Mistake::ContainsInside("assistant".to_owned()));
+        assert!(mistake.is_in(&joined, &chat()) && !mistake.is_in(&said("plumber"), &chat()));
+        assert!(mistake.is_corrected_by(&said("plumber"), &chat()));
+        assert!(mistake.is_in(&said("plumber assistant"), &chat()));
+
+        let apart = said("plumber\nassistant");
+        assert_eq!(Mistake::unwanted("assistant", Some(&apart)), Mistake::Contains("assistant".to_owned()));
+        // Short words and numbers are in many others by chance.
+        for (text, words) in [("format", "rm"), ("in 2012", "12"), ("already", "read"), ("4912345", "12345")]
+        {
+            let mistake = Mistake::unwanted(words, Some(&said(text)));
+            assert!(!mistake.is_in(&said(text), &chat()), "{words} in {text}");
+        }
     }
 
     #[test]

@@ -109,8 +109,30 @@ result contains this:
 
 The format has [its own JSON schema](../schema/why.v1.json).
 
+## Testing an idea about the cause
+
+If `culp why` cannot tell, a person or a coding agent that reads the conversation may have an idea. `culp try` tests it
+and says whether it holds:
+
+```sh
+culp show 3                      # the parts of the request that led to answer 3: m1, m2, t1 and so on
+culp show 3 t1                   # all of the first tool
+echo '{"in": "t1", "set": "/function/parameters/properties/zip_code/type", "to": "string"}' |
+  culp try 3 - --expected 02139 --format json
+```
+
+An edit replaces, adds, removes or moves text, or changes a setting. `culp try --help` lists the forms.
+
+- `verdict` is `likely` if the change ended the mistake and the controls did not. `helps` means that it ended the mistake
+  but a control failed, so the change may only give the answer away. `no` and `unsure` are no support for the idea.
+- An agent often has a time limit for its commands. After `--seconds`, the verdict is `running` and the exit code 2. The
+  same command goes on from there and does not repeat what was counted.
+- `culp show` prints the conversation. Everything it prints is private.
+
+The format has [its own JSON schema](../schema/try.v1.json) too.
+
 ## What stays the same
 
-The two JSON formats, the exit codes and the options on this page. Within a version of a format, fields and values are
+The three JSON formats with a schema, the exit codes and the options on this page. Within a version of a format, fields and values are
 only added. The text for people can change at any time, so do not read it with a program. The Rust crate `culp-core`
 is there for the program and can change with every version.

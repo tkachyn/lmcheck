@@ -90,12 +90,13 @@ pub(crate) fn mentions_in_json(arguments: &str, words: &str) -> bool {
     serde_json::from_str(arguments).is_ok_and(|value| has(&value, words)) || mentions(arguments, words)
 }
 
+/// Letters of a word that is unlikely to be part of another one by chance.
+const LONG: usize = 5;
+
 /// Whether a text has these words. Upper case does not matter, and neither do the signs that group the digits of a
 /// large number: "124,950" is the same as "124950". A number is not in a longer one: "12" is not in "2012". Neither is a
 /// short word: "rm" is not in "format". A longer one can go on: "invoice" is in "invoices".
 pub(crate) fn mentions(text: &str, words: &str) -> bool {
-    /// Letters of a word that is unlikely to be the beginning of another one.
-    const LONG: usize = 5;
     let (letters, wanted) = (plain_numbers(text), plain_numbers(words));
     let small = |letter: &char| letter.to_lowercase().next().unwrap_or(*letter);
     let text: Vec<char> = letters.iter().map(small).collect();
@@ -118,6 +119,14 @@ pub(crate) fn mentions(text: &str, words: &str) -> bool {
             && !at.checked_sub(1).is_some_and(goes_on)
             && (is_long || !goes_on(at + words.len() - 1))
     })
+}
+
+/// Whether a text has this word inside a longer one, such as "assistant" in "plumberassistant". Short words and numbers are
+/// in many others by chance, so these do not count.
+pub(crate) fn mentions_inside(text: &str, word: &str) -> bool {
+    word.chars().count() >= LONG
+        && word.chars().all(char::is_alphabetic)
+        && text.to_lowercase().contains(&word.to_lowercase())
 }
 
 /// Whether this is a letter of a script that puts spaces between words, such as Latin, Greek and Cyrillic.

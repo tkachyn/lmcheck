@@ -957,3 +957,24 @@ fn a_test_goes_on_where_it_stopped() {
     assert_eq!(culp_in("goes-on", &arguments).code, 0);
     assert_eq!(answers.load(Ordering::Relaxed) - recorded, *asked.last().unwrap());
 }
+
+#[test]
+fn looks_for_unwanted_words_first_as_whole_ones() {
+    let session = |answers: &[&str]| {
+        let turns = answers.iter().map(|text| {
+            let request = json!({"messages": [{"role": "user", "content": "Continue"}]});
+            let answer = json!({"status": 200, "text": text});
+            json!({"path": "/v1/chat/completions", "request": request, "answer": answer, "duration_ms": 1})
+        });
+        let header = culp_core::Session::file_header("http://127.0.0.1:1");
+        let lines: Vec<_> = std::iter::once(header).chain(turns.map(|turn| turn.to_string())).collect();
+        culp_core::Session::parse(&lines.join("\n")).unwrap()
+    };
+    let question = |words: &str| culp_core::Question { wrong: Some(words.to_owned()), ..Default::default() };
+    let chosen =
+        |answers: &[&str], words: &str| culp_core::answer_to_explain(&session(answers), &question(words));
+
+    assert_eq!(chosen(&["I write it", "I will rewrite it"], "write"), Some(1));
+    assert_eq!(chosen(&["All good", "plumberassistant"], "assistant"), Some(2));
+    assert_eq!(chosen(&["All good", "in the format"], "rm"), None);
+}

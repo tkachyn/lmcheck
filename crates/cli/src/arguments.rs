@@ -66,9 +66,9 @@ changed.
   3  bad arguments";
 
 const TRY_HELP: &str = "\
-A change that ends the mistake proves little: it can give the answer away, or any
-other change does the same. So culp also tests controls, and says likely only if
-they do not help.
+That a change ends the mistake proves little: it can give the answer away, or
+any other change would do the same. So culp also tests controls, and says likely
+only if they do not help.
 
 \u{1b}[1mThe edit\u{1b}[0m is JSON. Several edits count as one idea. Forms:
   {\"edits\": [{\"in\": \"m3\", \"replace\": \"exact old text\", \"with\": \"new text\"}]}

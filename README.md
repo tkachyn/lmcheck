@@ -46,10 +46,10 @@ of 25 times. culp brings the sentence along, but it knows neither this model nor
 
 ## How often is it right?
 
-Less often than we want, but it seldom names a wrong cause now. The newest test had 16 faults that users had reported and
-that culp had never seen. It found 7, found 3 more in part, could not tell for 5, and named a wrong cause for 1. It also
-did so for 1 of 2 models that were simply too weak, and saw a mistake in 1 of 6 healthy sessions. In the first four
-tests, it named a wrong cause for 17 of 32 faults.
+Less often than we want. The newest test had 48 faults that culp had never seen, rebuilt from what users had reported.
+It found 19, found 10 more in part, could not tell for 9, and was wrong about 10. Of the kinds of faults that an
+earlier test had, it found 16 of 27, of new kinds only 3 of 21. In 3 of 15 healthy sessions it saw a mistake where
+there was none. Long sessions are harder: without a graphics card, many ran out of time.
 
 So it shows how it got there. "Why" stands before a cause that was seen, such as a text that never reached the model.
 "Likely" stands before a conclusion: a change there made the mistake go away. The numbers below say how often. [The

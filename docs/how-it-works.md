@@ -87,12 +87,25 @@ checks do not catch them. These are the results of the first try, before anythin
 | 5 | 4 of 16, and 4 more in part | 4 | 4 | 0 of 6 |
 | 6 | 7 of 16, and 2 more in part | 3 | 4 | 0 of 6 |
 | 7 | 7 of 16, and 3 more in part | 1 | 5 | 1 of 6 |
+| 8 | 19 of 48, and 10 more in part | 10 | 9 | 3 of 15 |
 
-In 11 of the 15 wrong results of the first three sets, culp blamed the model because nothing else had helped. It does
-not do that any more: it says that it cannot tell. culp was extended after each set, so only a new set can be a test.
-Sets 5 to 7 also had two sessions each without a fault in which the model was too weak for the task. culp named a wrong
-cause in two of these six. The faults of sets 6 and 7 are rebuilt from reports of users. The sets are small, and no
-sample of what goes wrong in practice.
+culp was extended after each set, so only a new set can be a test. The faults of sets 6 to 8 are rebuilt from reports
+of users. In doubt, the worse result was counted.
+
+Set 8 is the largest. 32 of its 48 faults were drawn at random from about 400 reports, without those that need a
+graphics card or images. The people who built the set looked for the other 16 themselves. Faults of server versions
+that were not at hand were imitated. It shows where culp is weak:
+
+| Faults of set 8 | Cause found | In part | Wrong cause | Could not tell |
+| --- | --- | --- | --- | --- |
+| Of a kind that an earlier set had | 16 of 27 | 4 | 4 | 3 |
+| Of a new kind | 3 of 21 | 6 | 6 | 6 |
+| In requests below 3,000 tokens | 16 of 33 | 8 | 7 | 2 |
+| In long sessions, 10,000 to 14,000 tokens | 3 of 15 | 2 | 3 | 7 |
+
+The long sessions were allowed 40 minutes on 4 processor cores without a graphics card, and 8 of all 23 long ones ended
+without a result. 6 of the 10 wrong results named no cause, but advised a larger model, which would not have helped. In
+10 more sessions the model was too weak for the task, and culp blamed nothing else in any of them.
 
 ## Time
 

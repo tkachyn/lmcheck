@@ -12,7 +12,7 @@ use culp_core::{CauseKind, Explanation, ModelAnswer, Options, Question, Request,
 use serde_json::{Value, json};
 
 use crate::made_up::{FakeServer, MARKS, answer, call, chat_ml, default_question, healthy, text, turn};
-use crate::{Random, Verdict, draw, named, read};
+use crate::{Random, Verdict, draw, named};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Stage {
@@ -234,7 +234,6 @@ fn think(prompt: &str) -> Value {
 }
 
 fn model(prompt: &str, seed: u64) -> Value {
-    read(prompt);
     let world = current();
     let seed = if world.is_steady { 0 } else { seed };
     if prompt.contains("<quirk>") && draw((prompt, seed, world.number)) < world.rates.0 {

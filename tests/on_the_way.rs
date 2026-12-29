@@ -536,3 +536,20 @@ fn a_wrong_value_in_thoughts_is_not_about_their_form() {
         "{explanation:#?}"
     );
 }
+
+#[test]
+fn a_value_in_another_unit_is_named() {
+    // Copies a value from the state, the wrong lamp included, as long as they are not in per cent.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let level = if prompt.contains("'204'") || prompt.contains("'102'") { 204 } else { 80 };
+        call("set_level", &format!("{{\"lamp\": \"desk\", \"level\": {level}}}"))
+    });
+    let state = "Lamps:\n- name: desk\n  level: '102'\n- name: window\n  level: '204'";
+    let request = json!({"tools": [tool("set_level")], "messages": [say("system", state),
+        say("user", "Make the desk lamp as bright as the one at the window.")]});
+    let explanation = ask(&server, request, &expected("80"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!((kind, level(&explanation)), (CauseKind::Conversation, Level::Likely), "{explanation:#?}");
+    assert!(summary.contains("it is given on a scale up to 255 and not in per cent"), "{summary}");
+    assert!(fix(&explanation).contains("write its unit behind it"), "{explanation:#?}");
+}

@@ -9,6 +9,7 @@ use super::mistake::{Mistake, contains, is_tool};
 use super::parts::{self, Unit};
 use super::search::{is_fewer, minimise};
 use super::suspects::places_of_words;
+use super::units::relation;
 use super::{CauseKind, Trial};
 use crate::Progress;
 use crate::http::Failure;
@@ -74,13 +75,20 @@ impl Investigation<'_> {
         let text = "Correct this text if it is wrong or out of date. If it is right but about something else, the model \
                     mixes them up: say in the question more exactly what you mean.";
         self.result.quote = parts::quote(&self.chat, &found);
-        self.conclude(
-            CauseKind::Conversation,
-            format!(
-                "The model takes its answer from {names}. With what you expected in that place, it gives a good answer."
-            ),
-            advice(FixKind::Request, text, true),
-        );
+        let taken = "The model takes its answer from";
+        let helps = "With what you expected in that place, it gives a good answer.";
+        let (summary, text) = if let Some(relation) = relation(word, expected) {
+            (
+                format!(
+                    "{taken} {names}. {helps} The number there looks like the same value in another unit: {} and not {}.",
+                    relation.there, relation.wanted
+                ),
+                "Give the value in the unit that the tool or the question uses, or write its unit behind it.",
+            )
+        } else {
+            (format!("{taken} {names}. {helps}"), text)
+        };
+        self.conclude(CauseKind::Conversation, summary, advice(FixKind::Request, text, true));
         Ok(true)
     }
 

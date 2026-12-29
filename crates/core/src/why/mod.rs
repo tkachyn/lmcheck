@@ -36,6 +36,7 @@ pub(crate) mod size;
 mod spoiled;
 mod suspects;
 mod swaps;
+mod units;
 
 use std::collections::BTreeMap;
 use std::time::Instant;

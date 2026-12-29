@@ -243,6 +243,7 @@ impl<'a> Investigation<'a> {
             || self.search_used_field()?
             || self.offer_values()?
             || self.try_suspects()?
+            || self.convert_units()?
             || self.swap_words()?
             || self.search_rules()?
             || self.offer_missing_tool()?
@@ -289,6 +290,7 @@ impl<'a> Investigation<'a> {
             || self.search_used_field()?
             || self.offer_values()?
             || self.try_suspects()?
+            || self.convert_units()?
             || self.swap_words()?
             // Without its type, a number may arrive as it is, but the type is right.
             || (self.is_rounded() && self.compare_with_written()?)

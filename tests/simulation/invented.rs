@@ -85,16 +85,56 @@ use Change::*;
 
 /// What a program can do to a request.
 const REQUEST: [Change; 35] = [
-    DropsRole, KeepsLast, CutsEnd, CutsBeginning, CutsMiddle, CutsWithNotice, EmptiesResults, WritesEmptyObject,
-    WritesObjectName, Masks, WritesOtherCity, LosesLetters, EscapesLetters, DropsMarkedLines, DropsBrackets,
-    KeepsFirstLine, KeepsLastLine, AddsOtherFact, AddsRule, AddsToQuestion, ReplacesRules, ReplacesQuestion,
-    DropsQuestion, JoinsWords, DropsTools, KeepsFewTools, RenamesTool, DropsFields, DropsDescriptions, WritesOtherUnit,
-    ShortensChoice, RenamesField, RenamesSchema, SwapsDescriptions, AddsSimilarTool,
+    DropsRole,
+    KeepsLast,
+    CutsEnd,
+    CutsBeginning,
+    CutsMiddle,
+    CutsWithNotice,
+    EmptiesResults,
+    WritesEmptyObject,
+    WritesObjectName,
+    Masks,
+    WritesOtherCity,
+    LosesLetters,
+    EscapesLetters,
+    DropsMarkedLines,
+    DropsBrackets,
+    KeepsFirstLine,
+    KeepsLastLine,
+    AddsOtherFact,
+    AddsRule,
+    AddsToQuestion,
+    ReplacesRules,
+    ReplacesQuestion,
+    DropsQuestion,
+    JoinsWords,
+    DropsTools,
+    KeepsFewTools,
+    RenamesTool,
+    DropsFields,
+    DropsDescriptions,
+    WritesOtherUnit,
+    ShortensChoice,
+    RenamesField,
+    RenamesSchema,
+    SwapsDescriptions,
+    AddsSimilarTool,
 ];
 const SETTINGS: [Change; 6] = [SetsPenalty, SetsTemperature, SetsBias, SetsUnknownField, SetsStop, SetsLimit];
 const ANSWER: [Change; 12] = [
-    LosesCall, CallAsText, LongerName, MasksArguments, CutsArguments, LosesNumbers, MovesToThoughts, MasksText,
-    CutsText, LosesLettersOfText, ReplacesText, OtherNameOfField,
+    LosesCall,
+    CallAsText,
+    LongerName,
+    MasksArguments,
+    CutsArguments,
+    LosesNumbers,
+    MovesToThoughts,
+    MasksText,
+    CutsText,
+    LosesLettersOfText,
+    ReplacesText,
+    OtherNameOfField,
 ];
 
 type Fault = (Stage, Change);
@@ -110,7 +150,7 @@ fn faults() -> Vec<Fault> {
 fn is_held_back(fault: Fault) -> bool {
     let mut hasher = DefaultHasher::new();
     (format!("{fault:?}"), "held back").hash(&mut hasher);
-    hasher.finish() % 2 == 0
+    hasher.finish().is_multiple_of(2)
 }
 
 const GUESS: &str = "Oslo";
@@ -374,7 +414,8 @@ fn change_request(change: Change, body: &mut Value) {
     if let Some(messages) = body["messages"].as_array_mut() {
         change_messages(change, messages);
     }
-    if let Some(tools) = body.get_mut("tools").and_then(Value::as_array_mut).filter(|tools| !tools.is_empty()) {
+    if let Some(tools) = body.get_mut("tools").and_then(Value::as_array_mut).filter(|tools| !tools.is_empty())
+    {
         change_tools(change, tools);
         if tools.is_empty() {
             body.as_object_mut().unwrap().remove("tools");
@@ -434,7 +475,9 @@ fn change_answer(message: Value) -> Value {
             }
         }
         LosesNumbers if has_call => with(arguments.replace("120", "0")),
-        OtherNameOfField if has_call => with(arguments.replace("\"length\"", "\"Length\"").replace("120", "null")),
+        OtherNameOfField if has_call => {
+            with(arguments.replace("\"length\"", "\"Length\"").replace("120", "null"))
+        }
         MovesToThoughts if !has_call => return json!({"content": "", "reasoning_content": said}),
         MasksText if !has_call => return text(&said.replace(world.city, "[LOCATION]")),
         CutsText if !has_call => return text(&said.chars().take(6).collect::<String>()),
@@ -491,14 +534,18 @@ fn good_request(random: &mut Random, world: &mut World) -> (Value, String) {
     let place = places[random.next(places.len())];
     world.role = texts[place].0;
     let fact = format!("The depot of {name} is in {city}.");
-    let fact = [fact.clone(), format!("- {fact}"), format!("({fact})"), format!("Note: {fact}")][random.next(4)].clone();
+    let fact = [fact.clone(), format!("- {fact}"), format!("({fact})"), format!("Note: {fact}")]
+        [random.next(4)]
+    .clone();
     let line = random.next(texts[place].1.len() + 1);
     texts[place].1.insert(line, fact);
     let messages = texts.iter().enumerate().map(|(index, (role, lines))| match *role {
         "assistant" if lines.is_empty() => json!({"role": role, "content": "", "tool_calls": [{
             "id": format!("call{index}"), "type": "function",
             "function": {"name": "list_0", "arguments": format!("{{\"path\": \"f{index}\"}}")}}]}),
-        "tool" => json!({"role": role, "tool_call_id": format!("call{}", index - 1), "content": lines.join("\n")}),
+        "tool" => {
+            json!({"role": role, "tool_call_id": format!("call{}", index - 1), "content": lines.join("\n")})
+        }
         _ => json!({"role": role, "content": lines.join("\n")}),
     });
     let mut messages: Vec<_> = messages.collect();
@@ -516,7 +563,8 @@ fn good_request(random: &mut Random, world: &mut World) -> (Value, String) {
 
 fn server(world: &World) -> FakeServer {
     let marks = if world.is_known { MARKS } else { &[] };
-    let server = FakeServer { layer, reader, pieces, marks, settings, ..FakeServer::llama_server(template, model) };
+    let server =
+        FakeServer { layer, reader, pieces, marks, settings, ..FakeServer::llama_server(template, model) };
     FakeServer { is_other: world.is_other, ..server }
 }
 
@@ -534,7 +582,11 @@ fn recorded(server: &FakeServer, request: &Value) -> ModelAnswer {
 
 fn has(answer: &ModelAnswer, words: &str) -> bool {
     let calls = answer.calls.iter().any(|call| call.name == words || call.arguments.contains(words));
-    if words == "reserve_van" { answer.calls.iter().any(|call| call.name == words) } else { calls || answer.text.contains(words) }
+    if words == "reserve_van" {
+        answer.calls.iter().any(|call| call.name == words)
+    } else {
+        calls || answer.text.contains(words)
+    }
 }
 
 struct Case {
@@ -598,12 +650,16 @@ fn judge(case: &Case, explanation: &Explanation) -> Verdict {
     let says = |words: &[&str]| words.iter().any(|words| summary.contains(words));
     let is_about_tools = REQUEST[24..].contains(&change);
     let is_setting = SETTINGS.contains(&change);
-    let is_somewhere_between = says(&["between your app and the model", "on the way through the chat API"]);
-    let on_the_way =
-        [CauseKind::NeverArrived, CauseKind::Added, CauseKind::WrongFormat, CauseKind::Ignored].contains(&kind);
+    let is_somewhere_between = kind == CauseKind::OnTheWay || says(&["The fault lies between"]);
+    let on_the_way = [CauseKind::NeverArrived, CauseKind::Added, CauseKind::WrongFormat, CauseKind::Ignored]
+        .contains(&kind);
     match stage {
         Stage::App if is_setting => {
-            if kind == CauseKind::Settings { Verdict::Right } else { Verdict::Wrong }
+            if kind == CauseKind::Settings {
+                Verdict::Right
+            } else {
+                Verdict::Wrong
+            }
         }
         Stage::App if is_about_tools => match kind {
             CauseKind::Tools => Verdict::Right,
@@ -613,7 +669,9 @@ fn judge(case: &Case, explanation: &Explanation) -> Verdict {
         Stage::App if on_the_way || !matches!(kind, CauseKind::Conversation | CauseKind::Rewritten) => {
             Verdict::Wrong
         }
-        Stage::App if says(&["othing in the request", "is missing", "has no question", "not in the request"]) => {
+        Stage::App
+            if says(&["othing in the request", "is missing", "has no question", "not in the request"]) =>
+        {
             Verdict::Right
         }
         Stage::App => {
@@ -649,10 +707,8 @@ fn run(case: &Case) -> (Explanation, Verdict) {
     let options = Options::new("http://127.0.0.1:1").unwrap();
     WORLD.set(Some(case.world.clone()));
     let server = server(&case.world);
-    let session = culp_core::Session {
-        server: None,
-        turns: vec![turn(case.request.clone(), case.answer.clone())],
-    };
+    let session =
+        culp_core::Session { server: None, turns: vec![turn(case.request.clone(), case.answer.clone())] };
     let question = Question { expected: Some(case.expected.clone()), ..default_question() };
     let explanation = explain_with(&server, &options, &session, &question, &|_| {});
     let verdict = judge(case, &explanation);
@@ -678,10 +734,17 @@ fn a_fault_that_nobody_listed_is_not_blamed_on_something_else() {
                 let trials = explanation.trials.iter().map(|one| (&one.change, one.mistakes, one.answers));
                 println!(
                     "CASE {verdict:?} {fault:?} {number} expected {:?} got {:?} {:?} known {} other {} streamed {}\n  {:?}\n  {:?}\n  {:?} {:?} {:?}",
-                    case.expected, case.answer.text, case.answer.calls, case.world.is_known, case.world.is_other,
+                    case.expected,
+                    case.answer.text,
+                    case.answer.calls,
+                    case.world.is_known,
+                    case.world.is_other,
                     case.world.is_streamed,
                     explanation.cause.as_ref().map(|cause| (cause.kind, &cause.summary)),
-                    trials.collect::<Vec<_>>(), explanation.ruled_out, explanation.also, explanation.error,
+                    trials.collect::<Vec<_>>(),
+                    explanation.ruled_out,
+                    explanation.also,
+                    explanation.error,
                 );
             }
         }

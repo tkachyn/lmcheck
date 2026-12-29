@@ -270,6 +270,11 @@
         },
         {
           "type": "string",
+          "const": "on-the-way",
+          "description": "Something between the app and the model changes the request, the settings or the answer. It is certain that it does,\nbut not which of them."
+        },
+        {
+          "type": "string",
           "const": "ignored",
           "description": "The server does not follow a setting with which the app demands a form of the answer, such as JSON."
         },

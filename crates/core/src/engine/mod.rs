@@ -62,6 +62,12 @@ pub(crate) trait Engine {
     /// a tool call or as reasoning. `settings` go to the server as they are.
     fn write(&self, prompt: &str, settings: &Writing) -> Result<Answer<String>, Failure>;
 
+    /// Lets the server read a prompt, and tells how much of it was the same as in what it read last. Nothing if the server
+    /// does not say.
+    fn read(&self, _: &str) -> Result<Option<PromptUse>, Failure> {
+        Ok(None)
+    }
+
     /// How many tokens a prompt has. Nothing if the server cannot count without answering a whole request.
     fn count(&self, prompt: &str) -> Result<Option<u64>, Failure>;
 

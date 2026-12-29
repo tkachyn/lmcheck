@@ -18,6 +18,7 @@ use super::search::is_fewer;
 use super::short::is_long;
 use super::size::{billions, size_in_name};
 use super::suspects::{lines_of_data, outdated_lines};
+use super::trace::{Reading, Writer};
 use super::{Cause, CauseKind, Explanation, Level, MistakeInfo, Progress, Question, Trial};
 use crate::checks::into_first_user_message;
 use crate::engine::{Chat, Engine, Remedy};
@@ -61,6 +62,10 @@ pub(crate) struct Investigation<'a> {
     recorded: Option<ModelAnswer>,
     /// What became of the texts of the request, if the server shows the prompt.
     pub(super) comparison: Option<Comparison>,
+    /// Whether the model reads what the server shows.
+    pub(super) reading: Reading,
+    /// Where the wrong words of the answer come from.
+    pub(super) writer: Writer,
     /// Whether it was measured that the model gets everything.
     has_arrived: bool,
     /// Whether an answer without a tool only repeats what was said before.
@@ -144,6 +149,8 @@ impl<'a> Investigation<'a> {
             earlier,
             recorded,
             comparison: None,
+            reading: Reading::Unknown,
+            writer: Writer::Unknown,
             has_arrived: false,
             is_known: false,
             may_be_undescribed: false,
@@ -395,7 +402,7 @@ impl<'a> Investigation<'a> {
             (Some(sight), Mistake::Lacks(words)) => sight.shows(&self.chat, words)? == Some(false),
             _ => false,
         };
-        let is_changed = sight.as_ref().is_some_and(Sight::is_changed);
+        let mut is_changed = sight.as_ref().is_some_and(Sight::is_changed);
         let arrival = sight.map(|sight| Losses::find(sight, &self.chat)).transpose()?;
         self.comparison = self.compare()?;
         // A text can arrive in part or with other words, so that nothing of it is lost for the account.
@@ -439,6 +446,12 @@ impl<'a> Investigation<'a> {
             return Ok(());
         }
         if self.is_stored()? {
+            return Ok(());
+        }
+        self.trace()?;
+        is_changed |= matches!(self.reading, Reading::Differs(_));
+        self.has_arrived &= !matches!(self.reading, Reading::Differs(_));
+        if self.is_changed_on_the_way_back()? {
             return Ok(());
         }
         match &losses {
@@ -759,7 +772,7 @@ impl<'a> Investigation<'a> {
 
     /// Whether the name of the tool in a call stands for the value of an argument. Then the server has read the call wrongly,
     /// and leaving out that value would only hide it.
-    fn has_mixed_up_name(&mut self) -> Result<bool, Failure> {
+    pub(super) fn has_mixed_up_name(&mut self) -> Result<bool, Failure> {
         let Some(recorded) = self.lab.recorded.as_ref().filter(|_| !self.chat.tools.is_empty()) else {
             return Ok(false);
         };
@@ -1375,7 +1388,7 @@ impl<'a> Investigation<'a> {
     }
 
     /// Reads what the model writes before the server turns it into an answer.
-    fn compare_with_written(&mut self) -> Result<bool, Failure> {
+    pub(super) fn compare_with_written(&mut self) -> Result<bool, Failure> {
         let Some(is_fine) = self.judge_of_text().or_else(|| self.judge_of_calls()) else { return Ok(false) };
         let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
         let added = added_tokens(self.engine, &self.lab, &self.chat)?;
@@ -1403,21 +1416,35 @@ impl<'a> Investigation<'a> {
         if !self.judge(change.to_owned(), counts)? {
             return Ok(false);
         }
-        if let Some(added) = added {
-            let amount = if added > 0 { "more" } else { "fewer" };
-            self.say(Progress::Step("looking for the text that is changed"));
-            let mut changed: Vec<_> = self.find_changed_text()?.into_iter().collect();
-            if changed.is_empty() {
-                changed = self.find_changed_messages()?;
+        let spot = if let Reading::Differs(spot) = &self.reading { Some(spot.clone()) } else { None };
+        if added.is_some() || spot.is_some() {
+            let spot = spot.flatten();
+            let mut changed: Vec<_> = spot.iter().filter_map(|spot| spot.unit.clone()).collect();
+            if spot.is_none() && added.is_some() {
+                self.say(Progress::Step("looking for the text that is changed"));
+                changed = self.find_changed_text()?.into_iter().collect();
+                if changed.is_empty() {
+                    changed = self.find_changed_messages()?;
+                }
             }
             let place = (!changed.is_empty()).then(|| parts::names(&self.chat, &changed));
             self.result.quote = parts::quote(&self.chat, &changed);
-            let verb = if added > 0 { "changes" } else { "shortens" };
+            let verb = if added.is_some_and(|added| added < 0) { "shortens" } else { "changes" };
+            let what = match (&spot, &place) {
+                (Some(spot), _) => format!("the request {}", spot.name),
+                (None, Some(place)) => place.clone(),
+                (None, None) => "the request".to_owned(),
+            };
+            let amount = added.map_or_else(
+                || "The model reads something else from there on".to_owned(),
+                |added| {
+                    let amount = if added > 0 { "more" } else { "fewer" };
+                    format!("The model gets {} tokens {amount} than your app sent", added.unsigned_abs())
+                },
+            );
             let summary = format!(
-                "Something between your app and the model server {verb} {}. The model gets {} tokens {amount} than your \
-                 app sent, and without that change it gives a good answer.",
-                place.as_deref().unwrap_or("the request"),
-                added.unsigned_abs()
+                "Something between your app and the model server {verb} {what}. {amount}, and without that change it gives a \
+                 good answer."
             );
             let text = "Look at the settings of the program between your app and the model server, or connect the app to \
                         the server itself.";
@@ -1455,6 +1482,22 @@ impl<'a> Investigation<'a> {
             if !settings.is_empty() && self.confirm(&settings, CauseKind::Settings, advice)? {
                 return Ok(true);
             }
+        }
+        if self.writer == Writer::Model && self.reading == Reading::Same {
+            // Neither the request nor the answer is changed, so there is only one thing left.
+            self.conclude(
+                CauseKind::Settings,
+                "The model gets the whole request and its answer arrives as it wrote it, but it picks its words with other \
+                 settings than your app asks for. Without them, it gives a good answer to the same prompt."
+                    .to_owned(),
+                advice(
+                    FixKind::Option,
+                    "Look for settings for sampling, such as penalties, a bias or a high temperature, in the options of the \
+                     server and in any program between it and your app.",
+                    false,
+                ),
+            );
+            return Ok(true);
         }
         let (summary, fix) = if is_about_tools && self.has_template_for_other_calls() {
             (
@@ -1501,7 +1544,9 @@ impl<'a> Investigation<'a> {
             )
         };
         let is_vague = !is_about_calls && !self.is_rounded();
-        self.conclude(CauseKind::AnswerChanged, summary.to_owned(), fix);
+        let is_answer = !is_vague || matches!(self.writer, Writer::Way { .. });
+        let kind = if is_answer { CauseKind::AnswerChanged } else { CauseKind::OnTheWay };
+        self.conclude(kind, summary.to_owned(), fix);
         if is_vague {
             // It is certain that the way matters, but not what on it.
             self.is_only_likely();

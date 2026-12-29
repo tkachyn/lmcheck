@@ -51,6 +51,10 @@ pub struct FakeServer {
     pub parameters: u64,
     /// Whether the server leaves out how many tokens it used.
     pub hides_usage: bool,
+    /// Whether the server leaves out the words of the model one by one, and how much of a prompt it knew already.
+    pub is_silent: bool,
+    /// The prompt that the server read last. It knows the beginning of the next one if that is the same.
+    pub known: RefCell<String>,
     /// Whether the model knows simple things.
     pub works: bool,
     /// Answers that a program in front of the server keeps, by the last message of the user.
@@ -89,6 +93,8 @@ impl FakeServer {
             is_nameless: false,
             hides_usage: false,
             parameters: 0,
+            is_silent: false,
+            known: RefCell::default(),
             works: true,
             store: None,
             answers: Cell::new(0),
@@ -132,6 +138,15 @@ impl FakeServer {
                 None => return Ok(prompt),
             }
         }
+    }
+
+    /// Reads a prompt, and tells how many tokens at its beginning are the same as in the last one. The last token is always
+    /// read again.
+    fn reuse(&self, prompt: &str) -> usize {
+        let last = self.known.replace(prompt.to_owned());
+        let same = prompt.char_indices().zip(last.chars()).find(|((_, one), other)| one != other);
+        let end = same.map_or(prompt.len().min(last.len()), |((at, _), _)| at);
+        self.length(&prompt[..end]).min(self.length(prompt).saturating_sub(1))
     }
 
     /// Tokens of a prompt.
@@ -192,7 +207,8 @@ impl FakeServer {
                         &(prompt.clone() + self.quirk + &(self.settings)(&body)),
                         body["seed"].as_u64().unwrap_or(1),
                     );
-                    let count = tokens(&written(&model));
+                    let words = written(&model);
+                    let count = tokens(&words);
                     let mut message = (self.reader)(model);
                     if body["stream"] == true {
                         message = (self.pieces)(message);
@@ -208,8 +224,13 @@ impl FakeServer {
                     let usage = json!({"prompt_tokens": length, "completion_tokens": count});
                     let usage = if self.hides_usage { Value::Null } else { usage };
                     let mut answer = json!({"choices": choices, "usage": usage});
+                    if body["logprobs"] == true && !self.is_silent {
+                        let words = words.split_inclusive(' ').map(|word| json!({"token": word}));
+                        answer["choices"][0]["logprobs"] = json!({"content": words.collect::<Vec<_>>()});
+                    }
                     if !self.is_other && !self.is_ollama {
-                        answer["timings"] = json!({"cache_n": 0, "prompt_n": length, "prompt_ms": 9.5,
+                        let known = if self.is_silent { 0 } else { self.reuse(&prompt) };
+                        answer["timings"] = json!({"cache_n": known, "prompt_n": length - known, "prompt_ms": 9.5,
                             "predicted_n": count, "predicted_ms": 9.5});
                     }
                     (200, answer)
@@ -221,9 +242,13 @@ impl FakeServer {
             }
             "/completion" => {
                 let quirk = if body["repeat_penalty"] == 1.0 { "" } else { self.quirk };
+                let known = if self.is_silent { 0 } else { self.reuse(body["prompt"].as_str().unwrap()) };
+                let length = self.length(body["prompt"].as_str().unwrap());
                 let prompt = body["prompt"].as_str().unwrap().to_owned() + quirk + &(self.settings)(&body);
-                let message = (self.model)(&prompt, body["seed"].as_u64().unwrap());
-                (200, json!({"content": "", "tokens": written(&message).bytes().collect::<Vec<_>>()}))
+                let message = (self.model)(&prompt, body["seed"].as_u64().unwrap_or(1));
+                let timings = json!({"cache_n": known, "prompt_n": length - known});
+                let tokens = written(&message).bytes().collect::<Vec<_>>();
+                (200, json!({"content": "", "tokens": tokens, "timings": timings}))
             }
             "/api/generate" => {
                 let prompt = body["prompt"].as_str().unwrap();

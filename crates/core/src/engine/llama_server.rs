@@ -239,6 +239,18 @@ impl Engine for LlamaServer<'_> {
         Ok(text.map(|text| text.get("content").and_then(Value::as_str).unwrap_or_default().to_owned()))
     }
 
+    fn read(&self, prompt: &str) -> Result<Option<PromptUse>, Failure> {
+        let mut body = json!({"prompt": prompt, "n_predict": 1, "cache_prompt": true, "stream": false});
+        if let (Some(model), Some(body)) = (self.model, body.as_object_mut()) {
+            body.insert("model".into(), json!(model));
+        }
+        let answer = self.post(&Request { uses_model: true, ..Request::post("/completion", body) })?.ok();
+        Ok(answer.and_then(|value| {
+            let tokens = |key: &str| value.pointer(&format!("/timings/{key}"))?.as_u64();
+            Some(PromptUse { reused: tokens("cache_n")?, read: tokens("prompt_n")? })
+        }))
+    }
+
     fn text_of_token(&self, token: u64) -> Result<Option<String>, Failure> {
         let mut body = json!({"tokens": [token]});
         if let (Some(model), Some(body)) = (self.model, body.as_object_mut()) {

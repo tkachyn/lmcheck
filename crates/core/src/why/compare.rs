@@ -11,8 +11,9 @@ use serde_json::json;
 
 use super::investigation::Investigation;
 use super::mistake::Mistake;
-use super::parts;
+use super::parts::{self, Unit};
 use super::search::{is_fewer, minimise};
+use super::trace::Spot;
 use super::{CauseKind, Progress};
 use crate::account::{Owner, Role, Stand, with_stands};
 use crate::engine::{Chat, Remedy};
@@ -179,6 +180,50 @@ impl Comparison {
         prompt
     }
 
+    /// What a place in the real prompt belongs to.
+    pub fn spot(&self, chat: &Chat, at: usize) -> Option<Spot> {
+        let mut start = 0;
+        let mut last = None;
+        for piece in &self.pieces {
+            let (length, stand) = match piece {
+                Piece::Own(text) => (text.len(), None),
+                Piece::Text { stand, written } => (written.as_ref()?.len(), self.stands.get(*stand)),
+            };
+            let end = start + length;
+            if let Some(stand) = stand {
+                let is_long =
+                    matches!(stand.owner, Owner::Message(_)) && stand.text.trim().lines().count() > 2;
+                if at < end {
+                    if at < start {
+                        return Some(Spot::new(format!("before {}", name(chat, &stand.owner)), None));
+                    }
+                    let Owner::Message(index) = stand.owner else {
+                        return Some(Spot::new(format!("in {}", name(chat, &stand.owner)), None));
+                    };
+                    let before = match piece {
+                        Piece::Text { written: Some(written), .. } => {
+                            written.get(..at - start).unwrap_or_default()
+                        }
+                        _ => "",
+                    };
+                    let line = before.matches('\n').count().max(before.matches("\\n").count());
+                    let unit =
+                        if is_long { Unit::Lines(index, line, line + 1) } else { Unit::Message(index) };
+                    let name = parts::names(chat, std::slice::from_ref(&unit));
+                    return Some(Spot::new(format!("in {name}"), Some(unit)));
+                }
+                last = Some(&stand.owner);
+            }
+            if at == end && stand.is_some() {
+                break;
+            }
+            start = end;
+        }
+        let last = last?;
+        let unit = if let Owner::Message(index) = last { Some(Unit::Message(*index)) } else { None };
+        Some(Spot::new(format!("after the end of {}", name(chat, last)), unit))
+    }
+
     /// What became of a text.
     fn written(&self, chosen: usize) -> Option<&str> {
         self.pieces.iter().find_map(|piece| match piece {
@@ -227,7 +272,9 @@ fn name(chat: &Chat, owner: &Owner) -> String {
         Owner::ToolName(index) => format!("the name of {}", tool(*index)),
         Owner::Tool(index, part) => match part.role {
             Role::ToolDescription => format!("the description of {}", tool(*index)),
-            Role::FieldName(_) => format!("the name of the field {} of {}", clean(&part.field, 60), tool(*index)),
+            Role::FieldName(_) => {
+                format!("the name of the field {} of {}", clean(&part.field, 60), tool(*index))
+            }
             Role::AllowedValue => {
                 format!("the values that {} of {} allows", clean(&part.field, 60), tool(*index))
             }
@@ -272,11 +319,9 @@ impl Investigation<'_> {
         }
         let helps = |search: &Self, chosen: &[usize]| {
             let mended = comparison.mended(chosen);
-            search
-                .lab
-                .may_help_with("With some texts as the app sent them", &|seed| {
-                    search.writes_badly(&mended, seed, &is_fine)
-                })
+            search.lab.may_help_with("With some texts as the app sent them", &|seed| {
+                search.writes_badly(&mended, seed, &is_fine)
+            })
         };
         let change = "With every text as your app sent it";
         let mended = comparison.mended(&comparison.changed);
@@ -319,7 +364,9 @@ impl Investigation<'_> {
         let how = match (sent, written) {
             (Some(_), Some("")) => " Nothing of it is left.",
             (Some(sent), Some(written)) if sent.starts_with(written.trim()) => " The end of it is missing.",
-            (Some(sent), Some(written)) if sent.ends_with(written.trim()) => " The beginning of it is missing.",
+            (Some(sent), Some(written)) if sent.ends_with(written.trim()) => {
+                " The beginning of it is missing."
+            }
             (Some(sent), Some(written)) if written.contains("\\u") && !sent.contains("\\u") => {
                 " Letters outside of plain English become codes such as \\u811a there."
             }
@@ -331,10 +378,28 @@ impl Investigation<'_> {
             let written = if written.is_empty() { "nothing".to_owned() } else { clean(&written, 90) };
             self.result.quote = Some(format!("{} became {written}", clean(&sent, 90)));
         }
-        let summary = format!(
-            "The server changes {what} when it writes the conversation for the model.{how} With every text as your app sent \
-             it, the model gives a good answer."
-        );
+        let is_about_calls = found.iter().filter_map(|stand| comparison.stands.get(*stand));
+        let is_about_calls = is_about_calls.clone().all(|stand| matches!(stand.owner, Owner::Call(_)));
+        let is_replaced = !is_about_calls
+            && matches!(&self.lab.mistake, Mistake::Lacks(words) if found.len() == 1
+                && comparison.loses(words) == found.first().copied()
+                && how.is_empty());
+        let summary = if is_replaced {
+            format!(
+                "The words that you expected are in {what}, but the model gets something else in their place. The server \
+                 replaces them when it writes the conversation for the model."
+            )
+        } else if is_about_calls {
+            format!(
+                "The server changes earlier calls when it writes them into the prompt, and the model imitates that. It is \
+                 about {what}.{how}"
+            )
+        } else {
+            format!(
+                "The server changes {what} when it writes the conversation for the model.{how} With every text as your \
+                 app sent it, the model gives a good answer."
+            )
+        };
         self.conclude(CauseKind::NeverArrived, summary, self.engine.fix(&Remedy::CorrectTemplate));
     }
 }
@@ -364,7 +429,11 @@ mod tests {
     /// Writes a request, with every text of a message changed like this.
     fn write(chat: &Chat, change: fn(&str) -> String) -> String {
         let messages = chat.messages.iter().map(|message| {
-            format!("<{}>\n{}\n", message["role"].as_str().unwrap(), change(message["content"].as_str().unwrap()))
+            format!(
+                "<{}>\n{}\n",
+                message["role"].as_str().unwrap(),
+                change(message["content"].as_str().unwrap())
+            )
         });
         format!("{}\n{}<answer>", json!(chat.tools), messages.collect::<String>())
     }
@@ -376,7 +445,9 @@ mod tests {
 
     #[test]
     fn a_text_in_another_form_is_the_same() {
-        for change in [str::to_owned, |text: &str| text.trim().to_owned(), |text: &str| json!(text).to_string()] {
+        for change in
+            [str::to_owned, |text: &str| text.trim().to_owned(), |text: &str| json!(text).to_string()]
+        {
             let comparison = compare(change);
             assert!(comparison.is_empty() && !comparison.is_rough);
         }

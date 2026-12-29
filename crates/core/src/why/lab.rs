@@ -111,13 +111,7 @@ impl<'a> Lab<'a> {
 
     /// Lets the model answer once.
     pub fn answer(&self, chat: &Chat, seed: u32) -> Result<ModelAnswer, Failure> {
-        if self.is_numbered {
-            self.answer_as_it_is(&Self::numbered(chat, seed), seed, self.streams)
-        } else if self.varies {
-            self.answer_as_it_is(&with_variation(chat, seed), seed, self.streams)
-        } else {
-            self.answer_as_it_is(chat, seed, self.streams)
-        }
+        self.answer_as_it_is(&self.attempt(chat, seed), seed, self.streams)
     }
 
     fn answer_as_it_is(&self, chat: &Chat, seed: u32, streams: bool) -> Result<ModelAnswer, Failure> {
@@ -171,6 +165,36 @@ impl<'a> Lab<'a> {
         self.limit(&mut chat, 1);
         // In pieces, servers often leave out how long the prompt was.
         self.answer_as_it_is(&chat, 1, false)
+    }
+
+    /// The request of an attempt, with whatever makes it different from the others.
+    pub fn attempt(&self, chat: &Chat, seed: u32) -> Chat {
+        if self.is_numbered {
+            Self::numbered(chat, seed)
+        } else if self.varies {
+            with_variation(chat, seed)
+        } else {
+            chat.clone()
+        }
+    }
+
+    /// One more answer to a request that is sent as it is, and what the server tells about it by the way. Nothing if it
+    /// refuses the request.
+    pub fn told(&self, chat: &Chat, seed: u32) -> Result<Option<Told>, Failure> {
+        let mut chat = chat.clone();
+        if !self.is_native() {
+            chat.extra.insert("logprobs".into(), json!(true));
+        }
+        let request = Request { uses_model: true, ..self.request(&chat, seed, false) };
+        let reply = self.transport.send(&request)?;
+        let answer = reply_of(reply.status, &reply.body).filter(|answer| answer.refusal.is_none());
+        let details = serde_json::from_slice::<Value>(&reply.body).ok();
+        let Some((answer, details)) = answer.zip(details) else { return Ok(None) };
+        let known = details
+            .pointer("/timings/cache_n")
+            .or_else(|| details.pointer("/usage/prompt_tokens_details/cached_tokens"))
+            .and_then(Value::as_u64);
+        Ok(Some(Told { written: written(&details), known: known.zip(answer.prompt_tokens), answer }))
     }
 
     /// Allows this many tokens for the answer.
@@ -514,6 +538,30 @@ impl<'a> Lab<'a> {
         }
         Ok(good > 0)
     }
+}
+
+/// An answer, and what the server tells about its work.
+pub(crate) struct Told {
+    pub answer: ModelAnswer,
+    /// The tokens of the model, before anything was read into them.
+    pub written: Option<String>,
+    /// How many tokens of the prompt the server knew already, and how many it has.
+    pub known: Option<(u64, u64)>,
+}
+
+fn written(details: &Value) -> Option<String> {
+    let tokens = details.pointer("/choices/0/logprobs/content")?.as_array()?;
+    let mut written = Vec::new();
+    for token in tokens {
+        // One letter can be spread over several tokens.
+        if let Some(bytes) = token.get("bytes").and_then(Value::as_array) {
+            let bytes = bytes.iter().filter_map(Value::as_u64);
+            written.extend(bytes.filter_map(|byte| u8::try_from(byte).ok()));
+        } else {
+            written.extend_from_slice(token.get("token")?.as_str()?.as_bytes());
+        }
+    }
+    (!written.is_empty()).then(|| String::from_utf8_lossy(&written).into_owned())
 }
 
 /// Ollama's own API does it unless the app says no.

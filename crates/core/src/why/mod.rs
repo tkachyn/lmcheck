@@ -42,6 +42,7 @@ pub(crate) mod size;
 mod spoiled;
 mod suspects;
 mod swaps;
+mod trace;
 mod units;
 
 use std::collections::BTreeMap;
@@ -185,6 +186,7 @@ impl Cause {
             | CauseKind::Stored
             | CauseKind::Ignored => Level::Proven,
             CauseKind::Settings
+            | CauseKind::OnTheWay
             | CauseKind::Rewritten
             | CauseKind::Added
             | CauseKind::WrongFormat
@@ -214,6 +216,9 @@ pub enum CauseKind {
     Stored,
     /// The model wrote something else than the app received.
     AnswerChanged,
+    /// Something between the app and the model changes the request, the settings or the answer. It is certain that it does,
+    /// but not which of them.
+    OnTheWay,
     /// The server does not follow a setting with which the app demands a form of the answer, such as JSON.
     Ignored,
     /// A setting that the app sends leads to the mistake.

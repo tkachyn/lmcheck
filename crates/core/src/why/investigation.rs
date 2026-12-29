@@ -432,6 +432,7 @@ impl<'a> Investigation<'a> {
             || self.restore_letters()?
             || self.fill_placeholder()?
             || self.has_empty_part()?
+            || self.look_first()?
             || self.search_short_copy()?
         {
             return Ok(());
@@ -775,6 +776,13 @@ impl<'a> Investigation<'a> {
         };
         self.lab.mistake = match (&self.question.wrong, &self.question.expected) {
             _ if recorded.refusal.is_some() => Mistake::Refused,
+            // The marks of a call are not what is wrong with it.
+            (Some(words), None) if CALL_MARKS.iter().any(|mark| words.trim().starts_with(mark)) => {
+                match Mistake::in_answer(&recorded, &self.chat) {
+                    Mistake::CallWithoutTools => Mistake::CallWithoutTools,
+                    _ => Mistake::unwanted(words, Some(&recorded)),
+                }
+            }
             (Some(words), None) => Mistake::unwanted(words, Some(&recorded)),
             // Words that are there, but in a call that arrived as text, are not what is wrong.
             (_, Some(words)) => match Mistake::in_answer(&recorded, &self.chat) {
@@ -1104,7 +1112,7 @@ impl<'a> Investigation<'a> {
 
     /// Whether the answer is good if the server sends it as a whole. Reading a tool call while it is being written is where
     /// servers make the most mistakes.
-    fn is_spoiled_in_pieces(&mut self) -> Result<bool, Failure> {
+    pub(super) fn is_spoiled_in_pieces(&mut self) -> Result<bool, Failure> {
         if !self.lab.streams {
             return Ok(false);
         }
@@ -1426,7 +1434,12 @@ impl<'a> Investigation<'a> {
                 ),
             )
         };
+        let is_vague = !is_about_calls && !self.is_rounded();
         self.conclude(CauseKind::AnswerChanged, summary.to_owned(), fix);
+        if is_vague {
+            // It is certain that the way matters, but not what on it.
+            self.is_only_likely();
+        }
         Ok(true)
     }
 

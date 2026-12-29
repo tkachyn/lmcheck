@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::CauseKind;
+use super::first_look::without_empty_texts;
 use super::investigation::{Investigation, advice};
 use super::mistake::{Mistake, is_tool};
 use super::parts::{self, REASONING, Unit};
@@ -103,19 +104,7 @@ impl Investigation<'_> {
 
     /// Sends no text with earlier calls instead of an empty one, which some templates write into the prompt.
     pub(super) fn try_without_empty_texts(&mut self) -> Result<bool, Failure> {
-        let mut chat = self.chat.clone();
-        for message in &mut chat.messages {
-            let is_empty = message.get("content").and_then(Value::as_str) == Some("");
-            if is_empty
-                && message.get("tool_calls").is_some_and(Value::is_array)
-                && let Some(fields) = message.as_object_mut()
-            {
-                fields.insert("content".to_owned(), Value::Null);
-            }
-        }
-        if chat.messages == self.chat.messages {
-            return Ok(false);
-        }
+        let Some(chat) = without_empty_texts(&self.chat) else { return Ok(false) };
         let is_about_calls =
             matches!(self.lab.mistake, Mistake::CallAsText(_) | Mistake::NoTool | Mistake::Empty);
         let is_same = match (self.engine.render(&self.chat)?, self.engine.render(&chat)?) {

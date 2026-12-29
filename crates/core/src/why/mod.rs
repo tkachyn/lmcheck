@@ -11,6 +11,7 @@ mod edits;
 mod endless;
 mod experiments;
 mod facts;
+mod first_look;
 mod formats;
 mod garbled;
 mod history;

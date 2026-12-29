@@ -28,7 +28,7 @@ const FAILURES: [&str; 14] = [
 ];
 
 /// Words that say that a call worked.
-const SUCCESSES: [&str; 11] = [
+pub(super) const SUCCESSES: [&str; 11] = [
     "success", "saved", "done", "written", "wrote", "created", "updated", "deleted", "sent", "complete",
     "finished",
 ];
@@ -128,12 +128,12 @@ fn last_result_of(chat: &Chat, tool: &str) -> Option<usize> {
     found.find(|(place, (_, message))| is_of_tool(message, *place)).map(|(_, (index, _))| *index)
 }
 
-fn says_failure(text: &str) -> bool {
+pub(super) fn says_failure(text: &str) -> bool {
     has_word(text, &FAILURES)
 }
 
 /// Whether the beginning of a text has one of these words.
-fn has_word(text: &str, words: &[&str]) -> bool {
+pub(super) fn has_word(text: &str, words: &[&str]) -> bool {
     let start = text.chars().take(300).collect::<String>().to_lowercase();
     words.iter().any(|word| start.contains(word))
 }

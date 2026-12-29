@@ -54,6 +54,8 @@ pub(crate) enum Problem {
     Missing(String),
     WrongType(String),
     NotAllowed(String),
+    /// The text of this field has the names of others in it, and these are missing.
+    Swallowed(String, Vec<String>),
 }
 
 impl Mistake {
@@ -208,6 +210,9 @@ impl Mistake {
                     }
                     Problem::NotAllowed(field) => {
                         format!("called {tool} with a value that {} does not allow", name(field))
+                    }
+                    Problem::Swallowed(field, _) => {
+                        format!("called {tool} with other fields inside the text of {}", name(field))
                     }
                 }
             }
@@ -372,7 +377,11 @@ fn wrong_call(call: &Call, chat: &Chat) -> Option<Mistake> {
     let times = steps.take_while(|calls| was_made(calls)).count();
     let is_second_try = times == 1 && has_failed(chat);
     let is_repeated = times > 0 && !is_second_try && !can_change(&call.name, chat);
-    is_repeated.then(|| Mistake::Repeated(call.clone()))
+    if is_repeated {
+        return Some(Mistake::Repeated(call.clone()));
+    }
+    let (field, others) = swallowed(schema(tool)?, &arguments, chat)?;
+    bad(Problem::Swallowed(field, others))
 }
 
 /// The last results in small letters, except for long ones: these are files or pages, in which a single word means nothing.
@@ -464,6 +473,34 @@ pub(super) fn problem(schema: &Value, value: &Value, field: &str) -> Option<Prob
     value.as_array()?.iter().find_map(|item| problem(items, item, &format!("{}[]", name())))
 }
 
+/// The field whose text goes on with other fields of the same tool, such as "Lamp, location: hall, priority: high", and the
+/// names of these.
+fn swallowed(schema: &Value, arguments: &Value, chat: &Chat) -> Option<(String, Vec<String>)> {
+    let (known, given) = (schema.get("properties")?.as_object()?, arguments.as_object()?);
+    let said: Vec<_> = chat.messages.iter().filter_map(text_of).collect();
+    // A search or an address can have such names in it as well, but not in a list with commas.
+    let is_field = |text: &str, name: &str, at: usize| {
+        let before = text.get(..at).unwrap_or_default().trim_end_matches([' ', '"', '\'']);
+        let after = text.get(at + name.len()..).unwrap_or_default().trim_start_matches(['"', '\'']);
+        let is_set = after.strip_prefix([':', '=']).is_some_and(|rest| rest.starts_with([' ', '"', '\'']));
+        // What somebody wrote like this may stay like this.
+        let piece: String =
+            text.get(at..).unwrap_or_default().chars().take(name.chars().count() + 8).collect();
+        before.ends_with([',', ';']) && is_set && !said.iter().any(|text| text.contains(&piece))
+    };
+    // A text of several lines can be a file or a form that somebody sent.
+    let texts = given.iter().filter_map(|(field, value)| Some((field, value.as_str()?)));
+    let mut texts = texts.filter(|(_, text)| {
+        !text.contains('\n') && !serde_json::from_str::<Value>(text).is_ok_and(|value| !value.is_string())
+    });
+    texts.find_map(|(field, text)| {
+        let missing = known.keys().filter(|name| !given.contains_key(*name));
+        let others = missing.filter(|name| text.match_indices(*name).any(|(at, _)| is_field(text, name, at)));
+        let others: Vec<_> = others.cloned().collect();
+        (others.len() >= 2).then(|| (field.clone(), others))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -508,6 +545,27 @@ mod tests {
             problem_of("{\"path\": \"x\", \"edits\": [{}]}"),
             Some(Problem::Missing("edits[].old".to_owned()))
         );
+    }
+
+    #[test]
+    fn sees_fields_inside_the_text_of_another_one() {
+        let schema = json!({"properties": {"title": {}, "place": {}, "priority": {}}});
+        let swallowed = |title: &str| {
+            let chat = Chat {
+                messages: vec![json!({"role": "user", "content": "a, place: b, priority: c"})],
+                ..chat()
+            };
+            super::swallowed(&schema, &json!({"title": title}), &chat)
+        };
+        let others = vec!["place".to_owned(), "priority".to_owned()];
+        assert_eq!(swallowed("Lamp, place: hall, priority: high"), Some(("title".to_owned(), others)));
+        assert_eq!(swallowed("Lamp, place: hall"), None);
+        assert_eq!(swallowed("The place has no priority"), None);
+        assert_eq!(swallowed("Form\nplace: hall\npriority: high"), None);
+        assert_eq!(swallowed("is:open place:hall priority:high"), None);
+        assert_eq!(swallowed("https://a.b/c?place=1&priority=2"), None);
+        assert_eq!(swallowed("{\"a\": 1, \"place\": \"b\", \"priority\": 1}"), None);
+        assert_eq!(swallowed("Send a, place: b, priority: c"), None);
     }
 
     #[test]

@@ -418,6 +418,8 @@ impl Investigation<'_> {
     /// For a long conversation: finds the cause in a copy that is quickly read, and tries the same change in all of it.
     pub(super) fn search_short_copy(&mut self) -> Result<bool, Failure> {
         const ANSWERS: u32 = 3;
+        /// The whole conversation needs the rest of the time.
+        const COPIES: u32 = 2;
         let all = letters(&self.chat);
         if self.is_copy
             || all < LONG
@@ -427,7 +429,8 @@ impl Investigation<'_> {
             return Ok(false);
         }
         let mut size = FIRST;
-        while size * 5 < all * 3 {
+        let mut searched = 0;
+        while searched < COPIES && size * 5 < all * 3 {
             let recorded = self.lab.recorded.clone();
             let Some(short) = shortened(&self.chat, recorded.as_ref(), self.question, size) else {
                 return Ok(false);
@@ -452,6 +455,9 @@ impl Investigation<'_> {
             if self.search_copy(&short)? {
                 return Ok(true);
             }
+            searched += 1;
+            // One that is only a little longer would show the same.
+            size *= 2;
         }
         Ok(false)
     }

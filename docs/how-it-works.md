@@ -124,7 +124,7 @@ the model is unsure and happened to be wrong.
 
 The model has to answer many times. The number of answers is between about 10, if something was lost, and 100. With a
 model that answers in 2 seconds that is between half a minute and a few minutes. The search stops after 15 minutes, or
-after `--minutes`, and shows what it knows by then.
+after `--minutes`, and shows what it knows by then. `culp why --continue` goes on from there, also after Ctrl-C.
 
 ## What is stored
 
@@ -133,7 +133,11 @@ Linux, `~/Library/Application Support/culp/` on macOS and `%LOCALAPPDATA%\culp\`
 conversation, so also the files that your agent has read. On Linux and macOS only your account can read it. Keys and other
 headers are not kept. The next recording replaces it; delete it at any time.
 
-Next to it are the last result of `culp why`, for `culp report`, and the last corrected chat template or
+In the same folder, `search.jsonl` keeps the answers of the model during a search, so that a search that was stopped can go on. A
+search that finishes deletes it, and a new one replaces it. `tries.jsonl` does the same for `culp try`, until it is used
+for another session.
+
+The folder also has the last result of `culp why`, for `culp report`, and the last corrected chat template or
 Modelfile if there was one.
 
 culp talks only to the server that you name. The recorder listens on this computer only.

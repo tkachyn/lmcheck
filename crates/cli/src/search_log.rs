@@ -34,12 +34,18 @@ pub struct SearchLog {
 }
 
 impl SearchLog {
-    /// `number` is the answer that is looked at.
-    pub fn new(session: &Session, number: usize, arguments: &WhyArguments, terminal: Terminal) -> Self {
+    /// `number` is the answer that is looked at, and `known` says how many answers an earlier search left.
+    pub fn new(
+        session: &Session,
+        number: usize,
+        arguments: &WhyArguments,
+        known: usize,
+        terminal: Terminal,
+    ) -> Self {
         let turn = session.turns.get(number - 1);
         let intro = chosen(session, number, terminal.width)
             + "\n"
-            + &announce(turn, arguments.minutes(), terminal.width);
+            + &announce(turn, arguments.minutes(), known, terminal.width);
         Self {
             width: terminal.width,
             column: Cell::new(0),
@@ -127,7 +133,7 @@ impl SearchLog {
 }
 
 /// Says how long it can take to get answers like this one.
-fn announce(turn: Option<&Turn>, minutes: u64, width: usize) -> String {
+fn announce(turn: Option<&Turn>, minutes: u64, known: usize, width: usize) -> String {
     let took_ms = turn.map_or(0, |turn| turn.duration_ms);
     // A server keeps the beginning of the last prompt, so it does not have to read all of it again.
     let pace = turn.and_then(|turn| turn.answer.as_ref()?.pace);
@@ -135,13 +141,21 @@ fn announce(turn: Option<&Turn>, minutes: u64, width: usize) -> String {
     let mut page = Page::new(width);
     let took = if took_ms > 0 { format!(", which took {} before", seconds(took_ms)) } else { String::new() };
     let plural = if minutes == 1 { "" } else { "s" };
-    let text = format!(
-        "Now the model has to answer this request again and again{took}. The search stops after {minutes} \
-         minute{plural} at the latest."
-    );
+    let text = if known > 0 {
+        let s = if known == 1 { "" } else { "s" };
+        format!(
+            "The search goes on with the {known} answer{s} from before, and stops after {minutes} more minute{plural} \
+             at the latest."
+        )
+    } else {
+        format!(
+            "Now the model has to answer this request again and again{took}. The search stops after {minutes} \
+             minute{plural} at the latest."
+        )
+    };
     page.text(&[(PLAIN, &text)]);
     let answers = (minutes * 60_000).checked_div(again_ms).unwrap_or(u64::MAX);
-    if answers < ENOUGH_ANSWERS {
+    if known == 0 && answers < ENOUGH_ANSWERS {
         let text = format!(
             "That is time for about {answers} more answers. A search can need more than that: --minutes {}",
             (again_ms * MANY_ANSWERS).div_ceil(60_000)

@@ -68,7 +68,8 @@ culp why 3 --expected read       # answer 3 should have used the tool read
 culp why 3 --wrong write         # answer 3 should not have used the tool write
 ```
 
-`culp why --list` shows every answer of a long session with its number.
+`culp why --list` shows every answer of a long session with its number. A search that ran out of time or was stopped goes
+on with `culp why --continue`.
 
 `culp report` prints the last result as Markdown for a bug report: the cause, how it is known, the model, the server,
 the settings and the counts, but nothing of the conversation. [An example](docs/apps.md#a-result-for-a-bug-report)

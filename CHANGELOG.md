@@ -9,6 +9,7 @@
 - `culp why` finds the cause of a wrong answer in a recorded session: it repeats the request, compares it with what the
   model received, leaves out parts until the mistake goes away, and tries a fix. On a terminal it shows every answer of
   the search. The result is also available as JSON with a schema.
+- `culp why --continue` goes on with a search that ran out of time or was stopped, with the answers that it already has.
 - `culp try` tests an idea of a person or a coding agent about the cause: a change to the request, with controls that show
   whether the change only gives the answer away. `culp show` lists the parts that can be changed.
 - `culp why --wrong` also finds a word that is joined to another one, as in "plumberassistant".

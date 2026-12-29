@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use crate::arguments::{Format, ShowArguments, TryArguments, read_text};
 use crate::output;
 use crate::page::{FAULT, GOOD, PLAIN, Page, STRONG};
-use crate::remembered::Remembered;
+use crate::remembered::{Remembered, number_of};
 use crate::session::last_session;
 use crate::terminal::Terminal;
 use crate::why::{decode, read, write_trials};
@@ -58,7 +58,8 @@ pub fn run(arguments: &TryArguments, terminal: Terminal) -> Result<(String, bool
     let limit = arguments.limit(terminal.is_terminal);
     let bytes = std::fs::read(&path).unwrap_or_default();
     let store = last_session()?.with_file_name("tries.jsonl");
-    let mut server = Remembered::open(&store, &bytes, &options, limit)?;
+    let first = format!("{{\"culp_tries\":\"{}-{:x}\"}}", culp_core::VERSION, number_of(&bytes));
+    let mut server = Remembered::open(&store, &first, &options, limit)?;
     let question = arguments.question();
     let name = format!("{:?} {:?} {:?} {:?}", idea.edits, question.turn, question.wrong, question.expected);
     idea.number = u32::try_from(server.position(&name)).unwrap_or(u32::MAX);

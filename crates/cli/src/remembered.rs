@@ -1,8 +1,8 @@
-//! Keeps the answers of the model to the ideas about one session, so that a command that ran out of time can go on where
-//! it stopped, and every idea is compared with the same answers to the recorded request.
+//! Keeps the answers of the model, so that a command that ran out of time or was stopped can go on where it was, and every
+//! idea about a session is compared with the same answers to the recorded request.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
@@ -27,7 +27,9 @@ pub struct Remembered {
     server: HttpTransport,
     /// What the server says about itself. After a restart with other settings, old answers are of no use.
     state: RefCell<DefaultHasher>,
-    answers: HashMap<u64, Reply>,
+    /// What earlier commands got for each request, in this order. The same request can have several answers, and a search
+    /// that asks once more wants another one.
+    answers: RefCell<HashMap<u64, VecDeque<Reply>>>,
     ideas: Vec<u64>,
     file: RefCell<File>,
     started: Instant,
@@ -35,32 +37,29 @@ pub struct Remembered {
     last: Cell<Option<Duration>>,
 }
 
-fn number_of(value: impl Hash) -> u64 {
+/// The same for the same value, in every run of this version.
+pub fn number_of(value: impl Hash) -> u64 {
     let mut hasher = DefaultHasher::new();
     value.hash(&mut hasher);
     hasher.finish()
 }
 
 impl Remembered {
-    /// Continues the file at `path` if it belongs to the same session, and begins a new one otherwise. After `limit`, no
-    /// other answer is asked for.
-    pub fn open(
-        path: &Path,
-        session: &[u8],
-        options: &Options,
-        limit: Duration,
-    ) -> Result<Self, InvalidOption> {
-        let first = format!("{{\"culp_tries\":\"{}-{:x}\"}}", culp_core::VERSION, number_of(session));
+    /// Continues the file at `path` if `first` is its first line, and begins a new one with this line otherwise. After
+    /// `limit`, no other answer is asked for.
+    pub fn open(path: &Path, first: &str, options: &Options, limit: Duration) -> Result<Self, InvalidOption> {
         let text = std::fs::read_to_string(path).unwrap_or_default();
-        let (mut answers, mut ideas) = (HashMap::new(), Vec::new());
-        let is_same = text.lines().next() == Some(&first);
+        let mut answers: HashMap<_, VecDeque<_>> = HashMap::new();
+        let mut ideas = Vec::new();
+        let is_same = text.lines().next() == Some(first);
         // The last line can be incomplete if the program was stopped.
         let entries = text.lines().skip(1).filter(|_| is_same);
         for entry in entries.filter_map(|line| serde_json::from_str(line).ok()) {
             match entry {
                 Entry::Idea { idea } => ideas.push(idea),
                 Entry::Answer { request, status, body } => {
-                    _ = answers.insert(request, Reply { status, server: None, body: body.into_bytes() });
+                    let reply = Reply { status, server: None, body: body.into_bytes() };
+                    answers.entry(request).or_default().push_back(reply);
                 }
             }
         }
@@ -71,11 +70,11 @@ impl Remembered {
             create_private(path)?
         };
         // Also ends a line that is incomplete.
-        writeln!(file, "{}", if is_same { "" } else { &first }).map_err(failed)?;
+        writeln!(file, "{}", if is_same { "" } else { first }).map_err(failed)?;
         Ok(Self {
             server: HttpTransport::new(options),
             state: RefCell::new(DefaultHasher::new()),
-            answers,
+            answers: RefCell::new(answers),
             ideas,
             file: RefCell::new(file),
             started: Instant::now(),
@@ -93,6 +92,16 @@ impl Remembered {
         self.ideas.push(idea);
         self.keep(&Entry::Idea { idea });
         self.ideas.len() - 1
+    }
+
+    /// How many answers an earlier command left.
+    pub fn answers(&self) -> usize {
+        self.answers.borrow().values().map(VecDeque::len).sum()
+    }
+
+    /// Whether another command could go on from here.
+    pub fn has_begun(&self) -> bool {
+        self.last.get().is_some()
     }
 
     pub fn ideas(&self) -> usize {
@@ -134,8 +143,8 @@ impl Transport for Remembered {
             return Ok(reply);
         }
         let number = number_of((self.state.borrow().finish(), &request.path, &body));
-        if let Some(reply) = self.answers.get(&number) {
-            return Ok(reply.clone());
+        if let Some(reply) = self.answers.borrow_mut().get_mut(&number).and_then(VecDeque::pop_front) {
+            return Ok(reply);
         }
         if self.is_late() {
             return Err(Failure { code: ErrorCode::Timeout, message: "the time is over".to_owned() });

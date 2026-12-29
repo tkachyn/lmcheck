@@ -12,7 +12,9 @@ use serde_json::Value;
 
 use crate::app::in_shell;
 use crate::page::{FAULT, STRONG};
+use crate::session::Reply;
 use crate::text::is_this_computer;
+use crate::why::Search;
 
 const API_KEY_VARIABLE: &str = "CULP_API_KEY";
 const DEFAULT_RUNS: u32 = 5;
@@ -59,6 +61,9 @@ It sends the same request to the server again to see how often the answer is
 wrong. Then it changes one thing at a time and counts again. This can take
 minutes, because the model has to answer many times. Nothing on the server is
 changed.
+
+A search that was stopped or ran out of time goes on with culp why --continue.
+After a change to the server, start a new one instead.
 
 \u{1b}[1mExit codes:\u{1b}[0m
   0  finished
@@ -316,7 +321,7 @@ pub struct RecordArguments {
     help: Option<bool>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct WhyArguments {
     /// Number of the answer, as culp record shows it [default: the first that is visibly wrong after your last question]
     answer: Option<PathBuf>,
@@ -335,6 +340,10 @@ pub struct WhyArguments {
     /// Words that should be in the answer, such as the name of a tool
     #[arg(long, value_name = "WORDS", value_parser = NonEmptyStringValueParser::new())]
     expected: Option<String>,
+
+    /// Go on with the last search if it was stopped or ran out of time
+    #[arg(long = "continue", conflicts_with_all = ["answer", "session", "turn", "wrong", "expected", "list", "runs", "server"])]
+    pub goes_on: bool,
 
     /// Show every answer of the session with its number, and exit
     #[arg(long, conflicts_with_all = ["wrong", "expected", "turn", "format"])]
@@ -437,6 +446,7 @@ impl WhyArguments {
             turn: None,
             wrong: None,
             expected: None,
+            goes_on: false,
             list: false,
             verbose: false,
             runs: DEFAULT_RUNS,
@@ -471,6 +481,23 @@ impl WhyArguments {
         let mut options = options_for(self.server.as_deref(), recorded)?;
         options.time_limit = Duration::from_secs(self.minutes * 60);
         Ok(options)
+    }
+
+    /// Everything that decides which requests a search sends, except for the session.
+    pub fn search(&self, reply: &Reply) -> Search {
+        Search {
+            answer: reply.answer,
+            wrong: reply.wrong.clone(),
+            expected: reply.expected.clone(),
+            runs: self.runs,
+            server: self.server.clone(),
+            ..Search::default()
+        }
+    }
+
+    /// The arguments of an earlier search, with the time and the output of this command.
+    pub fn going_on_with(&self, search: &Search) -> Self {
+        Self { runs: search.runs, server: search.server.clone(), ..self.clone() }
     }
 
     pub fn minutes(&self) -> u64 {

@@ -413,6 +413,44 @@ impl Investigation<'_> {
         Ok(is_found)
     }
 
+    /// The same for a server that does not tell its settings. A penalty for words that were said before spoils names and
+    /// numbers, and to send the neutral value does nothing except on a server that has another one.
+    pub(super) fn search_hidden_settings(&mut self) -> Result<bool, Failure> {
+        const NEUTRAL: [(&str, f64); 4] = [
+            ("repetition_penalty", 1.0),
+            ("repeat_penalty", 1.0),
+            ("frequency_penalty", 0.0),
+            ("presence_penalty", 0.0),
+        ];
+        if !self.engine.own_settings().is_empty() || self.engine.cannot_render(&self.chat).is_none() {
+            return Ok(false);
+        }
+        for (name, value) in NEUTRAL {
+            if self.chat.extra.contains_key(name) {
+                continue;
+            }
+            let mut chat = self.chat.clone();
+            chat.extra.insert(name.to_owned(), value.into());
+            if self.try_change(&chat, format!("With \"{name}\": {value}, which means no penalty"))? {
+                self.conclude(
+                    CauseKind::Settings,
+                    format!(
+                        "The server gives the model a penalty for words that were said before ({name}), although your app does \
+                         not ask for one. So the model avoids the right words."
+                    ),
+                    advice(
+                        FixKind::Option,
+                        "Start the server without this default, or let the app send the neutral value. In vLLM, defaults come \
+                         from the generation_config.json of the model.",
+                        true,
+                    ),
+                );
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Servers let the model write only what the definition of a tool allows, and a wrong definition forbids the right
     /// value.
     pub(super) fn search_rules(&mut self) -> Result<bool, Failure> {

@@ -4,7 +4,7 @@
 #[path = "support/made_up.rs"]
 mod made_up;
 
-use culp_core::{CauseKind, Explanation, Level};
+use culp_core::{CauseKind, Explanation, Level, ModelAnswer};
 use made_up::{
     FakeServer, answer, ask, call, cause, chat_ml, default_question, expected, explain, say, text, tool,
     turn, wrong,
@@ -156,6 +156,36 @@ fn a_server_can_take_the_fields_of_a_tool_only_in_its_own_order() {
 
 #[test]
 fn an_empty_text_can_become_words_in_the_prompt() {
+    let model = |prompt: &str, _: u64| {
+        if prompt.contains("[{'type'") {
+            text("[{'type': 'text', 'text': ''}]")
+        } else {
+            call("assign", "{}")
+        }
+    };
+    let explanation = ask_with_empty_text(model);
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
+    assert!(summary.contains("writes [{'type': 'text', 'text': ''}] into the prompt"), "{summary}");
+    // This template does the same for null.
+    assert!(fix(&explanation).contains("let the app send a space"), "{explanation:#?}");
+}
+
+#[test]
+fn a_model_can_accept_no_other_text_in_place_of_the_empty_one() {
+    let model = |prompt: &str, _: u64| {
+        let is_odd = prompt.contains("[{'type'") || prompt.contains("assistant\n [");
+        if is_odd { text("[]") } else { call("assign", "{}") }
+    };
+    let explanation = ask_with_empty_text(model);
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
+    assert!(summary.contains("writes [{'type': 'text', 'text': ''}] into the prompt"), "{summary}");
+    assert!(!fix(&explanation).contains("a space"), "{explanation:#?}");
+}
+
+/// Asks for a call after an earlier one without a text, for which the template writes the form of a list.
+fn ask_with_empty_text(model: fn(&str, u64) -> Value) -> Explanation {
     let template = |body: &Value| {
         let mut body = body.clone();
         for message in body["messages"].as_array_mut().unwrap() {
@@ -165,24 +195,12 @@ fn an_empty_text_can_become_words_in_the_prompt() {
         }
         chat_ml(&body)
     };
-    let model = |prompt: &str, _: u64| {
-        if prompt.contains("[{'type'") {
-            text("[{'type': 'text', 'text': ''}]")
-        } else {
-            call("assign", "{}")
-        }
-    };
     let server = FakeServer::llama_server(template, model);
     let mut messages = step("get_ticket", &json!({}), "Ticket 7 is open.");
     messages[1]["content"] = "".into();
     messages.push(say("user", "Assign it to Ada."));
     let request = json!({"messages": messages, "tools": [tool("get_ticket"), tool("assign")]});
-    let explanation = ask(&server, request, &expected("assign"));
-    let (kind, summary) = cause(&explanation);
-    assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
-    assert!(summary.contains("writes [{'type': 'text', 'text': ''}] into the prompt"), "{summary}");
-    // This template does the same for null.
-    assert!(fix(&explanation).contains("let the app send a space"), "{explanation:#?}");
+    ask(&server, request, &expected("assign"))
 }
 
 #[test]
@@ -313,4 +331,67 @@ fn a_small_model_only_understands_a_clear_error() {
     let request = json!({"messages": messages, "tools": [tool("git_commit")]});
     let explanation = ask(&server, request, &wrong("was saved"));
     assert!(cause(&explanation).1.starts_with("There is only {} in message 3"), "{explanation:#?}");
+}
+
+/// Writes its call where it thinks, except if it must not think.
+fn calls_in_its_thoughts(prompt: &str, _: u64) -> Value {
+    if prompt.contains("QUIET") {
+        call("read", "{\"path\": \"a.rs\"}")
+    } else {
+        let thoughts = "I read the file. <tool_call>\n{\"name\": \"read\", \"arguments\": {\"path\": \"a.rs\"}}\n</tool_call>";
+        json!({"content": "", "reasoning_content": thoughts})
+    }
+}
+
+#[test]
+fn a_call_in_the_thoughts_arrives_without_them() {
+    let mut server = FakeServer::llama_server(chat_ml, calls_in_its_thoughts);
+    server.settings =
+        |body| if body["chat_template_kwargs"]["enable_thinking"] == false { "QUIET" } else { "" }.to_owned();
+    let request = json!({"messages": [say("user", "What does a.rs do?")], "tools": [tool("read")]});
+    let message = calls_in_its_thoughts("", 1);
+    let recorded = ModelAnswer {
+        reasoning: message["reasoning_content"].as_str().unwrap().to_owned(),
+        ..answer(&message)
+    };
+    let turns = || vec![turn(request.clone(), recorded.clone())];
+    let explanation = explain(&server, turns(), &expected("read"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
+    assert!(summary.contains("writes the call of read into its thoughts"), "{summary}");
+    // A server that cannot switch the thoughts off proves nothing.
+    server.settings = |_| String::new();
+    let explanation = explain(&server, turns(), &expected("read"));
+    assert_eq!(explanation.error, None);
+    assert!(explanation.cause.is_none_or(|cause| !cause.summary.contains("into its thoughts")));
+}
+
+#[test]
+fn a_penalty_that_a_server_does_not_show_is_found() {
+    let model = |prompt: &str, _: u64| {
+        let path = if prompt.contains("PENALTY") { "src/report-builder.rs" } else { "src/report/report.rs" };
+        call("read", &json!({"path": path}).to_string())
+    };
+    let mut server = FakeServer::other(chat_ml, model);
+    server.settings = |body| {
+        if body["repetition_penalty"] == 1.0 || body["messages"].is_null() { "" } else { "PENALTY" }
+            .to_owned()
+    };
+    let request =
+        || json!({"messages": [say("user", "Read src/report/report.rs.")], "tools": [tool("read")]});
+    let recorded = answer(&call("read", "{\"path\": \"src/report-builder.rs\"}"));
+    let turns = vec![turn(request(), recorded)];
+    let explanation = explain(&server, turns, &expected("src/report/report.rs"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Settings, "{explanation:#?}");
+    assert!(summary.contains("(repetition_penalty)"), "{summary}");
+}
+
+#[test]
+fn a_model_that_is_wrong_without_a_penalty_has_none() {
+    let server = FakeServer::other(chat_ml, |_, _| call("read", "{\"path\": \"b.rs\"}"));
+    let request = json!({"messages": [say("user", "Read a.rs.")], "tools": [tool("read")]});
+    let explanation = ask(&server, request, &expected("a.rs"));
+    assert_eq!(explanation.error, None);
+    assert!(explanation.cause.is_none_or(|cause| !cause.summary.contains("penalty")));
 }

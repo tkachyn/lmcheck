@@ -6,6 +6,7 @@ use super::CauseKind;
 use super::first_look::without_empty_texts;
 use super::investigation::{Investigation, advice};
 use super::mistake::{Mistake, is_tool};
+use super::orders::Order;
 use super::parts::{self, REASONING, Unit};
 use crate::checks::names_in_calls;
 use crate::engine::{Chat, Remedy};
@@ -290,6 +291,42 @@ impl Investigation<'_> {
         );
         self.is_only_likely();
         Ok(true)
+    }
+
+    /// For a call that the model wrote into its thoughts, where nobody reads it: whether it arrives without thoughts.
+    pub(super) fn is_call_in_thoughts(&mut self) -> Result<bool, Failure> {
+        let Some(recorded) = self.lab.recorded.clone() else { return Ok(false) };
+        let has_answer =
+            !without_thoughts("", &recorded.text).trim().is_empty() || !recorded.calls.is_empty();
+        let call = names_in_calls(&recorded.reasoning).into_iter().find(|name| is_tool(&self.chat, name));
+        let Some(name) = call.filter(|_| !has_answer && !recorded.is_cut_off) else { return Ok(false) };
+        for (setting, chat) in Order::NoThoughts.other_ways(&self.chat) {
+            // Servers ignore a setting that they do not know.
+            let answer = self.lab.answer(&chat, 1)?;
+            if answer.refusal.is_some() || !answer.reasoning.trim().is_empty() || answer.calls.is_empty() {
+                continue;
+            }
+            if !self.try_change(&chat, format!("Without thoughts, through {setting}"))? {
+                return Ok(false);
+            }
+            self.conclude(
+                CauseKind::AnswerChanged,
+                format!(
+                    "The model writes the call of {} into its thoughts, and the server does not read calls there. Without \
+                     thoughts, the call arrives.",
+                    clean(&name, 60)
+                ),
+                advice(
+                    FixKind::Request,
+                    "Switch off the thoughts of the model for this app, or look for a newer version of the server that reads \
+                     calls in thoughts. A model that does not end its thoughts can also have the wrong chat template.",
+                    true,
+                ),
+            );
+            self.is_only_likely();
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     pub(super) fn is_only_likely(&mut self) {

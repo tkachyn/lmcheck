@@ -213,6 +213,7 @@ impl<'a> Investigation<'a> {
             || self.try_without_empty_texts()?
             || self.search_settings()?
             || self.search_own_settings()?
+            || self.search_hidden_settings()?
             || self.allow_expected()?
             || self.search_rules()?
             || (!is_changed && self.compare_with_written()?)
@@ -285,6 +286,7 @@ impl<'a> Investigation<'a> {
             || self.restore_own_rules()?
             || self.search_settings()?
             || self.search_own_settings()?
+            || self.search_hidden_settings()?
             // A model that keeps so little of its numbers is under suspicion, and everything else would take long with it.
             || (self.is_very_small() && self.is_damaged()?)
             // Few answers, and often most of the prompt stays the same, which matters if a prompt takes a minute.

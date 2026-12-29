@@ -147,7 +147,7 @@ impl Order {
     }
 
     /// The same order in the words of other servers, each with the name of the setting.
-    fn other_ways(&self, chat: &Chat) -> Vec<(&'static str, Chat)> {
+    pub(super) fn other_ways(&self, chat: &Chat) -> Vec<(&'static str, Chat)> {
         let sent = self.setting(chat);
         let with = |name: &'static str, value: Value| {
             let mut other = chat.clone();

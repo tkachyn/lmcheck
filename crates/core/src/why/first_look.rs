@@ -46,6 +46,7 @@ impl Investigation<'_> {
         // A search in a short copy comes after this.
         Ok(!self.is_copy
             && (self.is_result_doubtful()?
+                || self.is_call_in_thoughts()?
                 || self.ask_only_once()?
                 || self.restore_answers()?
                 || self.is_text_made_a_number()?
@@ -307,17 +308,19 @@ impl Investigation<'_> {
         for (value, name) in [(Value::Null, "null"), (" ".into(), "a space")] {
             let Some(chat) = with_empty_texts_as(&self.chat, &value) else { continue };
             let Ok(other) = self.engine.render(&chat)? else { continue };
-            let Some(line) = added_line(&prompt, &other, &self.chat).map(|line| clean(line, 80)) else {
-                continue;
-            };
+            let Some(added) = added_line(&prompt, &other, &self.chat) else { continue };
+            let line = clean(added, 80);
             let change = format!("With {name} in place of the empty text of earlier calls");
-            if !self.try_change(&chat, change)? {
+            let text = if self.try_change(&chat, change)? {
+                format!(
+                    "Use a chat template that writes nothing for an empty text. Until then, let the app send {name} as the \
+                     content of messages that have nothing but calls."
+                )
+            } else if self.helps_without_line(&prompt, added)? {
+                "Use a chat template that writes nothing for an empty text.".to_owned()
+            } else {
                 return Ok(false);
-            }
-            let text = format!(
-                "Use a chat template that writes nothing for an empty text. Until then, let the app send {name} as the \
-                 content of messages that have nothing but calls."
-            );
+            };
             self.conclude(
                 CauseKind::Added,
                 format!(
@@ -329,6 +332,23 @@ impl Investigation<'_> {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    /// Lets the model go on with the prompt as the template wrote it, once with all its lines and then without this one.
+    fn helps_without_line(&mut self, prompt: &str, line: &str) -> Result<bool, Failure> {
+        let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
+        let without: String = prompt.split_inclusive('\n').filter(|other| other.trim() != line).collect();
+        // The way to the model is another one, so that alone must not help.
+        if without == prompt || !self.writes_badly(prompt, 1, &is_fine)? {
+            return Ok(false);
+        }
+        let fails = |seed: u32| self.writes_badly(&without, seed, &is_fine);
+        let change = format!("Without the lines {} that the chat template adds", clean(line, 80));
+        if !self.lab.may_help_with(&change, &fails)? {
+            return Ok(false);
+        }
+        let counts = self.lab.count_with(&change, fails)?;
+        self.judge(change, counts)
     }
 
     /// Lets the model give a tool more than its definition names, if the description or an earlier call has other fields.

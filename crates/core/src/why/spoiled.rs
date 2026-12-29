@@ -114,15 +114,19 @@ impl Investigation<'_> {
             return Ok(false);
         }
         let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
-        let mut seen = 0;
+        let mut written = Vec::new();
         for seed in 1..=SAMPLES {
             let writing = self.lab.writing(&self.chat, seed, true);
-            let Ok(written) = self.engine.write(&prompt, &writing)? else { return Ok(false) };
-            let answers = [Some(self.lab.answer(&self.chat, seed)?), self.lab.recorded.clone()];
-            let is_longer = answers.iter().flatten().any(|answer| goes_on(answer, &written, &words));
-            seen += u32::from(is_longer);
+            let Ok(text) = self.engine.write(&prompt, &writing)? else { return Ok(false) };
+            written.push(text);
         }
-        if seen < SAMPLES {
+        // Exactly the same request, because the model may write another word after another question.
+        let varies = std::mem::replace(&mut self.lab.varies, false);
+        let answers: Result<Vec<_>, _> =
+            (1..=SAMPLES).map(|seed| self.lab.answer(&self.chat, seed)).collect();
+        self.lab.varies = varies;
+        let is_longer = |answer: &ModelAnswer| written.iter().any(|text| goes_on(answer, text, &words));
+        if !answers?.iter().all(is_longer) {
             return Ok(false);
         }
         self.note(CHANGE, (0, SAMPLES));

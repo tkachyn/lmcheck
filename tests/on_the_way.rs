@@ -263,8 +263,9 @@ fn a_value_that_a_server_cuts_at_a_comma_is_named() {
 
 #[test]
 fn a_server_that_goes_on_after_the_end_of_an_answer_is_named() {
-    let server = FakeServer::llama_server(healthy, |_, _| {
-        with(text("plumberassistant\n\n<form>"), &json!({"raw": "plumber"}))
+    let server = FakeServer::llama_server(healthy, |_, seed| {
+        let trade = if seed == 1 { "electrician" } else { "plumber" };
+        with(text(&format!("{trade}assistant\n\n<form>")), &json!({"raw": trade}))
     });
     let request = json!({"messages": [say("user", "The tap drips. Which trade?")]});
     let explanation = ask(&server, request, &wrong("assistant"));

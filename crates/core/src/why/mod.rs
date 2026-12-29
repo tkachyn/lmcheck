@@ -6,6 +6,7 @@
 
 mod added;
 mod clean;
+mod compare;
 mod controls;
 mod edits;
 mod endless;

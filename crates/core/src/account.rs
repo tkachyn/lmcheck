@@ -215,6 +215,75 @@ pub(crate) fn repairs(chat: &Chat, remedy: impl Fn(&Chat) -> Chat, render: Rende
     all_arrive(chat, &all, remedy, render)
 }
 
+/// What a text in a request belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Owner {
+    /// The position of a message.
+    Message(usize),
+    /// The position of a message with calls, for what stands in their arguments.
+    Call(usize),
+    /// The position of a tool.
+    ToolName(usize),
+    /// The position of a tool, and what it says about itself.
+    Tool(usize, Part),
+}
+
+/// A word that stands for a text of the request.
+#[derive(Debug, Clone)]
+pub(crate) struct Stand {
+    pub word: String,
+    pub text: String,
+    pub owner: Owner,
+}
+
+/// The request with one word in place of each text. Whatever a template does with a text because of what it says, how it
+/// begins or how long it is, it does not do with these. Servers never refuse them if there are `only_plain` ones.
+pub(crate) fn with_stands(chat: &Chat, only_plain: bool) -> (Chat, Vec<Stand>) {
+    let mut request = Request::new(chat);
+    let parts = request.parts();
+    let mut words = Words::unused_in(&request.0);
+    let mut stands = Vec::new();
+    // Fields inside a field come after it, and renaming that one first would move them.
+    for part in parts.iter().rev().filter(|part| !only_plain || part.is_plain()) {
+        let text = match &part.place {
+            Place::Number(_) => continue,
+            Place::Json(pointer) => {
+                let text = request.0.pointer(pointer).and_then(Value::as_str);
+                let arguments = text.and_then(|text| serde_json::from_str::<Value>(text).ok());
+                arguments.and_then(|mut arguments| first_text(&mut arguments).cloned())
+            }
+            _ => request.text(part),
+        };
+        let word = words.next();
+        let Some(text) = text else { continue };
+        let is_set = match &part.place {
+            Place::Text(pointer) => {
+                request.0.pointer_mut(pointer).map(|text| *text = Value::String(word.clone()))
+            }
+            place => request.mark(place, Change::Everything, &word),
+        };
+        if is_set.is_none() || !request.0.to_string().contains(&word) {
+            continue;
+        }
+        let owner = match (part.tool, part.message()) {
+            (Some(tool), _) => Owner::Tool(tool, part.clone()),
+            (None, Some(message)) if part.role == Role::ToolArguments => Owner::Call(message),
+            (None, message) => Owner::Message(message.unwrap_or_default()),
+        };
+        stands.push(Stand { word, text, owner });
+    }
+    for index in 0..chat.tools.len() {
+        let name = request.0.pointer_mut(&format!("/tools/{index}/function/name"));
+        if let Some(name) = name.filter(|name| !only_plain && name.is_string()) {
+            let text = name.as_str().unwrap_or_default().to_owned();
+            let word = words.next();
+            *name = Value::String(word.clone());
+            stands.push(Stand { word, text, owner: Owner::ToolName(index) });
+        }
+    }
+    (request.into_chat(chat), stands)
+}
+
 /// All parts of a request, in the order of its account.
 pub(crate) fn all_parts(chat: &Chat) -> Vec<Part> {
     Request::new(chat).parts()

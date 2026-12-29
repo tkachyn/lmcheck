@@ -7,6 +7,7 @@ use std::rc::Rc;
 use serde_json::{Value, json};
 
 use super::clean::Area;
+use super::compare::Comparison;
 use super::lab::{Lab, MOST_TOKENS};
 use super::losses::{Arrival, Losses, Sight, added_tokens, into_last_message};
 use super::mistake::{CALL_MARKS, Mistake, contains, is_tool};
@@ -58,6 +59,8 @@ pub(crate) struct Investigation<'a> {
     /// The requests before this one.
     pub(super) earlier: &'a [Turn],
     recorded: Option<ModelAnswer>,
+    /// What became of the texts of the request, if the server shows the prompt.
+    pub(super) comparison: Option<Comparison>,
     /// Whether it was measured that the model gets everything.
     has_arrived: bool,
     /// Whether an answer without a tool only repeats what was said before.
@@ -140,6 +143,7 @@ impl<'a> Investigation<'a> {
             turn,
             earlier,
             recorded,
+            comparison: None,
             has_arrived: false,
             is_known: false,
             may_be_undescribed: false,
@@ -393,7 +397,10 @@ impl<'a> Investigation<'a> {
         };
         let is_changed = sight.as_ref().is_some_and(Sight::is_changed);
         let arrival = sight.map(|sight| Losses::find(sight, &self.chat)).transpose()?;
-        self.has_arrived = matches!(arrival, Some(Arrival::All));
+        self.comparison = self.compare()?;
+        // A text can arrive in part or with other words, so that nothing of it is lost for the account.
+        self.has_arrived = matches!(arrival, Some(Arrival::All))
+            && self.comparison.as_ref().is_none_or(Comparison::is_empty);
         let losses = if let Some(Arrival::Lost(losses)) = arrival { Some(losses) } else { None };
         if let (Some(losses), Mistake::Lacks(words)) = (&losses, &self.lab.mistake) {
             is_replaced &= parts::has_words(&self.chat, words) && !losses.has_words(&self.chat, words);
@@ -438,6 +445,9 @@ impl<'a> Investigation<'a> {
             Some(losses) if self.deliver(losses)? => return Ok(()),
             None if self.has_arrived => self.rule_out(everything_arrived(&self.chat)),
             _ => {}
+        }
+        if self.mend_prompt()? {
+            return Ok(());
         }
         if self.is_order_ignored()? || self.restore_tools()? || self.offer_first_tool()? {
             return Ok(());

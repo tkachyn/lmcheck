@@ -316,6 +316,14 @@ impl Investigation<'_> {
                     "Use a chat template that writes nothing for an empty text. Until then, let the app send {name} as the \
                      content of messages that have nothing but calls."
                 )
+            } else if self.stops_to_copy(&prompt, added)? {
+                let summary = format!(
+                    "The chat template on the server writes {line} into the prompt wherever there is no text beside a call \
+                     of a tool. The model copies that in place of an answer."
+                );
+                let text = "Use a chat template that writes nothing for an empty text.";
+                self.conclude(CauseKind::Added, summary, advice(FixKind::Request, text, true));
+                return Ok(true);
             } else if self.helps_without_line(&prompt, &other, added)? {
                 "Use a chat template that writes nothing for an empty text.".to_owned()
             } else {
@@ -334,17 +342,40 @@ impl Investigation<'_> {
         Ok(false)
     }
 
+    /// For an answer that has a line which only the template wrote: whether the model gives a good one without it. Few
+    /// answers are enough, because nothing else brings exactly this line into them.
+    fn stops_to_copy(&mut self, prompt: &str, line: &str) -> Result<bool, Failure> {
+        const LETTERS: usize = 8;
+        const ANSWERS: u32 = 3;
+        let is_copied = self.lab.recorded.as_ref().is_some_and(|answer| answer.text.contains(line));
+        let Some(is_fine) = self.judge_of_text().filter(|_| is_copied && line.len() >= LETTERS) else {
+            return Ok(false);
+        };
+        let Some(without) = without_line(prompt, line) else { return Ok(false) };
+        // Harmless words more at the end could lead a small model to another answer, so these are the words of the app.
+        if !self.writes_badly_as_it_is(prompt, 1, &is_fine)? {
+            return Ok(false);
+        }
+        let mut mistakes = 0;
+        for seed in 1..=ANSWERS {
+            mistakes += u32::from(self.writes_badly_as_it_is(&without, seed, &is_fine)?);
+        }
+        self.note(
+            &format!("Without the lines {} that the chat template adds", clean(line, 80)),
+            (mistakes, ANSWERS),
+        );
+        Ok(mistakes == 0 && self.is_back()?)
+    }
+
     /// Lets the model go on with the prompt as the template wrote it, once with all its lines and then without this one.
     /// `other` is the prompt that did not help although it has not got the line.
     fn helps_without_line(&mut self, prompt: &str, other: &str, line: &str) -> Result<bool, Failure> {
         let Some(is_fine) = self.judge_of_text() else { return Ok(false) };
-        let without: String = prompt.split_inclusive('\n').filter(|other| other.trim() != line).collect();
+        let Some(without) = without_line(prompt, line) else { return Ok(false) };
         let lines =
             |text: &str| text.lines().filter(|line| !line.is_empty()).map(str::to_owned).collect::<Vec<_>>();
-        // A mark in the same line has to stay, and a prompt that did not help before does not help here either.
-        let has_mark =
-            ["<|", "</", "[/", "<tool_call>", "[TOOL_CALLS]"].iter().any(|mark| line.contains(mark));
-        if has_mark || without == prompt || lines(&without) == lines(other) {
+        // A prompt that did not help before does not help here either.
+        if lines(&without) == lines(other) {
             return Ok(false);
         }
         // The way to the model is another one, so that alone must not help.
@@ -488,6 +519,13 @@ fn with_empty_texts_as(chat: &Chat, value: &Value) -> Option<Chat> {
         }
     }
     (other.messages != chat.messages).then_some(other)
+}
+
+/// The prompt without a line. Nothing if there is a mark in the line, which has to stay.
+fn without_line(prompt: &str, line: &str) -> Option<String> {
+    let has_mark = ["<|", "</", "[/", "<tool_call>", "[TOOL_CALLS]"].iter().any(|mark| line.contains(mark));
+    let without: String = prompt.split_inclusive('\n').filter(|other| other.trim() != line).collect();
+    (!has_mark && without != prompt).then_some(without)
 }
 
 /// The first line with a word in it that is only in one of two prompts, and that nobody said.

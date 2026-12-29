@@ -184,6 +184,34 @@ fn a_model_can_accept_no_other_text_in_place_of_the_empty_one() {
     assert!(!fix(&explanation).contains("a space"), "{explanation:#?}");
 }
 
+#[test]
+fn a_model_that_copies_a_line_of_the_template_needs_no_other_proof() {
+    // Every harmless word more at the end leads this model to an answer without a call.
+    let model = |prompt: &str, _: u64| {
+        if prompt.contains("[{'type'") {
+            text("[{'type': 'text', 'text': ''}]")
+        } else if prompt.contains("assistant\n [") || !prompt.contains("Ada.<|im_end|>") {
+            text("It is assigned.")
+        } else {
+            call("assign", "{}")
+        }
+    };
+    let explanation = ask_with_empty_text(model);
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Added, "{explanation:#?}");
+    assert!(summary.ends_with("The model copies that in place of an answer."), "{summary}");
+}
+
+#[test]
+fn a_line_that_the_model_copies_is_not_blamed_if_the_answer_stays_wrong() {
+    let model = |prompt: &str, _: u64| {
+        text(if prompt.contains("[{'type'") { "[{'type': 'text', 'text': ''}]" } else { "It is assigned." })
+    };
+    let explanation = ask_with_empty_text(model);
+    assert_eq!(explanation.error, None);
+    assert!(explanation.cause.is_none_or(|cause| !cause.summary.contains("copies")));
+}
+
 /// Asks for a call after an earlier one without a text, for which the template writes the form of a list.
 fn ask_with_empty_text(model: fn(&str, u64) -> Value) -> Explanation {
     let template = |body: &Value| {

@@ -101,13 +101,19 @@ struct Draft {
 type Outcome<T> = Result<T, String>;
 
 impl Idea {
-    /// Reads an idea from JSON.
+    /// Reads an idea from JSON. A single edit can stand alone, without a list around it.
     ///
     /// # Errors
     /// The text is not JSON of this form. The message names the line and what was expected.
     pub fn parse(text: &str) -> Result<Self, InvalidOption> {
-        let idea: Self = serde_json::from_str(text)
-            .map_err(|error| InvalidOption::new(format!("the edit is not valid: {error}")))?;
+        let is_alone = serde_json::from_str::<Map<String, Value>>(text)
+            .is_ok_and(|fields| !["edits", "reason"].iter().any(|name| fields.contains_key(*name)));
+        let idea = if is_alone {
+            serde_json::from_str(text).map(|edit| Self { edits: vec![edit], ..Self::default() })
+        } else {
+            serde_json::from_str(text)
+        };
+        let idea = idea.map_err(|error| InvalidOption::new(format!("the edit is not valid: {error}")))?;
         if idea.edits.is_empty() {
             return Err(InvalidOption::new("the edit has nothing in \"edits\""));
         }
@@ -598,8 +604,18 @@ mod tests {
         assert!(problem(json!({"swap": "m1"})).contains("unknown field"));
         assert!(problem(json!({"set": "tools/0", "to": 1})).contains("m1 and t1"));
         assert!(Idea::parse("{\"edits\": []}").is_err());
+        assert!(Idea::parse("{}").unwrap().apply(&chat()).is_err());
+        assert!(Idea::parse("{\"reason\": \"none\"}").is_err() && Idea::parse("[1]").is_err());
         assert!(made(json!([{"in": "m1", "replace": "Use tabs", "with": "Tabs", "all": true}])).is_ok());
         assert!(made(json!([{"replace": "Go on.", "with": "Stop."}])).is_ok());
+    }
+
+    #[test]
+    fn reads_a_single_edit_without_a_list() {
+        let alone = Idea::parse(r#"{"in": "m1", "replace": "Be short.", "with": "Be long."}"#).unwrap();
+        let listed =
+            Idea::parse(r#"{"edits": [{"in": "m1", "replace": "Be short.", "with": "Be long."}]}"#).unwrap();
+        assert_eq!(alone, listed);
     }
 
     #[test]

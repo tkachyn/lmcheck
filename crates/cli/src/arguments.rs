@@ -70,14 +70,15 @@ That a change ends the mistake proves little: it can give the answer away, or
 any other change would do the same. So culp also tests controls, and says likely
 only if they do not help.
 
-\u{1b}[1mThe edit\u{1b}[0m is JSON. Several edits count as one idea. Forms:
-  {\"edits\": [{\"in\": \"m3\", \"replace\": \"exact old text\", \"with\": \"new text\"}]}
+\u{1b}[1mThe edit\u{1b}[0m is JSON, in one of these forms:
+  {\"in\": \"m3\", \"replace\": \"exact old text\", \"with\": \"new text\"}
   {\"in\": \"m1\", \"add\": \"text\", \"after\": \"exact old text\"}
   {\"in\": \"t2\", \"set\": \"/function/parameters/required\", \"to\": [\"path\"]}
   {\"set\": \"temperature\", \"to\": 0.2}      without \"to\", it is taken away
   {\"remove\": \"t4\"}
   {\"move\": \"m7\", \"after\": \"m9\"}
-m3 is the third message and t2 the second tool, as in culp show.
+m3 is the third message and t2 the second tool, as in culp show. An idea that
+needs several edits is {\"edits\": [...]} with a list of them.
 
 \u{1b}[1mVerdicts:\u{1b}[0m
   likely   probably the cause

@@ -116,12 +116,18 @@ and says whether it holds:
 
 ```sh
 culp show 3                      # the parts of the request that led to answer 3: m1, m2, t1 and so on
-culp show 3 t1                   # all of the first tool
-echo '{"in": "t1", "set": "/function/parameters/properties/zip_code/type", "to": "string"}' |
-  culp try 3 - --expected 02139 --format json
+culp show 3 t4                   # all of the fourth tool
+culp try 3 edit.json --expected 02139 --format json
 ```
 
-An edit replaces, adds, removes or moves text, or changes a setting. `culp try --help` lists the forms.
+With this in `edit.json`, or on standard input with `-` in its place:
+
+```json
+{ "in": "t4", "set": "/function/parameters/properties/zip_code/type", "to": "string" }
+```
+
+An edit replaces, adds, removes or moves text, or changes a setting. `culp try --help` lists the forms, and how to make
+several at once.
 
 - `verdict` is `likely` if the change ended the mistake and the controls did not. `helps` means that it ended the mistake
   but a control failed, so the change may only give the answer away. `no` and `unsure` are no support for the idea.

@@ -546,7 +546,12 @@ impl Investigation<'_> {
         }
         let Some(cause) = found.cause.filter(|cause| !is_about_model(cause.kind)) else { return Ok(false) };
         if cause.kind == CauseKind::Tools && self.listed_tool.is_some() {
-            return self.offer_missing_tool();
+            // Whether the app sends a tool does not depend on the conversation, and a tool more makes the server read all of
+            // it again.
+            self.result.cause = Some(cause);
+            self.result.fix = found.fix;
+            self.is_only_likely();
+            return Ok(true);
         }
         let Some(helped) = helped else {
             // No change of the request helped, but another way to the model or its own words did. The server treats the whole

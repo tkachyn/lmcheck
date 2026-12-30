@@ -1001,7 +1001,16 @@ fn a_tool_that_is_only_named_in_a_list_of_tools_is_missed() {
     let explanation = explain_with(&rules);
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
-    assert!(summary.contains("only names it in a list"), "{summary}");
+    assert!(summary.contains("only named in a list"), "{summary}");
+
+    // This one never calls it, but without it, it could not.
+    let server = FakeServer::llama_server(healthy, |_, _| call("read", "{\"path\": \"a\"}"));
+    let request = json!({"messages": [say("system", &rules), say("user", "How many drills?")], "tools": [tool("read")]});
+    let recorded = answer(&call("read", "{\"path\": \"a\"}"));
+    let explanation = explain(&server, vec![turn(request, recorded)], &expected("stock__get_level"));
+    let cause = explanation.cause.as_ref().unwrap();
+    assert_eq!((cause.kind, cause.level), (CauseKind::Tools, Level::Likely));
+    assert!(cause.summary.contains("This may not be all"), "{}", cause.summary);
 
     // Lists of something else.
     for title in ["Reports of last week", "Command line tools", "Skills that you load with the tool skill"] {

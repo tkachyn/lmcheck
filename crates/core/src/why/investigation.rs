@@ -568,6 +568,7 @@ impl<'a> Investigation<'a> {
             || (is_long(&self.chat) && self.restore_history()?)
             // Everything that follows can make the server read the whole conversation again.
             || self.search_short_copy()?
+            || self.is_expected_tool_unsent()
             || self.has_empty_part()?
             || self.look_first()?
             || self.correct_form()?
@@ -620,6 +621,17 @@ impl<'a> Investigation<'a> {
         self.note_thoughts();
         _ = self.try_larger_model();
         Ok(())
+    }
+
+    /// Whether the expected tool is only named in a list, in a conversation that is too long to try it.
+    fn is_expected_tool_unsent(&mut self) -> bool {
+        let is_unsent = self.listed_tool.is_some() && !self.is_copy && is_long(&self.chat);
+        if is_unsent {
+            self.blame_unsent_tool(
+                "The conversation is long, so culp did not try what the model does with it.",
+            );
+        }
+        is_unsent
     }
 
     /// A model can only guess what belongs into a field that nobody explains, such as the unit of a number.

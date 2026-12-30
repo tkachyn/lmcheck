@@ -256,15 +256,26 @@ impl Investigation<'_> {
         // Such a list often says that its tools have to be loaded first, and then the model does not call them.
         let Some(listed) = listed else { return Ok(false) };
         let chat = parts::without_rules_in(&chat, listed.lines);
-        if !self.is_called(&words, &chat, "With that tool, and without the list that only names it")? {
-            return Ok(false);
-        }
+        let helps =
+            self.is_called(&words, &chat, "With that tool, and without the list that only names it")?;
+        let effect = if helps {
+            "If the app sends the tool and leaves out this list, the model calls it."
+        } else {
+            "This may not be all: when culp added a tool of this name, with a definition that it made up, the model did not \
+             call it either."
+        };
+        self.blame_unsent_tool(effect);
+        Ok(true)
+    }
+
+    /// For a tool that is not in the request. Nothing else can make the model call it.
+    pub(super) fn blame_unsent_tool(&mut self, effect: &str) {
         self.conclude(
             CauseKind::Tools,
-            "Your app does not send the tool that you expected. It only names it in a list in the system prompt, and the model \
-             does not know from there that it can use it. If the app sends the tool and leaves out this list, the model calls \
-             it."
-                .to_owned(),
+            format!(
+                "Your app does not send the tool that you expected, so the model cannot call it. It is only named in a list in \
+                 the system prompt. {effect}"
+            ),
             advice(
                 FixKind::Request,
                 "Let the app send the definition of this tool from the start, and not only when the model asks for it. Look for \
@@ -272,7 +283,7 @@ impl Investigation<'_> {
                 false,
             ),
         );
-        Ok(true)
+        self.is_only_likely();
     }
 
     /// Whether the model calls this tool in place of the mistake, if it gets this request.

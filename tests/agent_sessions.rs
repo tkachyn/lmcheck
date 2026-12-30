@@ -548,6 +548,9 @@ fn an_old_date_in_another_spelling_is_found() {
     assert!(summary.contains("takes its answer from line 2 of message 2, from the user"), "{summary}");
     let quote = explanation.quote.as_deref();
     assert_eq!(quote, Some("Today's date is Monday, December 14, 2026."));
+    assert!(
+        explanation.fix.as_ref().unwrap().summary.contains("send the current one along with every question")
+    );
 
     // This one always says the same, whatever the date is.
     let server = FakeServer::llama_server(healthy, |_, _| json!({"content": "2026-12-14"}));

@@ -161,8 +161,13 @@ impl Investigation<'_> {
         } else if self.absent_words().is_some() {
             (
                 format!("{taken} {names}. {helps} {NOWHERE}, so the model cannot know it."),
-                "Look why the app sent this text. It may have picked the wrong one for this question, for example in a search, \
-                 or one that is out of date.",
+                if date_in(expected).is_some() {
+                    "Look where the app has this date from. If it is meant as the date of today, send the current one along \
+                     with every question, and not only at the start of the conversation."
+                } else {
+                    "Look why the app sent this text. It may have picked the wrong one for this question, for example in a \
+                     search, or one that is out of date."
+                },
             )
         } else {
             (format!("{taken} {names}. {helps}"), text)

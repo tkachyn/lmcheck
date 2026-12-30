@@ -22,6 +22,9 @@ use crate::text::{clean, mentions};
 
 pub(super) const NOWHERE: &str = "Nothing in the request says what you expected";
 
+/// For a note about a list that a program has cut.
+pub(super) const LEFT_OUT: &str = "says that a part of it was left out";
+
 impl Investigation<'_> {
     /// Writes the expected words as the person knows them where the app sent them in another form, such as with other signs
     /// in place of some letters.
@@ -300,8 +303,8 @@ impl Investigation<'_> {
         }
         // Only the person knows whether the answer was there.
         self.result.also.push(format!(
-            "A line in {place} says that a part of it was left out. If what you expected belongs there, raise that limit in the \
-             app, or let the model look for the rest."
+            "A line in {place} {LEFT_OUT}. If what you expected belongs there, raise that limit in the app, or let the model \
+             look for the rest."
         ));
         self.cut_mark = Some(clean(&mark, 160));
         Ok(false)

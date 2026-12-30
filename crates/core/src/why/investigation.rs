@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 
+use super::absent::LEFT_OUT;
 use super::clean::Area;
 use super::compare::Comparison;
 use super::lab::{Lab, MOST_TOKENS};
@@ -202,6 +203,10 @@ impl<'a> Investigation<'a> {
         let ended = self.find_cause();
         if self.result.cause.is_none() && self.result.quote.is_none() {
             self.result.quote = self.cut_mark.take();
+        }
+        if self.result.cause.is_some() {
+            // This was only a guess.
+            self.result.also.retain(|note| !note.contains(LEFT_OUT));
         }
         if let Err(failure) = ended {
             if let Some(change) = self.unchecked.take().filter(|_| self.result.cause.is_none()) {

@@ -97,7 +97,7 @@ impl Session {
                 match serde_json::from_str(line) {
                     Ok(turn) => turns.push(turn),
                     // The program may have been stopped while it wrote the last line.
-                    Err(_) if text.lines().last() == Some(line) => {}
+                    Err(error) if error.is_eof() && text.lines().last() == Some(line) => {}
                     Err(error) => return Err(InvalidSession(format!("line {}: {error}", index + 2))),
                 }
             }
@@ -219,6 +219,15 @@ mod tests {
         assert_eq!(session, Session { server: Some("http://a:1".to_owned()), turns: vec![turn] });
         let broken = format!("{}\n{}\n{line}", Session::file_header("http://a:1"), &line[..9]);
         assert!(Session::parse(&broken).unwrap_err().to_string().starts_with("line 2: "));
+    }
+
+    #[test]
+    fn says_so_if_a_complete_last_line_is_not_a_request() {
+        let line = serde_json::to_string(&turn(json!({"messages": []}))).unwrap();
+        let other = line.replace("null", "{\"status\":500,\"text\":{\"error\":\"a\"}}");
+        assert_ne!(line, other);
+        let text = format!("{}\n{line}\n{other}", Session::file_header("http://a:1"));
+        assert!(Session::parse(&text).unwrap_err().to_string().starts_with("line 3: "));
     }
 
     #[test]

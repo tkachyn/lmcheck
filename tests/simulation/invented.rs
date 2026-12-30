@@ -793,6 +793,8 @@ struct Case {
     answer: ModelAnswer,
     /// The messages that the app changed or added, counted from 1. Nothing if one is only missing.
     touched: Option<Vec<usize>>,
+    /// The messages of the app that a program after it changes or leaves out.
+    lost: Vec<usize>,
     lengths: Vec<usize>,
 }
 
@@ -837,8 +839,14 @@ fn case(number: u64, fault: Option<Fault>, more: usize) -> Option<Case> {
             (1..=new.len()).filter(|index| !old.contains(&new[index - 1])).collect()
         };
         let touched = (old.len() == new.len() || !touched.is_empty()).then_some(touched);
+        let mut later = request.clone();
+        if let Some((Stage::Between | Stage::Template, change)) = fault {
+            change_request(change, &mut later);
+        }
+        let later = later["messages"].as_array().unwrap();
+        let lost = (1..=new.len()).filter(|index| !later.contains(&new[index - 1])).collect();
         let lengths = new.iter().map(|one| one["content"].as_str().unwrap().lines().count().max(1)).collect();
-        Some(Case { world, request, expected, answer, touched, lengths })
+        Some(Case { world, request, expected, answer, touched, lost, lengths })
     })
 }
 
@@ -873,7 +881,7 @@ fn judge(case: &Case, explanation: &Explanation) -> Verdict {
         }
         // Here, all that the model needs is still there.
         Stage::App
-            if change != AddsOtherChat
+            if !matches!(change, AddsOtherChat | AddsOtherFact | AddsRule | AddsToQuestion)
                 && says(&[
                     "othing in the request",
                     "is missing",
@@ -902,6 +910,7 @@ fn judge(case: &Case, explanation: &Explanation) -> Verdict {
         },
         Stage::Between | Stage::Template => match kind {
             _ if is_somewhere_between => Verdict::InPart,
+            _ if names_others(summary, case) => Verdict::Wrong,
             _ if on_the_way => Verdict::Right,
             _ => Verdict::Wrong,
         },
@@ -912,6 +921,12 @@ fn judge(case: &Case, explanation: &Explanation) -> Verdict {
             _ => Verdict::Wrong,
         },
     }
+}
+
+/// Whether a cause names messages, but none of those that were changed or left out.
+fn names_others(summary: &str, case: &Case) -> bool {
+    let mut named = named(summary, &case.lengths).into_iter().map(|(message, _)| message).peekable();
+    !case.lost.is_empty() && named.peek().is_some() && !named.any(|message| case.lost.contains(&message))
 }
 
 /// `reads` is how often the server can read the whole conversation before the time is up.
@@ -937,6 +952,8 @@ fn run(case: &Case, expected: Option<String>, reads: Option<usize>) -> (Explanat
 /// Shares in percent.
 const MOST_WRONG: u32 = 5;
 const LEAST_RIGHT: u32 = 65;
+/// Faults that never lead to a mistake. More would mean that some are not invented well.
+const HARMLESS: u64 = 3;
 
 #[test]
 fn a_fault_that_nobody_listed_is_not_blamed_on_something_else() {
@@ -955,9 +972,14 @@ fn a_fault_that_nobody_listed_is_found_in_time_in_a_long_conversation() {
 fn check_all(each: u64, more: usize, reads: Option<usize>, least_right: u32) {
     let mut open: BTreeMap<Fault, BTreeMap<Verdict, u32>> = BTreeMap::new();
     let mut sums: BTreeMap<(bool, Stage), BTreeMap<Verdict, u32>> = BTreeMap::new();
+    // Not every fault does harm at every stage, but one that never does shows nothing.
+    let mut harmless = 0_u32;
     for (index, fault) in faults().into_iter().enumerate() {
         for number in 0..each {
-            let Some(case) = case(index as u64 * 100_000 + number, Some(fault), more) else { continue };
+            let Some(case) = case(index as u64 * 100_000 + number, Some(fault), more) else {
+                harmless += 1;
+                continue;
+            };
             let (explanation, verdict) = run(&case, Some(case.expected.clone()), reads);
             let is_hidden = is_held_back(fault);
             if std::env::var("TRACE").is_ok() && !is_hidden {
@@ -994,6 +1016,11 @@ fn check_all(each: u64, more: usize, reads: Option<usize>, least_right: u32) {
     for (group, counts) in &sums {
         println!("SUM {group:?} {counts:?}");
     }
+    println!("SUM harmless {harmless}");
+    assert!(
+        u64::from(harmless) <= HARMLESS * each,
+        "too many faults that never lead to a mistake: {harmless}"
+    );
     // Both halves have to be good: only the open one can have been worked towards.
     for is_hidden in [false, true] {
         let groups = || sums.iter().filter(|((hidden, _), _)| *hidden == is_hidden).map(|(_, counts)| counts);

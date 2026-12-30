@@ -588,6 +588,45 @@ fn a_result_without_data_cannot_lead_to_the_answer() {
 }
 
 #[test]
+fn a_value_from_the_example_of_a_tool_is_found_there() {
+    fn wrong() -> Value {
+        call("task", "{\"path\": \"code-reviewer\"}")
+    }
+    fn right() -> Value {
+        call("task", "{\"path\": \"general\"}")
+    }
+    let request = |description: &str| {
+        let mut task = tool("task");
+        task["function"]["description"] = description.into();
+        json!({"messages": [say("user", "Look at the module.")], "tools": [task]})
+    };
+    let text =
+        "Starts an agent.\nTypes: general, explore.\nIt works alone.\nExample: use code-reviewer.\nBe exact.";
+    let server =
+        FakeServer::llama_server(
+            healthy,
+            |prompt, _| {
+                if prompt.contains("code-reviewer") { wrong() } else { right() }
+            },
+        );
+    let explanation = explain(&server, vec![turn(request(text), answer(&wrong()))], &expected("general"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
+    assert!(summary.contains("the description of the tool task, which has it in line 4"), "{summary}");
+    assert_eq!(explanation.quote.as_deref(), Some("Example: use code-reviewer."));
+
+    // A model that is lost in a long text does better without any line of it.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_whole =
+            ["It works alone", "code-reviewer", "Be exact"].iter().all(|part| prompt.contains(part));
+        if is_whole { wrong() } else { right() }
+    });
+    let explanation = explain(&server, vec![turn(request(text), answer(&wrong()))], &expected("general"));
+    let summary = explanation.cause.map(|cause| cause.summary).unwrap_or_default();
+    assert!(!summary.contains("takes the wrong value from"), "{summary}");
+}
+
+#[test]
 fn a_question_about_an_earlier_answer_shows_where_it_can_be_gone() {
     let server = FakeServer::llama_server(healthy, |_, _| text("I do not know."));
     let explain_question = |question: &str| {

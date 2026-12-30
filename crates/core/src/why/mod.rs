@@ -11,6 +11,7 @@ mod compare;
 mod controls;
 mod edits;
 mod endless;
+mod examples;
 mod experiments;
 mod facts;
 mod fields;

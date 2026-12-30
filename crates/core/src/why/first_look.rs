@@ -45,6 +45,7 @@ impl Investigation<'_> {
     pub(super) fn look_first(&mut self) -> Result<bool, Failure> {
         Ok(self.is_result_doubtful()?
             || self.is_call_in_thoughts()?
+            || self.copies_from_description()?
             || self.ask_only_once()?
             || self.restore_answers()?
             || self.is_text_made_a_number()?

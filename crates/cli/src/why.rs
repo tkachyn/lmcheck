@@ -2,15 +2,18 @@
 
 use std::io::{IsTerminal, stderr};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use culp_core::{
-    ErrorCode, Explanation, Fix, InvalidOption, Level, Question, RunError, Session, Trial, answer_to_explain,
-    clean, visibly_wrong,
+    ErrorCode, Explanation, Fix, HttpTransport, InvalidOption, Level, Options, Question, RunError, Session,
+    Transport, Trial, answer_to_explain, clean, explain_with, visibly_wrong,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::arguments::{Format, WhyArguments};
 use crate::output;
 use crate::page::{FAULT, GOOD, PLAIN, Page, QUIET, STRONG};
+use crate::remembered::{Remembered, number_of};
 use crate::report;
 use crate::search_log::SearchLog;
 use crate::session::{Reply, ask, can_ask, last_session, list, list_all, say, why_command};
@@ -18,7 +21,52 @@ use crate::terminal::Terminal;
 
 const INDENT: usize = 7;
 
+/// What a search was started with, as the first line of the file that keeps its answers.
+#[derive(Default, Serialize, Deserialize)]
+pub struct Search {
+    /// The version of this program, and a number that stands for the content of the session.
+    pub culp_search: String,
+    pub session: PathBuf,
+    pub answer: Option<usize>,
+    pub wrong: Option<String>,
+    pub expected: Option<String>,
+    pub runs: u32,
+    pub server: Option<String>,
+}
+
+/// Where the answers of a search are kept until it is finished.
+fn store() -> Result<PathBuf, InvalidOption> {
+    Ok(last_session()?.with_file_name("search.jsonl"))
+}
+
+/// The search that was not finished.
+fn last_search() -> Result<Search, InvalidOption> {
+    let text = std::fs::read_to_string(store()?).unwrap_or_default();
+    let search: Option<Search> = text.lines().next().and_then(|line| serde_json::from_str(line).ok());
+    let search = search.ok_or_else(|| {
+        InvalidOption::new("there is no search to go on with; the last one is finished, or none was started")
+    })?;
+    let content = std::fs::read(&search.session).unwrap_or_default();
+    if search.culp_search != identity(&content) {
+        return Err(InvalidOption::new(
+            "the session or the version of culp has changed since that search; start a new one with culp why",
+        ));
+    }
+    Ok(search)
+}
+
+/// The same as long as neither the session nor the program changes.
+fn identity(session: &[u8]) -> String {
+    format!("{}-{:x}", culp_core::VERSION, number_of(session))
+}
+
 pub fn run(arguments: &WhyArguments, terminal: Terminal) -> Result<(String, bool), InvalidOption> {
+    if arguments.goes_on {
+        let search = last_search()?;
+        let arguments = arguments.going_on_with(&search);
+        let reply = Reply { answer: search.answer, wrong: search.wrong, expected: search.expected };
+        return explain(&arguments, &search.session, reply, terminal);
+    }
     let (answer, named) = arguments.place()?;
     let path = named.map_or_else(last_session, |path| Ok(path.to_owned()))?;
     let session = read(&path, named.is_some())?;
@@ -57,20 +105,36 @@ pub fn explain(
         let count = session.turns.len();
         return Err(InvalidOption::new(format!("there is no answer {turn}; the session has {count}")));
     }
+    let remembered = remember(arguments, path, &reply, &options);
+    let direct;
+    let server: &dyn Transport = if let Some(remembered) = &remembered {
+        remembered
+    } else {
+        direct = HttpTransport::new(&options);
+        &direct
+    };
+    let known = remembered.as_ref().map_or(0, Remembered::answers);
     let question =
         Question { wrong: reply.wrong, expected: reply.expected, ..arguments.question(reply.answer) };
     let format = arguments.format.unwrap_or(if terminal.is_terminal { Format::Text } else { Format::Json });
     report::start();
     let shows_progress = stderr().is_terminal() && terminal.is_terminal;
     let number = answer_to_explain(&session, &question).unwrap_or(session.turns.len());
-    let log = SearchLog::new(&session, number, arguments, terminal);
-    let explanation = culp_core::explain(&options, &session, &question, &|progress| {
+    let log = SearchLog::new(&session, number, arguments, known, terminal);
+    let explanation = explain_with(server, &options, &session, &question, &|progress| {
         if shows_progress {
             log.add(progress);
         }
     });
     if shows_progress {
         log.finish();
+    }
+    let goes_on = remembered.is_some_and(|remembered| known > 0 || remembered.has_begun());
+    if explanation.error.is_none()
+        && let Ok(store) = store()
+    {
+        // It is private, and there is nothing left to go on with.
+        _ = std::fs::remove_file(store);
     }
     // A search that was cut short does not replace the last result.
     let is_result = explanation.error.is_none() || explanation.cause.is_some();
@@ -80,7 +144,8 @@ pub fn explain(
         Format::Text => {
             let template = write_template(&explanation)?;
             let is_last = last_session().is_ok_and(|last| last == path);
-            let mut text = text(&explanation, template.as_deref(), (!is_last).then_some(path), terminal);
+            let file = (!is_last).then_some(path);
+            let mut text = text(&explanation, template.as_deref(), file, goes_on, terminal);
             if can_report {
                 let is_open = explanation.cause.is_none() && explanation.error.is_none();
                 text += &report::invitation(is_open, terminal);
@@ -89,6 +154,21 @@ pub fn explain(
         }
     };
     Ok((text, explanation.error.is_none()))
+}
+
+/// Keeps the answers of a search, and uses those that it already has. Nothing if they cannot be kept, for example without
+/// a place to write to. Then a search that is stopped has to start again.
+fn remember(arguments: &WhyArguments, path: &Path, reply: &Reply, options: &Options) -> Option<Remembered> {
+    let session = std::path::absolute(path).ok()?;
+    let search =
+        Search { culp_search: identity(&std::fs::read(path).ok()?), session, ..arguments.search(reply) };
+    let first = serde_json::to_string(&search).ok()?;
+    let store = store().ok()?;
+    if !arguments.goes_on {
+        _ = std::fs::remove_file(&store);
+    }
+    // The server is not asked for anything after the time of the options either.
+    Remembered::open(&store, &first, options, Duration::MAX).ok()
 }
 
 pub fn read(path: &Path, is_named: bool) -> Result<Session, InvalidOption> {
@@ -155,11 +235,13 @@ fn write_template(explanation: &Explanation) -> Result<Option<PathBuf>, InvalidO
     Ok(Some(path))
 }
 
-/// `template` is where the corrected template was written, and `file` the session if it is not the last one.
+/// `template` is where the corrected template was written, and `file` the session if it is not the last one. `goes_on`
+/// says whether another command can go on with the search.
 fn text(
     explanation: &Explanation,
     template: Option<&Path>,
     file: Option<&Path>,
+    goes_on: bool,
     terminal: Terminal,
 ) -> String {
     let mut page = Page::new(terminal.width);
@@ -201,10 +283,17 @@ fn text(
     }
     if let Some(error) = &explanation.error {
         let message = format!("{}.", clean(&error.message, 400));
-        let is_out_of_time = error.code == ErrorCode::Timeout && !explanation.trials.is_empty();
+        let is_out_of_time = error.code == ErrorCode::Timeout && (goes_on || !explanation.trials.is_empty());
         if is_out_of_time {
-            let advice = "To give the search more time, use --minutes.";
-            page.labelled((STRONG, "Stopped"), INDENT + 2, &[(PLAIN, &message), (PLAIN, advice)]);
+            if goes_on {
+                let advice = "To go on from here:";
+                page.labelled((STRONG, "Stopped"), INDENT + 2, &[(PLAIN, &message), (PLAIN, advice)]);
+                page.gap();
+                page.line(&[(PLAIN, &" ".repeat(INDENT + 2)), (STRONG, "culp why --continue")]);
+            } else {
+                let advice = "To give the search more time, use --minutes.";
+                page.labelled((STRONG, "Stopped"), INDENT + 2, &[(PLAIN, &message), (PLAIN, advice)]);
+            }
         } else {
             page.labelled((FAULT, "Error"), INDENT, &[(PLAIN, &message)]);
         }

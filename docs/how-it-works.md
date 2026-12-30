@@ -88,43 +88,45 @@ checks do not catch them. These are the results of the first try, before anythin
 | 6 | 7 of 16, and 2 more in part | 3 | 4 | 0 of 6 |
 | 7 | 7 of 16, and 3 more in part | 1 | 5 | 1 of 6 |
 | 8 | 19 of 48, and 10 more in part | 10 | 9 | 3 of 15 |
+| 9 | 5 of 32, and 7 more in part | 5 | 15 | 0 of 12 |
 
-culp was extended after each set, so only a new set can be a test. The faults of sets 6 to 8 are rebuilt from reports
+culp was extended after each set, so only a new set can be a test. The faults of sets 6 to 9 are rebuilt from reports
 of users. In doubt, the worse result was counted.
 
-Set 8 is the largest. 32 of its 48 faults were drawn at random from about 400 reports, without those that need a
-graphics card or images. The people who built the set looked for the other 16 themselves. Faults of server versions
-that were not at hand were imitated. It shows where culp is weak:
+Sets 8 and 9 are the largest. 48 of their 80 faults were drawn at random from about 400 reports, without those that need
+a graphics card or images. The people who built the sets looked for the other 32 themselves. Faults of server versions
+that were not at hand were imitated. They show where culp is weak:
 
-| Faults of set 8 | Cause found | In part | Wrong cause | Could not tell |
+| Faults of sets 8 and 9 | Cause found | In part | Wrong cause | Could not tell |
 | --- | --- | --- | --- | --- |
-| Of a kind that an earlier set had | 16 of 27 | 4 | 4 | 3 |
-| Of a new kind | 3 of 21 | 6 | 6 | 6 |
-| In requests below 3,000 tokens | 16 of 33 | 8 | 7 | 2 |
-| In long sessions, 10,000 to 14,000 tokens | 3 of 15 | 2 | 3 | 7 |
+| Of a kind that an earlier set had | 21 of 46 | 7 | 4 | 14 |
+| Of a new kind | 3 of 34 | 10 | 11 | 10 |
+| In requests below 3,000 tokens | 19 of 49 | 14 | 12 | 4 |
+| In long sessions, 10,000 to 14,000 tokens | 5 of 31 | 3 | 3 | 20 |
 
-The long sessions were allowed 40 minutes on 4 processor cores without a graphics card, and 8 of all 23 long ones ended
-without a result. 6 of the 10 wrong results named no cause, but advised a larger model, which would not have helped. In
-10 more sessions the model was too weak for the task, and culp blamed nothing else in any of them.
+The machine had 4 processor cores and no graphics card, where reading a long prompt for the first time takes up to 5
+minutes. The long sessions were allowed 40 minutes in set 8 and 15 in set 9, and most of those that could not be told ran
+out of time. 9 of the 15 wrong results named no cause, but advised a larger model, which would not have helped. In 14
+more sessions the model was too weak for the task, and culp blamed nothing else in any of them.
 
-How much a result is worth depends on what it says first, or on `cause.level` in the JSON. These are all 73 sessions of
-set 8, also those in which nothing was wrong:
+How much a result is worth depends on what it says first, or on `cause.level` in the JSON. These are all 121 sessions of
+both sets, also those in which nothing was wrong:
 
 | Result | Count | Right | In part | Wrong or missed |
 | --- | --- | --- | --- | --- |
-| `likely`: a change there ended the mistake | 22 | 14 | 8 | 0 |
-| `proven`: seen in what the server got or did | 13 | 5 | 2 | 6 |
-| No cause named | 28 | 21 | | 7 |
-| Out of time, or not started | 10 | 1 | | 9 |
+| `likely`: it explains the mistake, but there can be other reasons | 30 | 16 | 12 | 2 |
+| `proven`: seen in what the server got or did | 18 | 8 | 3 | 7 |
+| No cause named | 49 | 37 | 2 | 10 |
+| Out of time, or not started | 24 | 1 | | 23 |
 
-So what a change has shown was more reliable than what culp only read. 4 of the 6 wrong ones with `proven` said that
-the model is unsure and happened to be wrong.
+4 of the 7 wrong ones with `proven` said that the model is unsure and happened to be wrong. culp calls that `likely`
+since set 8.
 
 ## Time
 
 The model has to answer many times. The number of answers is between about 10, if something was lost, and 100. With a
 model that answers in 2 seconds that is between half a minute and a few minutes. The search stops after 15 minutes, or
-after `--minutes`, and shows what it knows by then.
+after `--minutes`, and shows what it knows by then. `culp why --continue` goes on from there, also after Ctrl-C.
 
 ## What is stored
 
@@ -133,7 +135,11 @@ Linux, `~/Library/Application Support/culp/` on macOS and `%LOCALAPPDATA%\culp\`
 conversation, so also the files that your agent has read. On Linux and macOS only your account can read it. Keys and other
 headers are not kept. The next recording replaces it; delete it at any time.
 
-Next to it are the last result of `culp why`, for `culp report`, and the last corrected chat template or
+In the same folder, `search.jsonl` keeps the answers of the model during a search, so that a search that was stopped can go on. A
+search that finishes deletes it, and a new one replaces it. `tries.jsonl` does the same for `culp try`, until it is used
+for another session.
+
+The folder also has the last result of `culp why`, for `culp report`, and the last corrected chat template or
 Modelfile if there was one.
 
 culp talks only to the server that you name. The recorder listens on this computer only.

@@ -959,6 +959,72 @@ fn a_test_goes_on_where_it_stopped() {
 }
 
 #[test]
+fn a_search_goes_on_where_it_stopped() {
+    // The server breaks down at this answer, counted over the whole test.
+    let breaks_at = Arc::new(AtomicU32::new(u32::MAX));
+    let answers = Arc::new(AtomicU32::new(0));
+    let (limit, count) = (Arc::clone(&breaks_at), Arc::clone(&answers));
+    let inner = ferry_server(Duration::ZERO, Arc::clone(&answers));
+    let server = serve(move |asked: &Asked, stream| {
+        if asked.path == "/v1/chat/completions"
+            && count.load(Ordering::Relaxed) >= limit.load(Ordering::Relaxed)
+        {
+            return;
+        }
+        let port = inner.rsplit(':').next().unwrap().parse().unwrap();
+        let mut other = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let body = if asked.body.is_null() { String::new() } else { asked.body.to_string() };
+        let method = if asked.body.is_null() { "GET" } else { "POST" };
+        let head = format!("{method} {} HTTP/1.1\r\nHost: localhost\r\nConnection: close", asked.path);
+        write!(other, "{head}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        std::io::copy(&mut other, stream).unwrap();
+    });
+    let mut recorder = Recorder::start(&server, "why-goes-on");
+    let request = json!({"temperature": 0.7, "messages": [
+        {"role": "system", "content": FERRY}, {"role": "user", "content": "When does the ferry leave?"}]});
+    send(recorder.port(), &request);
+    recorder.wait_for("  1  ");
+    let session = recorder.stop();
+    let asked = || answers.swap(0, Ordering::Relaxed);
+    let search = |arguments: &[&str]| {
+        let outcome = culp_in("why-goes-on", &[&["why", "--format", "json"], arguments].concat());
+        let mut explanation: Value = serde_json::from_str(&outcome.stdout).unwrap_or_default();
+        explanation.as_object_mut().map(|fields| fields.remove("duration_ms"));
+        (outcome.code, explanation, outcome.stderr)
+    };
+    let start = ["1", session.to_str().unwrap(), "--expected", "15:45"];
+
+    asked();
+    let (code, whole, _) = search(&start);
+    let needed = asked();
+    assert_eq!(code, 0);
+    assert!(needed > 6, "{needed}");
+    let nothing_left =
+        "error: there is no search to go on with; the last one is finished, or none was started\n";
+    assert_eq!(search(&["--continue"]), (3, Value::Null, nothing_left.to_owned()));
+
+    breaks_at.store(4, Ordering::Relaxed);
+    let (code, part, _) = search(&start);
+    assert_eq!((code, asked()), (2, 4), "{part:#}");
+    // It can break down more than once.
+    breaks_at.store(1, Ordering::Relaxed);
+    assert_eq!((search(&["--continue"]).0, asked()), (2, 1));
+    breaks_at.store(u32::MAX, Ordering::Relaxed);
+    let (code, rest, _) = search(&["--continue"]);
+    assert_eq!((code, asked()), (0, needed - 5));
+    assert_eq!(rest, whole);
+
+    breaks_at.store(4, Ordering::Relaxed);
+    assert_eq!(search(&start).0, 2);
+    let mut longer = std::fs::read_to_string(&session).unwrap();
+    longer.push('\n');
+    std::fs::write(&session, longer).unwrap();
+    let (code, _, stderr) = search(&["--continue"]);
+    assert_eq!(code, 3);
+    assert_snapshot!(stderr, @"error: the session or the version of culp has changed since that search; start a new one with culp why");
+}
+
+#[test]
 fn looks_for_unwanted_words_first_as_whole_ones() {
     let session = |answers: &[&str]| {
         let turns = answers.iter().map(|text| {

@@ -105,7 +105,8 @@ result contains this:
   if it explains the mistake but there can be other reasons, also if a change there ended the mistake.
 - `cause.summary` can name tools, parameters and settings, but never quotes the conversation.
 - The exit code is 0 if the search was completed, whatever it found, and 2 if not. `error` then says why, and the other
-  fields hold what was known by then.
+  fields hold what was known by then. If the time was over, `culp why --continue --format json` goes on with the answers
+  that there are. It takes `--minutes` too, for the additional time.
 
 The format has [its own JSON schema](../schema/why.v1.json).
 

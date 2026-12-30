@@ -68,26 +68,27 @@ culp why 3 --expected read       # answer 3 should have used the tool read
 culp why 3 --wrong write         # answer 3 should not have used the tool write
 ```
 
-`culp why --list` shows every answer of a long session with its number.
+`culp why --list` shows every answer of a long session with its number. A search that ran out of time or was stopped goes
+on with `culp why --continue`.
 
 `culp report` prints the last result as Markdown for a bug report: the cause, how it is known, the model, the server,
 the settings and the counts, but nothing of the conversation. [An example](docs/apps.md#a-result-for-a-bug-report)
 
 ## How often is it right?
 
-It was tested on 73 recorded sessions that culp had never seen: 48 with a fault rebuilt from what users had reported,
-10 in which the model was too weak for its task, and 15 without a mistake. What culp says first shows how much the
-result is worth:
+Not often enough yet. It was tested on 121 recorded sessions that it had never seen: 80 with a fault rebuilt from what
+users had reported, 14 in which the model was too weak for its task, and 27 without a mistake. What culp says first
+shows how much the result is worth:
 
 | culp says | How often | Right | Partly right | Wrong |
 | --- | --- | --- | --- | --- |
-| Likely: a change there ended the mistake | 22 | 14 | 8 | 0 |
-| Why: seen, such as a text that never reached the model | 13 | 5 | 2 | 6, of them 3 where nothing was wrong |
-| No cause, or out of time | 38 | 22, there was no fault to find | | 16, a fault was missed |
+| Likely: it explains the mistake, but there can be other reasons | 30 | 16 | 12 | 2 |
+| Why: seen, such as a text that never reached the model | 18 | 8 | 3 | 7, of them 3 where nothing was wrong |
+| No cause, or out of time | 73 | 38, there was no fault to find | 2 | 33, a fault was missed |
 
-So it found 19 of the 48 faults, and 10 more in part. "Partly right" means the right place without the exact reason. Of
-the kinds of faults that an earlier test had, it found 16 of 27, of new kinds only 3 of 21. In sessions with over
-10,000 tokens it found 3 of 15, because without a graphics card many ran out of time. [The method, all results, and
+So it found 24 of the 80 faults, and 17 more in part. "Partly right" means the right place without the exact reason. Of
+the kinds of faults that an earlier test had, it found 21 of 46, of new kinds only 3 of 34. In sessions with over
+10,000 tokens it found 5 of 31, because without a graphics card most ran out of time. [The method, all results, and
 what it cannot do](docs/how-it-works.md)
 
 ## What it finds

@@ -6,7 +6,7 @@
 //! Half of the kinds are held back: of these the tests print only sums, so that nobody works towards single ones.
 //!
 //! `EACH=8` runs more worlds, `ONLY=OtherThing` only one kind, `SHOW=5` prints whole sessions, `ALL=1` also the outcomes
-//! that are right.
+//! that are right, and `TRACE=1` prints what was tried.
 
 mod app;
 mod domains;
@@ -327,7 +327,11 @@ fn explain(case: &Case, reads: Option<usize>) -> Explanation {
     let turns: Vec<_> = case.steps.iter().map(|step| step.turn.clone()).collect();
     let slow = Slow::new(&server, &turns[case.asked].request, reads);
     let slow = Desk { server: slow, fault: world.fault };
-    explain_with(&slow, &options, &Session { server: None, turns }, &case.question, &|_| {})
+    explain_with(&slow, &options, &Session { server: None, turns }, &case.question, &|progress| {
+        if std::env::var("TRACE").is_ok() {
+            println!("    {progress:?}");
+        }
+    })
 }
 
 /// What is needed to see what happened, for a person.

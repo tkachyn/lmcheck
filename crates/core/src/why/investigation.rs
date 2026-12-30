@@ -105,6 +105,8 @@ pub(crate) struct Investigation<'a> {
     pub(super) is_known_from_copy: bool,
     /// Whether this is only a short copy of the conversation that the search is about.
     pub(super) is_copy: bool,
+    /// Whether this is only the beginning of the conversation, where the model first made the mistake.
+    pub(super) is_repeated: bool,
     /// What the whole system prompt says about a tool that the person expected and that is not in the request.
     pub(super) listed_tool: Option<parts::ListedTool>,
     /// Whether the person expected a name that the request does not have, in no form. Leaving something out does not help then,
@@ -183,6 +185,7 @@ impl<'a> Investigation<'a> {
             outdated: Vec::new(),
             is_known_from_copy: false,
             is_copy: false,
+            is_repeated: false,
             listed_tool: None,
             is_unknown_name: false,
             knows_name: None,
@@ -565,12 +568,16 @@ impl<'a> Investigation<'a> {
             }
         }
         if self.has_lost_data()
+            || self.restore_letters()?
+            || self.fill_placeholder()?
+            || self.has_no_question()
+            || (!self.is_copy && self.is_question_wrong()?)
+            || self.has_broken_link()
             || self.has_cut_result()
             || self.is_subject_cut()
             || self.has_cleared_results()
-            || self.restore_letters()?
-            || self.fill_placeholder()?
             || (is_long(&self.chat) && self.restore_history()?)
+            || (is_long(&self.chat) && self.search_first_time()?)
             // Everything that follows can make the server read the whole conversation again.
             || self.search_short_copy()?
             || self.is_expected_tool_unsent()
@@ -579,6 +586,7 @@ impl<'a> Investigation<'a> {
             || self.correct_form()?
             || self.says_otherwise()?
             || self.is_never_sent()
+            || (!is_long(&self.chat) && self.search_first_time()?)
         {
             return Ok(());
         }
@@ -985,6 +993,12 @@ impl<'a> Investigation<'a> {
             // Words that are there, but in a call that arrived as text, are not what is wrong.
             (_, Some(words)) => match Mistake::in_answer(&recorded, &self.chat) {
                 mistake if mistake.is_certain() && contains(&recorded, words) => mistake,
+                // With a tool that does not exist, the agent never gets to the words that would come after its call.
+                mistake @ Mistake::UnknownTool(_)
+                    if !is_tool(&self.chat, words) && !parts::has_words(&self.chat, words) =>
+                {
+                    mistake
+                }
                 _ => Mistake::Lacks(words.clone()),
             },
             (None, None) => Mistake::in_answer(&recorded, &self.chat),

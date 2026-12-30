@@ -34,6 +34,10 @@ name = "why"
 path = "../../tests/why.rs"
 
 [[test]]
+name = "agent_loop"
+path = "../../tests/agent_loop.rs"
+
+[[test]]
 name = "agent_causes"
 path = "../../tests/agent_causes.rs"
 

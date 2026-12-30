@@ -3,7 +3,7 @@
 //! Without a wrong rule, a model often makes another mistake, because it then has no rule at all. So leaving the rule out
 //! does not show that it is to blame. If the model follows the rule as soon as it is right, that does.
 
-use super::absent::NOWHERE;
+use super::absent::{NOWHERE, third_value};
 use super::investigation::{Investigation, advice};
 use super::missing::can_be_calculated;
 use super::mistake::{Mistake, contains, is_tool};
@@ -16,7 +16,8 @@ use super::{CauseKind, Trial};
 use crate::Progress;
 use crate::http::Failure;
 use crate::report::FixKind;
-use crate::session::ModelAnswer;
+use crate::session::{ModelAnswer, text_of};
+use crate::text::mentions;
 
 /// Seeds that no other experiment uses.
 const SEEDS: u32 = 7000;
@@ -29,11 +30,7 @@ impl Investigation<'_> {
         const LONGEST: usize = 40;
         let Mistake::Lacks(expected) = self.lab.mistake.clone() else { return Ok(false) };
         let Some(recorded) = self.lab.recorded.clone() else { return Ok(false) };
-        if is_tool(&self.chat, &expected)
-            || expected.chars().count() > LONGEST
-            // The model would only have to copy the result.
-            || can_be_calculated(&self.chat, &expected)
-        {
+        if is_tool(&self.chat, &expected) || expected.chars().count() > LONGEST {
             return Ok(false);
         }
         let mut words =
@@ -41,13 +38,13 @@ impl Investigation<'_> {
         words.retain(|(_, places)| !places.iter().any(|unit| self.is_needed(unit)));
         // A number stands in the place of a number, and a name in the place of a name.
         let has_digit = |text: &str| text.chars().any(|letter| letter.is_ascii_digit());
-        words.sort_by_key(|(word, _)| has_digit(word) != has_digit(&expected));
+        words.retain(|(word, _)| {
+            has_digit(word) == has_digit(&expected) && date_in(word).is_some() == date_in(&expected).is_some()
+        });
         if !parts::has_words(&self.chat, &expected) {
             // The model may say the words only because it reads them somewhere, so they have to fit in this place.
             let has_letter = |text: &str| text.chars().any(char::is_alphabetic);
-            words.retain(|(word, _)| {
-                has_digit(word) == has_digit(&expected) && has_letter(word) == has_letter(&expected)
-            });
+            words.retain(|(word, _)| has_letter(word) == has_letter(&expected));
         }
         // A number can stand there with other marks between its digits, and then it is one in another spelling.
         words.retain(|(word, _)| !parts_with(&self.chat, word).is_empty());
@@ -59,10 +56,35 @@ impl Investigation<'_> {
         if self.is_date_ambiguous(&recorded, &expected)? {
             return Ok(true);
         }
-        let Some((said, written, places, expected)) = self.other_spelling(&recorded, &expected) else {
+        let other = self.other_spelling(&recorded, &expected);
+        let Some((said, written, places, expected)) =
+            other.or_else(|| self.other_amount(&recorded, &expected))
+        else {
             return Ok(false);
         };
         self.swap_word((&said, &written), &places, &expected)
+    }
+
+    /// An amount from which the model has worked out its wrong value, in the same form as `other_spelling`. If the question
+    /// says 2 hours, 7200 was expected and the model says 18000, it used 5 hours. This needs no list of units.
+    fn other_amount(
+        &self,
+        recorded: &ModelAnswer,
+        expected: &str,
+    ) -> Option<(String, String, Vec<Unit>, String)> {
+        let question = parts::question(&self.chat)?;
+        let asked = text_of(self.chat.messages.get(question)?)?;
+        let wanted: u64 = expected.parse().ok().filter(|wanted| *wanted > 0)?;
+        said_values(recorded).into_iter().find_map(|said| {
+            let value: u64 = said.parse().ok().filter(|value| *value != wanted)?;
+            amounts(&asked).into_iter().find_map(|(count, unit)| {
+                let used = value.checked_mul(count).filter(|all| all.is_multiple_of(wanted))? / wanted;
+                let written = format!("{used} {unit}");
+                let places = parts_with(&self.chat, &written);
+                let is_rare = used > 0 && (1..=MOST_PLACES).contains(&places.len());
+                is_rare.then(|| (said.clone(), written, places, format!("{count} {unit}")))
+            })
+        })
     }
 
     /// A wrong value that the request has only in another spelling: how the model says it, how it is written there, in which
@@ -121,6 +143,12 @@ impl Investigation<'_> {
         Ok(true)
     }
 
+    /// Whether the last question of the person has the words.
+    fn is_in_question(&self, words: &str) -> bool {
+        let question = parts::question(&self.chat).and_then(|index| self.chat.messages.get(index));
+        question.and_then(text_of).is_some_and(|text| mentions(&text, words))
+    }
+
     /// The wrong word comes as the model says it, and as the request has it.
     fn swap_word(
         &mut self,
@@ -145,6 +173,12 @@ impl Investigation<'_> {
         if !self.judge(change, counts)? || !self.is_copied(said, places)? || self.helps_anywhere(places)? {
             return Ok(false);
         }
+        // The model would only have to copy a result that it has to work out otherwise. If it takes any value from this place,
+        // it does not work anything out.
+        let is_worked_out = can_be_calculated(&self.chat, expected) || amount(word).is_some();
+        if is_worked_out && !self.takes_any_value((said, word), &found)? {
+            return Ok(false);
+        }
         let text = "Correct this text if it is wrong or out of date. If it is right but about something else, the model \
                     mixes them up: say in the question more exactly what you mean.";
         self.result.quote = parts::quote(&self.chat, &found);
@@ -158,7 +192,15 @@ impl Investigation<'_> {
                 ),
                 "Give the value in the unit that the tool or the question uses, or write its unit behind it.",
             )
-        } else if self.absent_words().is_some() {
+        } else if self.is_in_question(expected) {
+            (
+                format!(
+                    "{taken} {names}, which contradicts the question: it says another value than the person asked for. {helps}"
+                ),
+                "Take this text out of the request if it is left over from something else. If it is a rule, write there that \
+                 what the person asks for goes first.",
+            )
+        } else if self.absent_words().is_some() && !is_worked_out {
             (
                 format!("{taken} {names}. {helps} {NOWHERE}, so the model cannot know it."),
                 if date_in(expected).is_some() {
@@ -174,6 +216,23 @@ impl Investigation<'_> {
         };
         self.conclude(CauseKind::Conversation, summary, advice(FixKind::Request, text, true));
         Ok(true)
+    }
+
+    /// Whether another value in these places, which nobody has in mind, is in the answer as well.
+    fn takes_any_value(&mut self, (said, word): (&str, &str), places: &[Unit]) -> Result<bool, Failure> {
+        let third = third_value(word);
+        let other = parts::with_words(&self.chat, places, word, &third);
+        // What the model works out from an amount changes with it.
+        let third = match (said.parse::<u64>(), amount(word), amount(&third)) {
+            (Ok(said), Some(there), Some(third)) => (said * third / there).to_string(),
+            _ => third,
+        };
+        let change = format!("With a third value in {}, and in the answer", parts::names(&self.chat, places));
+        let has_third = Mistake::Lacks(third);
+        let counts = self.lab.count_with(&change, |seed| {
+            Ok(!has_third.is_corrected_by(&self.lab.answer(&other, seed)?, &other))
+        })?;
+        self.judge(change, counts)
     }
 
     /// Whether the wrong word is in the answers only as long as it stands in these places.
@@ -204,6 +263,24 @@ impl Investigation<'_> {
     }
 }
 
+/// The whole numbers of a text that have a word behind them, such as 2 hours.
+fn amounts(text: &str) -> Vec<(u64, String)> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let pairs = words.windows(2).filter_map(|pair| {
+        let [count, unit] = pair else { return None };
+        let unit = unit.trim_end_matches(|letter: char| !letter.is_alphanumeric());
+        let is_unit = unit.chars().count() > 1 && unit.chars().all(char::is_alphabetic);
+        Some((count.parse().ok().filter(|count| *count > 0)?, is_unit.then(|| unit.to_lowercase())?))
+    });
+    pairs.collect()
+}
+
+/// The number of a text that is only an amount.
+fn amount(text: &str) -> Option<u64> {
+    let amounts = amounts(text);
+    amounts.first().filter(|_| text.split(' ').count() == 2).map(|(count, _)| *count)
+}
+
 /// Dates and other words of an answer, each as the model wrote it.
 fn said_values(recorded: &ModelAnswer) -> Vec<String> {
     let arguments = recorded.calls.iter().map(|call| call.arguments.as_str());
@@ -215,4 +292,17 @@ fn said_values(recorded: &ModelAnswer) -> Vec<String> {
 fn form_of_date(date: &str) -> &'static str {
     let is_plain = date.split('-').next().is_some_and(|year| year.len() == 4);
     if is_plain { "YYYY-MM-DD" } else { "you expected it" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::amounts;
+
+    #[test]
+    fn finds_amounts_with_their_units() {
+        assert_eq!(
+            amounts("Run it for 2 hours, in 14 days. Room 12."),
+            [(2, "hours".to_owned()), (14, "days".to_owned())]
+        );
+    }
 }

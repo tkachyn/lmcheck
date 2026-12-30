@@ -15,7 +15,7 @@ use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::FixKind;
 use crate::session::history::only_earlier;
-use crate::session::{role, text_of};
+use crate::session::{Call, role, text_of};
 use crate::text::{clean, mentions};
 use crate::tools::schema;
 
@@ -37,8 +37,11 @@ impl Investigation<'_> {
         // A tool that an earlier request still had is missing, which is another fault.
         let was_offered = self.earlier.iter().any(|turn| is_tool(&turn.chat(), &call.name));
         // A name that the model made up in an earlier step is not from the app.
-        let earlier = self.earlier.iter().filter_map(|turn| turn.answer.as_ref());
-        let is_made_up = earlier.flat_map(|answer| &answer.calls).any(|other| other.name == call.name);
+        let first = self.earlier.iter().find(|turn| {
+            let answer = turn.answer.as_ref();
+            answer.is_some_and(|answer| answer.calls.iter().any(|other| other.name == call.name))
+        });
+        let is_made_up = first.is_some_and(|turn| places_of(&turn.chat(), &call.name).is_empty());
         let places = places_of(&self.chat, &call.name);
         let (Some(first), false, true) = (places.first(), was_offered || is_made_up, is_meant) else {
             return Ok(false);
@@ -46,7 +49,15 @@ impl Investigation<'_> {
         let Some(right) = same_tool(&self.chat, &call.name, &call.arguments) else { return Ok(false) };
         let place = parts::name_of_message(&self.chat, *first);
         let (old, new) = (clean(&call.name, 60), clean(&right, 60));
-        let chat = with_name(&self.chat, &call.name, &right);
+        let mut chat = with_name(&self.chat, &call.name, &right);
+        // Other tools can have an old name as well, and a model takes that for the custom.
+        for other in all_calls(&self.chat) {
+            if !is_tool(&self.chat, &other.name)
+                && let Some(right) = same_tool(&self.chat, &other.name, &other.arguments)
+            {
+                chat = with_name(&chat, &other.name, &right);
+            }
+        }
         // Harmless words more at the end can tip a model that is undecided between two names. So these are the words of the
         // app.
         let varies = std::mem::replace(&mut self.lab.varies, false);
@@ -165,7 +176,7 @@ enum Cleared {
 
 impl Investigation<'_> {
     /// Whether the call that this result belongs to names something that the question names as well.
-    fn is_about_question(&self, result: usize) -> bool {
+    pub(super) fn is_about_question(&self, result: usize) -> bool {
         const SHORTEST: usize = 4;
         let question = parts::question(&self.chat).and_then(|index| text_of(self.chat.messages.get(index)?));
         let id = self.chat.messages.get(result).and_then(|message| message.get("tool_call_id")?.as_str());
@@ -393,8 +404,14 @@ fn around<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
     parts
 }
 
+/// All calls of the conversation.
+fn all_calls(chat: &Chat) -> Vec<Call> {
+    let calls = chat.messages.iter().filter_map(|message| message.get("tool_calls")?.as_array());
+    calls.flatten().filter_map(known_call).collect()
+}
+
 /// The messages that have this name in a call or a text. What the person asks last is not from the app.
-fn places_of(chat: &Chat, name: &str) -> Vec<usize> {
+pub(super) fn places_of(chat: &Chat, name: &str) -> Vec<usize> {
     let has_it = |message: &Value| {
         let calls = message.get("tool_calls").and_then(Value::as_array).into_iter().flatten();
         calls.filter_map(known_call).any(|call| call.name == name)

@@ -215,7 +215,7 @@ impl Investigation<'_> {
     }
 
     /// Whether the name of a tool or its description begins with a word for reading.
-    fn is_for_reading(&self, name: &str) -> bool {
+    pub(super) fn is_for_reading(&self, name: &str) -> bool {
         const READS: [&str; 14] = [
             "get", "read", "list", "search", "find", "fetch", "look", "lookup", "query", "show", "view",
             "describe", "count", "load",
@@ -248,7 +248,10 @@ impl Investigation<'_> {
         let name = parts::name_of_message(&self.chat, index);
         let is_last = index + 1 == self.chat.messages.len();
         // What an older result says has nothing to do with the answer if the rest of the request is about the same thing.
-        if !is_last && (!self.asks_for_unknown(words) || self.is_subject_told()) {
+        let is_asked = self.is_about_question(index);
+        let is_marked = text_of(self.chat.messages.get(index).unwrap_or(&Value::Null))
+            .is_some_and(|text| text.trim_end().ends_with("...") || text.trim_end().ends_with('\u{2026}'));
+        if !is_last && (!(is_asked || is_marked) || !self.asks_for_unknown(words) || self.is_subject_told()) {
             // The answer may have nothing to do with it.
             self.result.also.push(format!(
                 "In {name}, the end seems to be missing: it stops in the middle, after {length} characters. What you expected \
@@ -382,12 +385,18 @@ pub(super) fn length_if_cut(text: &str) -> Option<usize> {
     let shown = text.trim_end_matches(['.', '\u{2026}']);
     let is_round =
         |length: usize| length >= LEAST && (length.is_multiple_of(100) || length.is_power_of_two());
+    // One of a hundred texts has a round length by chance. If its last line has a name and a value, it is complete.
+    let is_pair = |line: &str| {
+        let pair = line.split_once(": ").or_else(|| line.split_once(" = "));
+        pair.is_some_and(|(name, value)| !name.contains([',', ';']) && !value.trim().is_empty())
+    };
+    let is_whole = text.lines().count() > 1 && text.lines().last().is_some_and(is_pair);
     let lengths = [length, text.len(), shown.chars().count(), shown.len()];
     let ends_inside = shown.ends_with(|letter: char| letter.is_alphanumeric() || ",;:-(/".contains(letter));
     // Whoever writes a sentence that trails off does not begin a line with it.
     let is_marked = length >= LEAST && length - shown.chars().count() == MARK && text.lines().count() > 2;
     let is_marked = is_marked || (length >= LEAST && text.ends_with('\u{2026}'));
-    (ends_inside && (is_marked || lengths.into_iter().any(is_round))).then_some(length)
+    (ends_inside && (is_marked || (!is_whole && lengths.into_iter().any(is_round)))).then_some(length)
 }
 
 pub(super) fn gap(text: &str) -> Option<Gap> {

@@ -5,6 +5,8 @@
 
 use std::cell::RefCell;
 
+use serde_json::json;
+
 use crate::account::{Account, Fate, Part, Role, all_parts, can_be_longer, longer, lost, shorter};
 use crate::engine::Chat;
 use crate::http::Failure;
@@ -26,6 +28,8 @@ pub(crate) struct Counter<'a> {
     unit: u64,
     /// A much shorter request, if the same parts get lost from it.
     likeness: RefCell<Option<Box<Chat>>>,
+    /// What became of the parts of the request, if the length of its prompt says so.
+    known: Option<Account>,
 }
 
 impl<'a> Counter<'a> {
@@ -40,10 +44,45 @@ impl<'a> Counter<'a> {
             let Some(after) = count(&longer(chat, &[index], FILLER))? else { return Ok(None) };
             let unit = after.saturating_sub(before);
             if unit >= FILLER.split_whitespace().count() as u64 / 2 {
-                return Ok(Some(Self { count, unit, likeness: RefCell::default() }));
+                return Ok(Some(Self { count, unit, likeness: RefCell::default(), known: None }));
             }
         }
         Ok(None)
+    }
+
+    /// For a request of which only the parts in `gone` are missing by length. `size` counts prompts without the model.
+    /// Nothing if the prompt does get longer with one of them, or if none of them can be made longer.
+    pub fn with_missing(
+        chat: &Chat,
+        count: Count<'a>,
+        gone: &dyn Fn(&Part) -> bool,
+        size: &Count,
+    ) -> Result<Option<Self>, Failure> {
+        let parts = all_parts(chat);
+        let is_judged = |part: &Part| gone(part) && is_text(part.role) && can_be_longer(chat, part);
+        let judged = parts.iter().enumerate().filter(|(_, part)| is_judged(part));
+        let judged: Vec<usize> = judged.map(|(index, _)| index).collect();
+        if judged.is_empty() {
+            return Ok(None);
+        }
+        let said = Chat { messages: vec![json!({"role": "user", "content": "Hi"})], ..Chat::default() };
+        let Some((short, long)) = size(&said)?.zip(size(&longer(&said, &[0], FILLER))?) else {
+            return Ok(None);
+        };
+        let unit = long.saturating_sub(short);
+        if unit < FILLER.split_whitespace().count() as u64 / 2 {
+            return Ok(None);
+        }
+        // The prompt that the server has read already stays the same if they are lost.
+        let mut counter = Self { count, unit, likeness: RefCell::default(), known: None };
+        if counter.added(chat, &judged, &|chat| chat.clone())? != Some(0) {
+            return Ok(None);
+        }
+        let fate = |part: &Part| if gone(part) { Fate::Lost } else { Fate::Arrived };
+        counter.known = Some(
+            parts.into_iter().map(|part| (fate(&part), part)).map(|(fate, part)| (part, fate)).collect(),
+        );
+        Ok(Some(counter))
     }
 
     /// Nothing if the server does not count this request.
@@ -55,6 +94,11 @@ impl<'a> Counter<'a> {
         const LONG: usize = 12_000;
         /// Letters of each text in the short one.
         const KEPT: usize = 60;
+        if let Some(known) = &self.known
+            && known.iter().map(|(part, _)| part).eq(&all_parts(chat))
+        {
+            return Ok(Some(known.clone()));
+        }
         let letters = |chat: &Chat| -> usize {
             chat.messages.iter().chain(&chat.tools).map(|one| one.to_string().len()).sum()
         };

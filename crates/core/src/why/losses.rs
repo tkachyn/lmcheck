@@ -5,6 +5,7 @@ use std::rc::Rc;
 use super::lab::Lab;
 use super::parts::{self, joined, with_other_words};
 use super::shortened::Shortened;
+use super::shortfall;
 use super::{CauseKind, Progress};
 use serde_json::{Value, json};
 
@@ -13,7 +14,7 @@ use crate::account::{
     repeat_in_tool_descriptions,
 };
 use crate::checks::into_first_user_message;
-use crate::count::Counter;
+use crate::count::{Count, Counter};
 use crate::engine::{Answer, Chat, Engine, Overflow, Remedy};
 use crate::http::{Failure, Transport};
 use crate::report::{Fix, FixKind};
@@ -55,7 +56,16 @@ impl<'a> Sight<'a> {
         if shows && added_tokens(engine, &lab, &chat)?.is_none() {
             return Ok(Some(Self::Prompt(engine, None)));
         }
-        let counter = Counter::new(&chat, Box::new(move |chat| lab.prompt_tokens(chat)))?;
+        let lab = Rc::new(lab);
+        let count = || -> Count<'a> {
+            let lab = Rc::clone(&lab);
+            Box::new(move |chat| lab.prompt_tokens(chat))
+        };
+        let missing = if shows { missing_by_length(engine, &lab, &chat, count())? } else { None };
+        let counter = match missing {
+            Some(counter) => Some(counter),
+            None => Counter::new(&chat, count())?,
+        };
         Ok(match counter {
             Some(counter) => Some(Self::Length(counter, shows.then_some(engine))),
             None => shows.then_some(Self::Prompt(engine, None)),
@@ -96,6 +106,23 @@ impl<'a> Sight<'a> {
             Self::Length(counter, _) => counter.account(chat),
         }
     }
+}
+
+/// For a request of which some messages or tools are missing, and nothing else is changed.
+fn missing_by_length<'a>(
+    engine: &dyn Engine,
+    lab: &Lab,
+    chat: &Chat,
+    count: Count<'a>,
+) -> Result<Option<Counter<'a>>, Failure> {
+    let Some(added) = added_tokens(engine, lab, chat)?.filter(|added| *added < 0) else { return Ok(None) };
+    let size: Count = Box::new(|chat| match engine.render(chat)? {
+        Ok(prompt) => engine.count(&prompt),
+        Err(_) => Ok(None),
+    });
+    let Some(all) = size(chat)? else { return Ok(None) };
+    let Some(gone) = shortfall::find(&size, chat, all, added.unsigned_abs())? else { return Ok(None) };
+    Counter::with_missing(chat, count, &|part| gone.has(part), &size)
 }
 
 /// Whether the server shortens prompts after it has built them.

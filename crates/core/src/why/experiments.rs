@@ -10,6 +10,7 @@ use super::losses::{Delivery, Losses, difference_in_tokens, into_last_message};
 use super::mistake::{CALL_MARKS, Mistake, is_tool, mark_in, written_mark};
 use super::parts::{self, Definition, Rule, RuleKind, Unit};
 use super::search::minimise;
+use super::short::is_long;
 use super::{CauseKind, added, formats};
 use crate::Progress;
 use crate::account::with_other_texts;
@@ -537,6 +538,13 @@ impl Investigation<'_> {
     pub(super) fn search_rules(&mut self) -> Result<bool, Failure> {
         // Without the definition, arguments that break it would look right. So only words that the person knows count.
         if !matches!(self.lab.mistake, Mistake::Lacks(_)) && self.lab.mistake.unwanted_words().is_none() {
+            return Ok(false);
+        }
+        // They rarely matter for an answer in words, and the definitions stand at the beginning, so that a server has to read
+        // a long conversation once more.
+        let is_in_words = self.lab.recorded.as_ref().is_some_and(|answer| answer.calls.is_empty())
+            && !matches!(&self.lab.mistake, Mistake::Lacks(words) if is_tool(&self.chat, words));
+        if is_in_words && is_long(&self.chat) {
             return Ok(false);
         }
         let Some(found) =

@@ -705,7 +705,7 @@ fn a_value_from_the_example_of_a_tool_is_found_there() {
     let offers = "Starts an agent.\n- code-reviewer: for code.\n- general: for all else.\nIt works alone.";
     let explanation = explain(&server, vec![turn(request(offers), answer(&wrong()))], &expected("general"));
     let summary = explanation.cause.map(|cause| cause.summary).unwrap_or_default();
-    assert!(!summary.contains("takes the wrong value from"), "{summary}");
+    assert!(!summary.contains("the wrong value from"), "{summary}");
 
     // A model that is lost in a long text does better without any line of it.
     let server = FakeServer::llama_server(healthy, |prompt, _| {
@@ -715,7 +715,25 @@ fn a_value_from_the_example_of_a_tool_is_found_there() {
     });
     let explanation = explain(&server, vec![turn(request(text), answer(&wrong()))], &expected("general"));
     let summary = explanation.cause.map(|cause| cause.summary).unwrap_or_default();
-    assert!(!summary.contains("takes the wrong value from"), "{summary}");
+    assert!(!summary.contains("the wrong value from"), "{summary}");
+
+    // Without an example, this one makes up another value, so only the right one there shows that it copies.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let after = prompt.split("Example: use ").nth(1).and_then(|rest| rest.split('.').next());
+        call("task", &json!({"path": after.unwrap_or("helper")}).to_string())
+    });
+    let explanation = explain(&server, vec![turn(request(text), answer(&wrong()))], &expected("general"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
+    assert!(summary.contains("copies the wrong value from the description of the tool task"), "{summary}");
+
+    // This one says no value that it does not know, so the right one there only makes the rule clearer.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        if prompt.contains("Example: use general") { right() } else { wrong() }
+    });
+    let explanation = explain(&server, vec![turn(request(text), answer(&wrong()))], &expected("general"));
+    let summary = explanation.cause.map(|cause| cause.summary).unwrap_or_default();
+    assert!(!summary.contains("the wrong value from"), "{summary}");
 }
 
 #[test]

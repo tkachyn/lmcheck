@@ -424,7 +424,7 @@ fn is_same_kind(one: &str, other: &str) -> bool {
 }
 
 /// Another value of the same kind that nobody has in mind.
-fn third_value(value: &str) -> String {
+pub(super) fn third_value(value: &str) -> String {
     const PLAIN: &str = "Zanderfeld";
     if !value.contains(|letter: char| letter.is_ascii_digit()) {
         return PLAIN.to_owned();

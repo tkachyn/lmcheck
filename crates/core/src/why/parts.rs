@@ -6,6 +6,7 @@ use serde_json::{Map, Value, json};
 
 use super::mistake::{Mistake, known_call};
 use super::names::is_code;
+use super::spellings::spellings;
 use crate::engine::{Chat, OwnSetting};
 use crate::options::tool_name;
 use crate::session::{is_rules, role, text_of};
@@ -443,7 +444,9 @@ pub(crate) fn with_other_words(chat: &Chat, words: &str, others: &str) -> Chat {
 
 /// Whether the app sent these words anywhere.
 pub(crate) fn has_words(chat: &Chat, words: &str) -> bool {
-    chat.messages.iter().chain(&chat.tools).any(|value| has_text(value, words))
+    let has = |words: &str| chat.messages.iter().chain(&chat.tools).any(|value| has_text(value, words));
+    // A date or a number can also stand there in another spelling.
+    has(words) || spellings(words).iter().any(|written| has(written))
 }
 
 /// The same, also inside other words and in any spelling with small and capital letters.

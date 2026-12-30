@@ -28,7 +28,7 @@ pub(super) struct Repair {
     apply: fn(&mut Chat),
 }
 
-const REPAIRS: [Repair; 16] = [
+const REPAIRS: [Repair; 18] = [
     Repair {
         kind: CauseKind::Tools,
         change: "the tools in the usual form and field",
@@ -36,6 +36,22 @@ const REPAIRS: [Repair; 16] = [
         advice: "Send them in the field \"tools\", each as {\"type\": \"function\", \"function\": {\"name\", \"description\", \
                  \"parameters\"}}.",
         apply: usual_tools,
+    },
+    Repair {
+        kind: CauseKind::Tools,
+        change: "the parameters of the tools as objects",
+        summary: "The parameters of a tool come as a text with JSON in it, and not as an object, so they do not reach the \
+                  model as parameters.",
+        advice: "Send the schema of every tool as an object. Look where the app turns it into a text.",
+        apply: whole_schemas,
+    },
+    Repair {
+        kind: CauseKind::Tools,
+        change: "every part of a schema where it is used",
+        summary: "In the parameters of a tool, there are only references ($ref) to definitions that stand somewhere else, and \
+                  neither this server nor the model follows them.",
+        advice: "Write these definitions into the places that refer to them before the tools are sent.",
+        apply: without_references,
     },
     Repair {
         kind: CauseKind::Tools,
@@ -246,6 +262,60 @@ fn usual_tools(chat: &mut Chat) {
             function.entry("parameters").or_insert(schema);
         }
         *tool = json!({"type": "function", "function": function});
+    }
+}
+
+const SCHEMAS: [&str; 2] = ["/function/parameters", "/function/input_schema"];
+
+fn whole_schemas(chat: &mut Chat) {
+    let schemas = chat.tools.iter_mut().filter_map(|tool| {
+        let place = SCHEMAS.iter().find(|place| tool.pointer(place).is_some())?;
+        tool.pointer_mut(place)
+    });
+    for schema in schemas {
+        let whole = schema.as_str().and_then(|text| serde_json::from_str::<Value>(text).ok());
+        if let Some(whole) = whole.filter(Value::is_object) {
+            *schema = whole;
+        }
+    }
+}
+
+fn without_references(chat: &mut Chat) {
+    /// A definition can contain itself, and then this never comes to an end.
+    const MOST: usize = 100;
+    /// `left` is how many references may still be replaced.
+    fn resolve(value: &mut Value, all: &Value, left: &mut usize) {
+        let place = value.get("$ref").and_then(Value::as_str).and_then(|place| place.strip_prefix('#'));
+        if let Some(definition) = place.and_then(|place| all.pointer(place)).cloned()
+            && let Some(fields) = value.as_object_mut()
+            && *left > 0
+        {
+            *left -= 1;
+            fields.shift_remove("$ref");
+            for (name, part) in definition.as_object().into_iter().flatten() {
+                fields.entry(name.clone()).or_insert_with(|| part.clone());
+            }
+            return resolve(value, all, left);
+        }
+        match value {
+            _ if *left == 0 => {}
+            Value::Object(fields) => fields.values_mut().for_each(|part| resolve(part, all, left)),
+            Value::Array(items) => items.iter_mut().for_each(|part| resolve(part, all, left)),
+            _ => {}
+        }
+    }
+    for schema in chat.tools.iter_mut().filter_map(|tool| tool.pointer_mut("/function/parameters")) {
+        let mut whole = schema.clone();
+        let Some(fields) = whole.as_object_mut() else { continue };
+        let definitions = [fields.shift_remove("$defs"), fields.shift_remove("definitions")];
+        if definitions.iter().all(Option::is_none) {
+            continue;
+        }
+        resolve(&mut whole, schema, &mut { MOST });
+        // With a reference to something that is gone, a server can refuse all of it.
+        if !whole.to_string().contains("\"$ref\"") {
+            *schema = whole;
+        }
     }
 }
 

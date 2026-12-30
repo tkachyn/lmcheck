@@ -152,7 +152,54 @@ impl Investigation<'_> {
     }
 }
 
+/// What is known about results that the app has cleared.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Cleared {
+    /// Nobody can know the expected words without them.
+    Certain,
+    /// The question is about one of them.
+    Subject,
+    /// Nothing yet.
+    Note,
+}
+
 impl Investigation<'_> {
+    /// Whether the call that this result belongs to names something that the question names as well.
+    fn is_about_question(&self, result: usize) -> bool {
+        const SHORTEST: usize = 4;
+        let question = parts::question(&self.chat).and_then(|index| text_of(self.chat.messages.get(index)?));
+        let id = self.chat.messages.get(result).and_then(|message| message.get("tool_call_id")?.as_str());
+        let (Some(question), Some(id)) = (question, id) else { return false };
+        let calls = self.chat.messages.iter().filter_map(calls_of).flatten();
+        let call = calls.into_iter().find(|call| call.get("id").and_then(Value::as_str) == Some(id));
+        let arguments = call.and_then(|call| call.pointer("/function/arguments")?.as_str());
+        let arguments = serde_json::from_str::<Value>(arguments.unwrap_or_default()).unwrap_or_default();
+        let values = arguments.as_object().into_iter().flatten().filter_map(|(_, value)| value.as_str());
+        let mut words = values.flat_map(|value| value.split(|letter: char| !letter.is_alphanumeric()));
+        // A later call of the same kind can have brought it back.
+        let is_same = |other: &Value| {
+            let fields = ["name", "arguments"].map(|field| other.pointer(&format!("/function/{field}")));
+            Some(fields)
+                == call.map(|call| {
+                    ["name", "arguments"].map(|field| call.pointer(&format!("/function/{field}")))
+                })
+        };
+        let results = self.chat.messages.iter().skip(result + 1).filter(|message| role(message) == "tool");
+        let whole: Vec<&str> = results
+            .filter(|message| text_of(message).is_some_and(|text| only_a_mark(&text).is_none()))
+            .filter_map(|message| message.get("tool_call_id")?.as_str())
+            .collect();
+        let mut again = self
+            .chat
+            .messages
+            .iter()
+            .filter_map(calls_of)
+            .flatten()
+            .filter(|call| call.get("id").and_then(Value::as_str).is_some_and(|id| whole.contains(&id)));
+        words.any(|word| word.chars().count() >= SHORTEST && !is_common(word) && mentions(&question, word))
+            && !again.any(is_same)
+    }
+
     /// For words that are nowhere in the request: whether the results of earlier calls are not in it either.
     fn misses_results(&mut self) -> bool {
         let places = without_results(&self.chat);
@@ -192,9 +239,22 @@ impl Investigation<'_> {
 
     /// Whether the app put a mark in the place of earlier results, and what the person expected is nowhere now.
     pub(super) fn has_cleared_results(&mut self) -> bool {
-        let Mistake::Lacks(words) = &self.lab.mistake else { return false };
-        if !self.asks_for_unknown(words)
-            || is_tool(&self.chat, words)
+        let Mistake::Lacks(words) = self.lab.mistake.clone() else { return false };
+        // A name can also be an answer that everybody knows, or a tool.
+        let is_certain = self.asks_for_unknown(&words);
+        self.has_cleared(&words, if is_certain { Cleared::Certain } else { Cleared::Note })
+    }
+
+    /// The same for a name, after nothing else was found. The question has to be about what is gone.
+    pub(super) fn has_cleared_subject(&mut self) -> bool {
+        let Mistake::Lacks(words) = self.lab.mistake.clone() else { return false };
+        !self.asks_for_unknown(&words) && self.has_cleared(&words, Cleared::Subject)
+    }
+
+    fn has_cleared(&mut self, words: &str, state: Cleared) -> bool {
+        const NOTE: &str = " out of the conversation. If what you expected was in there, let it keep more of the earlier \
+                            results, or let the model call the tool again.";
+        if is_tool(&self.chat, words)
             || parts::has_words(&self.chat, words)
             || can_be_calculated(&self.chat, words)
             // With what an earlier request had, this can be tested.
@@ -202,7 +262,7 @@ impl Investigation<'_> {
         {
             return false;
         }
-        if self.misses_results() {
+        if state == Cleared::Certain && self.misses_results() {
             return true;
         }
         let results = self.chat.messages.iter().enumerate().filter(|(_, message)| role(message) == "tool");
@@ -220,6 +280,13 @@ impl Investigation<'_> {
             };
             id.is_none() || !earlier.iter().any(was_whole)
         });
+        if state == Cleared::Subject {
+            let has_called = self.lab.recorded.as_ref().is_some_and(|answer| !answer.calls.is_empty());
+            if is_code(words) || has_called || self.is_subject_told() {
+                return false;
+            }
+            marks.retain(|(index, _)| self.is_about_question(*index));
+        }
         let Some((first, mark)) = marks.first() else { return false };
         let name = parts::name_of_message(&self.chat, *first);
         let more = match marks.len() {
@@ -227,6 +294,13 @@ impl Investigation<'_> {
             2 => " and one more result".to_owned(),
             count => format!(" and {} more results", count - 1),
         };
+        if state == Cleared::Note {
+            if !self.is_copy {
+                self.result.also.push(format!("The app took the content of {name}{more}{NOTE}"));
+            }
+            return false;
+        }
+        self.result.also.retain(|note| !note.ends_with(NOTE));
         self.result.quote = Some(clean(mark, 160));
         self.conclude(
             CauseKind::Rewritten,
@@ -268,6 +342,15 @@ fn without_results(chat: &Chat) -> Vec<usize> {
             && !calls.iter().filter_map(|call| id_of(call, "id")).any(|id| answered.contains(&id))
     };
     chat.messages.iter().enumerate().filter(has_no_result).map(|(index, _)| index).collect()
+}
+
+/// Folders that half of all projects have.
+fn is_common(word: &str) -> bool {
+    const COMMON: [&str; 12] = [
+        "home", "users", "tests", "test", "docs", "crates", "packages", "source", "main", "index", "project",
+        "file",
+    ];
+    COMMON.contains(&word.to_lowercase().as_str())
 }
 
 /// The text of a result that consists only of a mark which says that its content is gone.

@@ -375,7 +375,10 @@ impl Investigation<'_> {
         let helps = self.lab.may_help_with(change, &is_called)?;
         let counts = if helps { self.lab.count_with(change, is_called)? } else { self.lab.before };
         if !helps || !self.judge(change.to_owned(), counts)? {
-            self.result.also.push(format!("{lacks}. If you expected one, the model cannot call it."));
+            // Where a program says that it left something out, that is the better guess.
+            if self.cut_mark.is_none() {
+                self.result.also.push(format!("{lacks}. If you expected one, the model cannot call it."));
+            }
             return Ok(false);
         }
         self.conclude(

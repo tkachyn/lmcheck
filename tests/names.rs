@@ -172,6 +172,100 @@ fn an_app_can_put_a_mark_in_the_place_of_an_old_result() {
 }
 
 #[test]
+fn a_cleared_result_is_the_cause_for_a_name_only_if_the_question_is_about_it() {
+    let server = FakeServer::llama_server(chat_ml, |_, _| text("It is Oslo."));
+    let ask_about = |question: &str| {
+        let messages = json!([
+            say("user", "Open the notes."),
+            asked_for("view"),
+            result("[Old tool result content cleared]"),
+            say("assistant", "They are open."),
+            say("user", question)
+        ]);
+        let mut request = json!({"messages": messages, "tools": [tool("view")]});
+        let path = "{\"path\":\"olga/depot.md\"}";
+        request["messages"][1]["tool_calls"][0]["function"]["arguments"] = path.into();
+        ask(&server, request, &expected("Porto"))
+    };
+    let explanation = ask_about("Where is the depot of Olga?");
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Rewritten, "{explanation:#?}");
+    assert!(summary.starts_with("The app took the content of message 3"), "{summary}");
+
+    // The result is there again, or another word is all that they share.
+    let ask_with = |messages: &Value, words: &str| {
+        ask(&server, json!({"messages": messages, "tools": [tool("view")]}), &expected(words))
+    };
+    let clear = result("[Old tool result content cleared]");
+    let (question, open) = (say("user", "Open a.md. Where is the depot?"), say("assistant", "It is open."));
+    let again = json!([
+        question,
+        asked_for("view"),
+        clear,
+        asked_for("view"),
+        result("Nothing."),
+        open,
+        say("user", "Where is the depot of a.md?")
+    ]);
+    let explanation = ask_with(&again, "Porto");
+    assert!(explanation.cause.is_none(), "{explanation:#?}");
+
+    // This can also be a question that the model is too weak for.
+    let explanation = ask_about("What is the second city of Portugal?");
+    assert!(explanation.cause.is_none(), "{explanation:#?}");
+    let notes = explanation.also.iter().filter(|note| note.contains("took the content of message 3"));
+    assert_eq!(notes.count(), 1, "{:#?}", explanation.also);
+}
+
+/// Reads the parameters only as an object with the fields where they belong, and the tools only as JSON.
+fn reads_tools(prompt: &str, _: u64) -> Value {
+    let tools = prompt.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok());
+    let is_read = |tool: Value| tool.pointer("/function/parameters/properties/path/type").is_some();
+    call("view", if tools.into_iter().any(is_read) { "{\"path\": \"b.md\"}" } else { "{}" })
+}
+
+fn cause_of_unread_tools(server: &FakeServer, parameters: &Value) -> (CauseKind, String) {
+    let mut view = tool("view");
+    view["function"]["parameters"] = parameters.clone();
+    let request = json!({"messages": [say("user", "Open b.md.")], "tools": [view]});
+    let turns = vec![turn(request, answer(&call("view", "{}")))];
+    let explanation = explain(server, turns, &expected("b.md"));
+    let (kind, summary) = cause(&explanation);
+    (kind, summary.to_owned())
+}
+
+#[test]
+fn schemas_that_nobody_reads_are_found() {
+    let server = FakeServer::llama_server(chat_ml, reads_tools);
+    let whole = tool("view")["function"]["parameters"].clone();
+    let (kind, summary) = cause_of_unread_tools(&server, &whole.to_string().into());
+    assert_eq!(kind, CauseKind::Tools);
+    assert!(summary.contains("come as a text with JSON in it"), "{summary}");
+
+    let with_reference = json!({"type": "object", "properties": {"path": {"$ref": "#/$defs/Path"}},
+                                "$defs": {"Path": {"type": "string"}}});
+    let (kind, summary) = cause_of_unread_tools(&server, &with_reference);
+    assert_eq!(kind, CauseKind::Tools);
+    assert!(summary.contains("only references ($ref)"), "{summary}");
+}
+
+#[test]
+fn tools_in_the_notation_of_python_are_found() {
+    fn python(body: &Value) -> Result<String, &'static str> {
+        let prompt = chat_ml(body)?;
+        let lines = prompt.lines().map(|line| {
+            let is_tool = serde_json::from_str::<Value>(line).is_ok_and(|value| value.is_object());
+            if is_tool { line.replace('"', "'") } else { line.to_owned() }
+        });
+        Ok(lines.collect::<Vec<_>>().join("\n"))
+    }
+    let server = FakeServer::llama_server(python, reads_tools);
+    let (kind, summary) = cause_of_unread_tools(&server, &tool("view")["function"]["parameters"]);
+    assert_eq!(kind, CauseKind::WrongFormat);
+    assert!(summary.contains("in the notation of Python"), "{summary}");
+}
+
+#[test]
 fn an_app_can_send_another_system_prompt_later() {
     let model =
         |prompt: &str, _: u64| text(if prompt.contains("70 15") { "Call 70 15." } else { "Call 12 34." });

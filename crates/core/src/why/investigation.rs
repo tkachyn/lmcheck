@@ -257,6 +257,7 @@ impl<'a> Investigation<'a> {
         Ok((is_replaced && self.explain_replaced()?)
             || self.is_spoiled_in_pieces()?
             || self.has_mixed_up_name()?
+            || self.writes_tools_as_python()?
             || (is_changed && self.compare_with_written()?)
             || (is_replaced && self.is_withheld()?)
             || self.has_unknown_marks()?
@@ -333,6 +334,7 @@ impl<'a> Investigation<'a> {
             || self.allow_expected()?
             || self.is_spoiled_in_pieces()?
             || self.has_mixed_up_name()?
+            || self.writes_tools_as_python()?
             // If a program in between changes the request, everything else that helps may only do so by accident.
             || (is_changed && self.compare_with_written()?)
             || (is_replaced && self.is_withheld()?)
@@ -608,6 +610,9 @@ impl<'a> Investigation<'a> {
         }
         if knows == Some(true) {
             self.rule_out("The model works on this server: it answers simple questions.");
+        }
+        if self.has_cleared_subject() {
+            return Ok(());
         }
         // This is the result unless a larger model shows more. If that one fails or takes too long, nothing is lost.
         self.say_what_is_left();
@@ -1569,7 +1574,9 @@ impl<'a> Investigation<'a> {
             return Ok(None);
         };
         let written = without_thoughts(prompt, &text).trim_start();
-        let mark = CALL_MARKS.into_iter().find(|mark| written.starts_with(mark));
+        // Servers leave out marks such as [TOOL_CALLS] and <|python_tag|> by themselves when they do not read calls.
+        let is_text = |mark: &&str| !mark.starts_with(['[', '|']) && !mark.starts_with("<|");
+        let mark = CALL_MARKS.into_iter().filter(is_text).find(|mark| written.starts_with(mark));
         Ok(mark.filter(|mark| !recorded.text.contains(mark) && !recorded.reasoning.contains(mark)))
     }
 

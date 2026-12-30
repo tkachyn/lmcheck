@@ -17,7 +17,7 @@ use crate::text::mentions;
 /// More of them would leave out too much at once.
 const MOST: usize = 10;
 /// A word in more places than this is what the conversation is about.
-const MOST_PLACES: usize = 4;
+pub(super) const MOST_PLACES: usize = 4;
 
 /// The words of a wrong answer that stand in only a few places before the question, the rarest first.
 pub(crate) fn places_of_words(
@@ -56,6 +56,16 @@ pub(crate) fn places_of_words(
     found.retain(|(_, places)| (1..=most_places).contains(&places.len()));
     found.sort_by_key(|(_, places)| places.len());
     found
+}
+
+/// The parts before the question that have this word in this very spelling. Upper case does not matter.
+pub(super) fn parts_with(chat: &Chat, word: &str) -> Vec<Unit> {
+    let word = word.to_lowercase();
+    let has_word = |said: &str| mentions(said, &word) && said.to_lowercase().contains(&word);
+    let pieces = parts::pieces(chat);
+    let said = parts::said_by_each(chat, &pieces);
+    let found = pieces.iter().zip(&said).filter(|(_, said)| has_word(said));
+    found.map(|(piece, _)| piece.clone()).collect()
 }
 
 /// Parts with words of the wrong answer that stand in only a few places, the likeliest first.
@@ -113,7 +123,7 @@ fn exchange(chat: &Chat, unit: &Unit) -> Option<Unit> {
 }
 
 /// Names, numbers and other words of an answer that could have been copied from somewhere.
-fn values(answer: &ModelAnswer) -> Vec<String> {
+pub(super) fn values(answer: &ModelAnswer) -> Vec<String> {
     // Short words of a sentence say nothing, but those of a call can be commands.
     let mut texts = vec![(answer.text.clone(), 4)];
     for call in &answer.calls {

@@ -6,6 +6,7 @@
 use serde_json::Value;
 
 use super::CauseKind;
+use super::absent::third_value;
 use super::investigation::{Investigation, advice};
 use super::mistake::{Mistake, is_tool};
 use super::parts;
@@ -16,6 +17,8 @@ use crate::report::FixKind;
 use crate::text::{clean, mentions};
 
 const DESCRIPTION: &str = "/function/description";
+const ADVICE: &str = "Look whether this value exists. If it does not, take the example out of the description, or write a \
+                      value there that the tool accepts.";
 
 /// A wrong value that stands in the description of the tool that the model called.
 struct Copied {
@@ -33,22 +36,20 @@ impl Investigation<'_> {
             return Ok(false);
         };
         let name = clean(&name, 60);
+        if self.copies_expected(&copied, &name)? {
+            return Ok(true);
+        }
         let Some(chat) = without_lines(&self.chat, copied.tool, &copied.lines) else { return Ok(false) };
+        // Without lines to compare with, nothing would be shown, and every answer takes the whole prompt.
+        if other_lines(&self.chat, &copied).is_none() {
+            return Ok(false);
+        }
         let change =
             format!("Without the examples with the wrong value in the description of the tool {name}");
         if !self.try_change(&chat, change)? {
             return Ok(false);
         }
-        // With less to read, the model could also pay more attention to the rest.
-        let others = other_lines(&self.chat, &copied);
-        let Some(chat) = others.and_then(|others| without_lines(&self.chat, copied.tool, &others)) else {
-            return Ok(false);
-        };
-        if self.lab.seems_gone(&chat, "Without other lines of the same description")? {
-            self.result.also.push(format!(
-                "The description of the tool {name} is long, and the model does better with a shorter one, whichever \
-                 lines are left out."
-            ));
+        if self.helps_without_others(&copied, &name)? {
             return Ok(false);
         }
         self.result.quote = self.line_of(&copied);
@@ -59,12 +60,71 @@ impl Investigation<'_> {
                 "The model takes the wrong value from the description of the tool {name}, which has it in line {first}. \
                  Nothing else in the request has this value. Without it, the model gives a good answer."
             ),
-            advice(
-                FixKind::Request,
-                "Look whether this value exists. If it does not, take the example out of the description, or write a value \
-                 there that the tool accepts.",
-                true,
+            advice(FixKind::Request, ADVICE, true),
+        );
+        Ok(true)
+    }
+
+    /// Whether the model also does better without other lines of the description, or this cannot be found out.
+    fn helps_without_others(&mut self, copied: &Copied, name: &str) -> Result<bool, Failure> {
+        // With less to read, the model could also pay more attention to the rest.
+        let others = other_lines(&self.chat, copied);
+        let Some(chat) = others.and_then(|others| without_lines(&self.chat, copied.tool, &others)) else {
+            return Ok(true);
+        };
+        let helps = self.lab.seems_gone(&chat, "Without other lines of the same description")?;
+        if helps {
+            self.result.also.push(format!(
+                "The description of the tool {name} is long, and the model does better with a shorter one, whichever \
+                 lines are left out."
+            ));
+        }
+        Ok(helps)
+    }
+
+    /// Whether the model copies the expected value as well, if that is in the example. It has to be named elsewhere in the
+    /// request already, so that nothing new is said.
+    fn copies_expected(&mut self, copied: &Copied, name: &str) -> Result<bool, Failure> {
+        let Mistake::Lacks(expected) = self.lab.mistake.clone() else { return Ok(false) };
+        let mut chat = self.chat.clone();
+        let Some(text) = chat.tools.get_mut(copied.tool).and_then(|tool| tool.pointer_mut(DESCRIPTION))
+        else {
+            return Ok(false);
+        };
+        let old = text.as_str().unwrap_or_default().to_owned();
+        let others = old.lines().filter(|line| !mentions(line, &copied.value)).collect::<Vec<_>>().join("\n");
+        if !old.contains(&copied.value) || !mentions(&others, &expected) {
+            return Ok(false);
+        }
+        *text = old.replace(&copied.value, &expected).into();
+        let change = format!(
+            "With what you expected in place of the wrong value in the description of the tool {name}"
+        );
+        if !self.try_change(&chat, change)? {
+            return Ok(false);
+        }
+        // The new words could also only make a rule clearer. A model that copies writes any value from there.
+        let third = third_value(&copied.value);
+        if let Some(text) = chat.tools.get_mut(copied.tool).and_then(|tool| tool.pointer_mut(DESCRIPTION)) {
+            *text = old.replace(&copied.value, &third).into();
+        }
+        let is_written = Mistake::Lacks(third);
+        let change = "With a third value there, and in the answer";
+        let counts = self.lab.count_with(change, |seed| {
+            Ok(!is_written.is_corrected_by(&self.lab.answer(&chat, seed)?, &chat))
+        })?;
+        if !self.judge(change.to_owned(), counts)? {
+            return Ok(false);
+        }
+        self.result.quote = self.line_of(copied);
+        let first = self.first_line_of(copied).map_or(0, |line| line + 1);
+        self.conclude(
+            CauseKind::Tools,
+            format!(
+                "The model copies the wrong value from the description of the tool {name}, which has it in line {first}. \
+                 Nothing else in the request has this value. With what you expected in its place, the model writes that."
             ),
+            advice(FixKind::Request, ADVICE, true),
         );
         Ok(true)
     }

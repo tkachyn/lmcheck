@@ -528,6 +528,65 @@ fn a_date_that_the_app_did_not_fill_in_is_found() {
 }
 
 #[test]
+fn an_old_date_in_another_spelling_is_found() {
+    fn day(prompt: &str) -> String {
+        let after = prompt.split("Today's date is ").nth(1).unwrap_or("Monday, March 2, 2020");
+        let day = after.split(' ').nth(2).unwrap_or_default().trim_matches(',');
+        format!("2026-12-{day}")
+    }
+    let messages = json!([
+        say("system", "You are Mira."),
+        say("user", "This is the setup.\nToday's date is Monday, December 14, 2026.\nThe system is linux."),
+        say("assistant", "Thanks."),
+        say("user", "Which date belongs above the new entry? Say only YYYY-MM-DD."),
+    ]);
+    let request = json!({"messages": messages, "tools": [bash(), tool("read")]});
+    let server = FakeServer::llama_server(healthy, |prompt, _| json!({"content": day(prompt)}));
+    let explanation = ask(&server, &request, &json!({"content": "2026-12-14"}), &expected("2026-12-17"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Conversation);
+    assert!(summary.contains("takes its answer from line 2 of message 2, from the user"), "{summary}");
+    let quote = explanation.quote.as_deref();
+    assert_eq!(quote, Some("Today's date is Monday, December 14, 2026."));
+
+    // This one always says the same, whatever the date is.
+    let server = FakeServer::llama_server(healthy, |_, _| json!({"content": "2026-12-14"}));
+    let explanation = ask(&server, &request, &json!({"content": "2026-12-14"}), &expected("2026-12-17"));
+    assert!(explanation.cause.is_none_or(|cause| !cause.summary.contains("takes its answer")));
+}
+
+#[test]
+fn a_date_that_can_be_read_in_two_ways_is_not_called_wrong() {
+    let ask_about = |server: &FakeServer, rows: &str, said: &str, wanted: &str| {
+        let question = say("user", "When is the delivery? Say only YYYY-MM-DD.");
+        let request = json!({"messages": [say("system", rows), question], "tools": [tool("read")]});
+        ask(server, &request, &json!({"content": said}), &expected(wanted))
+    };
+    // It reads the day first.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_clear = prompt.contains("2026-03-04") || prompt.contains("Delivery: 04/03/2026");
+        json!({"content": if is_clear { "2026-03-04" } else { "2026-04-03" }})
+    });
+    let explanation = ask_about(&server, "Ordered by Mira\nDelivery: 03/04/2026", "2026-04-03", "2026-03-04");
+    let summary = cause(&explanation).1;
+    assert!(summary.starts_with("The date in the system prompt can be read in two ways"), "{summary}");
+
+    // It takes the wrong row, and both rows are right.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_misled = prompt.contains("Ordered: Monday, December 14, 2026");
+        json!({"content": if is_misled { "2026-12-14" } else { "2026-12-17" }})
+    });
+    let rows = "Ordered: Monday, December 14, 2026\nDelivery: Thursday, December 17, 2026";
+    let explanation = ask_about(&server, rows, "2026-12-14", "2026-12-17");
+    assert!(
+        !explanation.ruled_out.iter().any(|line| line.contains("nowhere in the request")),
+        "{explanation:#?}"
+    );
+    let summary = explanation.cause.map(|cause| cause.summary).unwrap_or_default();
+    assert!(!summary.contains("othing in the request"), "{summary}");
+}
+
+#[test]
 fn a_tool_without_a_description_is_not_blamed_for_a_wrong_rule() {
     let undescribed = |name: &str| {
         let mut tool = tool(name);

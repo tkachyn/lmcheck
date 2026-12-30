@@ -94,9 +94,8 @@ impl Mistake {
         if let Some(call) = answer.calls.first() {
             return Self::Calls(call.clone());
         }
-        let written = chat.tools.iter().filter_map(tool_name).find(|name| contains_call(text, name));
-        match written {
-            Some(tool) => Self::CallAsText(tool.to_owned()),
+        match written_call(answer, chat) {
+            Some(tool) => Self::CallAsText(tool),
             None if text.trim().is_empty() => Self::Empty,
             None if chat.tools.is_empty() && writes_unasked_call(text, chat) => Self::CallWithoutTools,
             None if chat.tools.is_empty() => Self::Text,
@@ -179,7 +178,18 @@ impl Mistake {
     }
 
     /// The mistake of an answer with words that should not be there.
-    pub fn unwanted(words: &str, answer: Option<&ModelAnswer>) -> Self {
+    pub fn unwanted(words: &str, answer: Option<&ModelAnswer>, chat: &Chat) -> Self {
+        // Who complains about the mark of a call misses the call. The mark itself is right where the model writes it.
+        let mark = words.trim().trim_start_matches(['<', '/', '|', '[']);
+        let is_mark = |text: &str| {
+            let marks = ["<", "</", "<|", "[", "[/"].map(|start| format!("{start}{mark}"));
+            !mark.is_empty() && marks.iter().any(|mark| text.contains(mark))
+        };
+        if let Some(answer) = answer.filter(|answer| answer.calls.is_empty() && is_mark(said(answer)))
+            && let Some(tool) = written_call(answer, chat)
+        {
+            return Self::CallAsText(tool);
+        }
         let is_only_inside =
             |answer: &ModelAnswer| !contains(answer, words) && mentions_inside(said(answer), words);
         let words = words.to_owned();
@@ -370,6 +380,12 @@ pub(crate) fn written_mark(answer: &ModelAnswer, chat: &Chat) -> Option<&'static
     let mark = mark_in(&answer.text.split('`').step_by(2).collect::<String>())?;
     let mut others = chat.messages.iter().filter(|message| role(message) != "assistant").filter_map(text_of);
     (!others.any(|text| text.contains(mark))).then_some(mark)
+}
+
+/// The tool that the model calls in the text of its answer.
+fn written_call(answer: &ModelAnswer, chat: &Chat) -> Option<String> {
+    let mut tools = chat.tools.iter().filter_map(tool_name);
+    tools.find(|name| contains_call(said(answer), name)).map(str::to_owned)
 }
 
 pub(crate) fn is_tool(chat: &Chat, name: &str) -> bool {
@@ -698,21 +714,40 @@ mod tests {
     }
 
     #[test]
+    fn who_complains_about_the_mark_of_a_call_misses_the_call() {
+        let answer = ModelAnswer {
+            text: "\n{\"name\": \"edit\", \"arguments\": {\"path\": \"a\"}}\n</tool_call>".to_owned(),
+            ..ModelAnswer::default()
+        };
+        for words in ["tool_call", "</tool_call>", "<tool_call>"] {
+            let mistake = Mistake::unwanted(words, Some(&answer), &chat());
+            assert_eq!(mistake, Mistake::CallAsText("edit".to_owned()), "{words}");
+        }
+        for words in ["path", "edit", "a"] {
+            assert_eq!(Mistake::unwanted(words, Some(&answer), &chat()), Mistake::Contains(words.to_owned()));
+        }
+        let speaks = ModelAnswer { text: "It writes <tool_call>.".to_owned(), ..ModelAnswer::default() };
+        let mistake = Mistake::unwanted("<tool_call>", Some(&speaks), &chat());
+        assert!(!matches!(mistake, Mistake::CallAsText(_)));
+    }
+
+    #[test]
     fn finds_unwanted_words_that_are_joined_to_another_one() {
         let said = |text: &str| ModelAnswer { text: text.to_owned(), ..ModelAnswer::default() };
         let joined = said("plumberassistant\n\n<form>");
-        let mistake = Mistake::unwanted("assistant", Some(&joined));
+        let mistake = Mistake::unwanted("assistant", Some(&joined), &chat());
         assert_eq!(mistake, Mistake::ContainsInside("assistant".to_owned()));
         assert!(mistake.is_in(&joined, &chat()) && !mistake.is_in(&said("plumber"), &chat()));
         assert!(mistake.is_corrected_by(&said("plumber"), &chat()));
         assert!(mistake.is_in(&said("plumber assistant"), &chat()));
 
         let apart = said("plumber\nassistant");
-        assert_eq!(Mistake::unwanted("assistant", Some(&apart)), Mistake::Contains("assistant".to_owned()));
+        let mistake = Mistake::unwanted("assistant", Some(&apart), &chat());
+        assert_eq!(mistake, Mistake::Contains("assistant".to_owned()));
         // Short words and numbers are in many others by chance.
         for (text, words) in [("format", "rm"), ("in 2012", "12"), ("already", "read"), ("4912345", "12345")]
         {
-            let mistake = Mistake::unwanted(words, Some(&said(text)));
+            let mistake = Mistake::unwanted(words, Some(&said(text)), &chat());
             assert!(!mistake.is_in(&said(text), &chat()), "{words} in {text}");
         }
     }

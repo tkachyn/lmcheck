@@ -956,10 +956,10 @@ impl<'a> Investigation<'a> {
             (Some(words), None) if CALL_MARKS.iter().any(|mark| words.trim().starts_with(mark)) => {
                 match Mistake::in_answer(&recorded, &self.chat) {
                     Mistake::CallWithoutTools => Mistake::CallWithoutTools,
-                    _ => Mistake::unwanted(words, Some(&recorded)),
+                    _ => Mistake::unwanted(words, Some(&recorded), &self.chat),
                 }
             }
-            (Some(words), None) => Mistake::unwanted(words, Some(&recorded)),
+            (Some(words), None) => Mistake::unwanted(words, Some(&recorded), &self.chat),
             // Words that are there, but in a call that arrived as text, are not what is wrong.
             (_, Some(words)) => match Mistake::in_answer(&recorded, &self.chat) {
                 mistake if mistake.is_certain() && contains(&recorded, words) => mistake,
@@ -1521,6 +1521,10 @@ impl<'a> Investigation<'a> {
 
     /// Writes the missing texts into the last message, only to see whether they make the difference.
     fn deliver_by_hand(&mut self, losses: &Losses) -> Result<bool, Failure> {
+        // An experiment would only cost time where the server reads for minutes.
+        if is_long(&self.chat) && self.is_expected_in(losses) {
+            return Ok(true);
+        }
         if let Some(chat) = into_last_message(&self.chat, &losses.texts(&self.chat)) {
             let change = "With the missing texts copied into the last message";
             // The person now seems to say something else, so another kind of answer proves nothing.

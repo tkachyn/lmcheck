@@ -61,7 +61,7 @@ impl<'a> Sight<'a> {
             let lab = Rc::clone(&lab);
             Box::new(move |chat| lab.prompt_tokens(chat))
         };
-        let missing = if shows { missing_by_length(engine, &lab, &chat, count())? } else { None };
+        let missing = if shows { missing_by_length(engine, &lab, &chat, &count)? } else { None };
         let counter = match missing {
             Some(counter) => Some(counter),
             None => Counter::new(&chat, count())?,
@@ -113,7 +113,7 @@ fn missing_by_length<'a>(
     engine: &dyn Engine,
     lab: &Lab,
     chat: &Chat,
-    count: Count<'a>,
+    count: &dyn Fn() -> Count<'a>,
 ) -> Result<Option<Counter<'a>>, Failure> {
     let Some(added) = added_tokens(engine, lab, chat)?.filter(|added| *added < 0) else { return Ok(None) };
     let size: Count = Box::new(|chat| match engine.render(chat)? {
@@ -121,8 +121,22 @@ fn missing_by_length<'a>(
         Err(_) => Ok(None),
     });
     let Some(all) = size(chat)? else { return Ok(None) };
-    let Some(gone) = shortfall::find(&size, chat, all, added.unsigned_abs())? else { return Ok(None) };
-    Counter::with_missing(chat, count, &|part| gone.has(part), &size)
+    let missing = added.unsigned_abs();
+    // Several can have the same length, but only what is missing can get longer without a longer prompt.
+    for gone in shortfall::find(&size, chat, all, missing)? {
+        let counter = Counter::with_missing(chat, count(), &|part| gone.has(part), &|_| false, &size)?;
+        if counter.is_some() {
+            return Ok(counter);
+        }
+    }
+    for gone in shortfall::likely(&size, chat, all, missing)? {
+        let is_beside = |part: &Part| gone.is_beside(part);
+        let counter = Counter::with_missing(chat, count(), &|part| gone.has(part), &is_beside, &size)?;
+        if counter.is_some() {
+            return Ok(counter);
+        }
+    }
+    Ok(None)
 }
 
 /// Whether the server shortens prompts after it has built them.
@@ -386,6 +400,15 @@ impl<'a> Losses<'a> {
         calls.retain(|message| !messages.contains(message));
         messages.dedup();
         messages.retain(|message| Some(*message) != question);
+        // Messages that stand together are easier to read about if those with nothing but a call are not told apart.
+        let mut together: Vec<usize> = messages.iter().chain(&calls).copied().collect();
+        together.sort_unstable();
+        if !messages.is_empty()
+            && together.windows(2).all(|pair| matches!(pair, [one, next] if one + 1 == *next))
+        {
+            messages = together;
+            calls.clear();
+        }
         match messages.as_slice() {
             [] => {}
             [one] => names.push(format!("message {} of {}", one + 1, self.messages)),
@@ -566,7 +589,9 @@ impl<'a> Losses<'a> {
                 summary: None,
             }));
         }
-        if works(&into_first_user_message)? {
+        // Only the instructions and the tools can get there in another place.
+        let has_other_place = |part: &Part| part.role == Role::System || part.tool.is_some();
+        if self.lost_parts().any(has_other_place) && works(&into_first_user_message)? {
             let has_tools = !chat.tools.is_empty();
             let otherwise = if engine.own_template(has_tools).is_some_and(has_no_place_for_system) {
                 "If you cannot change the app, add {{ .System }} to the TEMPLATE in the model's Modelfile, which has no \

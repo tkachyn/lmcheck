@@ -56,6 +56,7 @@ impl<'a> Counter<'a> {
         chat: &Chat,
         count: Count<'a>,
         gone: &dyn Fn(&Part) -> bool,
+        unclear: &dyn Fn(&Part) -> bool,
         size: &Count,
     ) -> Result<Option<Self>, Failure> {
         let parts = all_parts(chat);
@@ -77,7 +78,11 @@ impl<'a> Counter<'a> {
         if counter.added(chat, &judged, &|chat| chat.clone())? != Some(0) {
             return Ok(None);
         }
-        let fate = |part: &Part| if gone(part) { Fate::Lost } else { Fate::Arrived };
+        let fate = |part: &Part| match (gone(part), unclear(part)) {
+            (true, _) => Fate::Lost,
+            (_, true) => Fate::Unclear,
+            _ => Fate::Arrived,
+        };
         counter.known = Some(
             parts.into_iter().map(|part| (fate(&part), part)).map(|(fate, part)| (part, fate)).collect(),
         );

@@ -27,6 +27,12 @@ impl Gone {
         }
     }
 
+    /// Whether this is one of the messages beside those that are missing.
+    pub fn is_beside(&self, part: &Part) -> bool {
+        let is_near = |message: usize| self.messages.iter().any(|gone| gone.abs_diff(message) <= 2);
+        !self.has(part) && part.message().is_some_and(is_near)
+    }
+
     fn apply(&self, chat: &Chat) -> Chat {
         let kept = |all: &[Value], gone: &[usize]| {
             let kept = all.iter().enumerate().filter(|(index, _)| !gone.contains(index));
@@ -40,30 +46,94 @@ impl Gone {
     }
 }
 
-/// The only part that is as long as what is missing from a prompt that would have `all` tokens. `size` counts prompts
-/// without the model. Nothing if there is no such part, or if it could be one of several.
-pub(super) fn find(size: &Count, chat: &Chat, all: u64, missing: u64) -> Result<Option<Gone>, Failure> {
+/// The parts that are as long as what is missing from a prompt that would have `all` tokens. `size` counts prompts without
+/// the model. Several can have the same length by chance. Nothing if there are too many of them to tell them apart.
+pub(super) fn find(size: &Count, chat: &Chat, all: u64, missing: u64) -> Result<Vec<Gone>, Failure> {
+    /// Each one that is not missing costs time, because the server reads the conversation again.
+    const FEW: usize = 3;
     /// Requests that are counted at most.
     const MOST: usize = 60;
-    let mut found: Option<Gone> = None;
-    for gone in guesses(chat, all, missing).into_iter().take(MOST) {
-        if size(&gone.apply(chat))? != all.checked_sub(missing) {
-            continue;
+    let mut found = Vec::new();
+    let weights = Weights::of(size, chat, all)?;
+    for gone in guesses(chat, &weights, missing).into_iter().take(MOST) {
+        if size(&gone.apply(chat))? == all.checked_sub(missing) {
+            found.push(gone);
         }
-        if found.as_ref().is_some_and(|other| *other != gone) {
-            return Ok(None);
-        }
-        found = Some(gone);
     }
-    Ok(found)
+    Ok(if found.len() > FEW { Vec::new() } else { found })
+}
+
+/// About how many tokens each message and each tool adds to the prompt.
+struct Weights {
+    messages: Vec<u64>,
+    tools: Vec<u64>,
+}
+
+impl Weights {
+    fn of(size: &Count, chat: &Chat, all: u64) -> Result<Self, Failure> {
+        let letters = |value: &Value| value.to_string().len() as u64;
+        let sum: u64 = chat.messages.iter().chain(&chat.tools).map(letters).sum();
+        // The same number of letters is more tokens in a table than in a sentence, so this is only for a part that the
+        // template cannot do without.
+        let weigh = |gone: &Gone, value: &Value| -> Result<u64, Failure> {
+            let weight = size(&gone.apply(chat))?.and_then(|rest| all.checked_sub(rest));
+            Ok(weight.unwrap_or_else(|| letters(value) * all / sum.max(1)))
+        };
+        let messages = chat.messages.iter().enumerate();
+        let tools = chat.tools.iter().enumerate();
+        Ok(Self {
+            messages: messages
+                .map(|(index, value)| weigh(&Gone { messages: vec![index], tools: Vec::new() }, value))
+                .collect::<Result<_, _>>()?,
+            tools: tools
+                .map(|(index, value)| weigh(&Gone { messages: Vec::new(), tools: vec![index] }, value))
+                .collect::<Result<_, _>>()?,
+        })
+    }
+}
+
+/// What programs leave out of long conversations, if they put something else in its place, so that no part is as long as what
+/// is missing. The last part of each guess is not in it, because nobody can tell whether it is gone as well.
+pub(super) fn likely(size: &Count, chat: &Chat, all: u64, missing: u64) -> Result<Vec<Gone>, Failure> {
+    /// Tokens. Less than that, or only a small part of the conversation, can be anything.
+    const FEWEST: u64 = 300;
+    const PART: u64 = 8;
+    if missing < FEWEST || missing * PART < all {
+        return Ok(Vec::new());
+    }
+    let weights = Weights::of(size, chat, all)?.messages;
+    let last = chat.messages.len().saturating_sub(1);
+    let kind = |wanted: &dyn Fn(&Value) -> bool| -> Vec<usize> {
+        let messages = chat.messages.iter().enumerate().take(last);
+        messages.filter(|(_, message)| wanted(message)).map(|(index, _)| index).collect()
+    };
+    let oldest = kind(&|message| !is_rules(message));
+    let results = kind(&|message| role(message) == "tool");
+    // From the middle to both sides.
+    let middle = chat.messages.len() / 2;
+    let mut around = oldest.clone();
+    around.sort_by_key(|index| (index.abs_diff(middle), *index));
+    let mut guesses: Vec<Gone> = Vec::new();
+    for (order, unsure) in [(oldest, 1), (around, 2), (results, 1)] {
+        let mut sum = 0;
+        let enough = order.iter().position(|index| {
+            sum += weights.get(*index).copied().unwrap_or_default();
+            sum >= missing
+        });
+        let Some(count) = enough.and_then(|at| (at + 1).checked_sub(unsure)) else { continue };
+        let mut messages: Vec<usize> = order.into_iter().take(count).collect();
+        messages.sort_unstable();
+        let sum: u64 = messages.iter().filter_map(|index| weights.get(*index)).sum();
+        let gone = Gone { messages, tools: Vec::new() };
+        if gone.messages.len() > 1 && sum * 2 >= missing && !guesses.contains(&gone) {
+            guesses.push(gone);
+        }
+    }
+    Ok(guesses)
 }
 
 /// Parts that are about as long as what is missing: everything of one kind, or some that stand together.
-fn guesses(chat: &Chat, all: u64, missing: u64) -> Vec<Gone> {
-    let size = |value: &Value| value.to_string().len() as u64;
-    let letters: u64 = chat.messages.iter().chain(&chat.tools).map(size).sum();
-    // The same words take more tokens in one language than in another, and a table more than a sentence.
-    let tokens = |letters_of: u64| letters_of * all / letters.max(1);
+fn guesses(chat: &Chat, weights: &Weights, missing: u64) -> Vec<Gone> {
     let is_near = |sum: u64| sum <= missing * 2 + 40 && sum * 2 + 40 >= missing;
     let distance = |sum: u64| sum.abs_diff(missing);
     let mut guesses: Vec<(u64, Gone)> = Vec::new();
@@ -83,8 +153,7 @@ fn guesses(chat: &Chat, all: u64, missing: u64) -> Vec<Gone> {
     if !chat.tools.is_empty() {
         guesses.push((0, Gone { messages: Vec::new(), tools: (0..chat.tools.len()).collect() }));
     }
-    let runs = |values: &[Value]| -> Vec<(u64, Vec<usize>)> {
-        let sizes: Vec<u64> = values.iter().map(|value| tokens(size(value))).collect();
+    let runs = |sizes: &[u64]| -> Vec<(u64, Vec<usize>)> {
         let mut runs = Vec::new();
         for first in 0..sizes.len() {
             let mut sum = 0;
@@ -97,9 +166,9 @@ fn guesses(chat: &Chat, all: u64, missing: u64) -> Vec<Gone> {
         }
         runs
     };
-    let some = runs(&chat.messages).into_iter();
+    let some = runs(&weights.messages).into_iter();
     guesses.extend(some.map(|(distance, messages)| (distance, Gone { messages, tools: Vec::new() })));
-    let some = runs(&chat.tools).into_iter();
+    let some = runs(&weights.tools).into_iter();
     guesses.extend(some.map(|(distance, tools)| (distance, Gone { messages: Vec::new(), tools })));
     guesses.sort_by_key(|(distance, _)| *distance);
     let mut single: Vec<Gone> = Vec::new();
@@ -115,7 +184,7 @@ fn guesses(chat: &Chat, all: u64, missing: u64) -> Vec<Gone> {
 mod tests {
     use serde_json::json;
 
-    use super::{Gone, find};
+    use super::{Gone, find, likely};
     use crate::account::Fate;
     use crate::count::{Count, Counter};
     use crate::engine::Chat;
@@ -147,14 +216,31 @@ mod tests {
     fn finds_the_messages_by_their_length() {
         let chat = chat();
         let (all, got) = (words(&chat), arrives(&chat));
-        let gone = find(&size(), &chat, all, all - got).unwrap().unwrap();
+        let gone = find(&size(), &chat, all, all - got).unwrap().remove(0);
         assert_eq!(gone, Gone { messages: vec![3, 4, 5, 6], tools: Vec::new() });
         let count: Count = Box::new(|chat| Ok(Some(arrives(chat))));
-        let counter = Counter::with_missing(&chat, count, &|part| gone.has(part), &size()).unwrap().unwrap();
+        let counter = Counter::with_missing(&chat, count, &|part| gone.has(part), &|_| false, &size())
+            .unwrap()
+            .unwrap();
         for (part, fate) in counter.account(&chat).unwrap().unwrap() {
             let is_gone = part.message().is_some_and(|message| (3..7).contains(&message));
             assert_eq!(fate, if is_gone { Fate::Lost } else { Fate::Arrived });
         }
+    }
+
+    /// A table has more tokens than a sentence with as many letters.
+    #[test]
+    fn finds_them_in_a_long_conversation_with_texts_of_all_kinds() {
+        let text = |index: usize| {
+            let word = if (18..27).contains(&index) { "7 " } else { "incomprehensibilities " };
+            word.repeat(10 + index * 13 % 47)
+        };
+        let messages = (0..60).map(|index| json!({"role": "user", "content": text(index)})).collect();
+        let chat = Chat { messages, ..Chat::default() };
+        let gone = Gone { messages: (18..27).collect(), tools: Vec::new() };
+        let all = words(&chat);
+        let missing = all - words(&gone.apply(&chat));
+        assert!(find(&size(), &chat, all, missing).unwrap().contains(&gone));
     }
 
     #[test]
@@ -164,13 +250,40 @@ mod tests {
             message["content"] = json!("the same words every time");
         }
         let all = words(&chat);
-        assert_eq!(find(&size(), &chat, all, words(&chat) / 12).unwrap(), None);
+        assert_eq!(find(&size(), &chat, all, words(&chat) / 12).unwrap(), []);
+    }
+
+    /// A program can also write how much it has left out.
+    #[test]
+    fn finds_messages_that_something_else_replaces() {
+        let text = |index: usize| "word ".repeat(100 + index * 17 % 31);
+        let role = |index| ["user", "assistant", "tool"][index % 3];
+        let messages = (0..24).map(|index| json!({"role": role(index), "content": text(index)})).collect();
+        let chat = Chat { messages, ..Chat::default() };
+        let all = words(&chat);
+        for gone in [(0..9).collect::<Vec<_>>(), (8..15).collect(), vec![2, 5, 8, 11]] {
+            let count = |chat: &Chat| {
+                let gone = Gone { messages: gone.clone(), tools: Vec::new() };
+                words(&gone.apply(chat)) + 9
+            };
+            let missing = all - count(&chat);
+            assert_eq!(find(&size(), &chat, all, missing).unwrap(), [], "{gone:?}");
+            let guesses = likely(&size(), &chat, all, missing).unwrap();
+            let is_lost = |guess: &&Gone| {
+                let count: Count = Box::new(|chat| Ok(Some(count(chat))));
+                let has = |part: &_| guess.has(part);
+                Counter::with_missing(&chat, count, &has, &|_| false, &size()).unwrap().is_some()
+            };
+            let found = guesses.iter().find(is_lost).unwrap();
+            assert!(found.messages.iter().all(|message| gone.contains(message)), "{gone:?} {found:?}");
+            assert!(found.messages.len() + 2 >= gone.len(), "{gone:?} {found:?}");
+        }
     }
 
     #[test]
     fn a_length_that_no_part_has_says_nothing() {
         let chat = chat();
-        assert_eq!(find(&size(), &chat, words(&chat), 7).unwrap(), None);
+        assert_eq!(find(&size(), &chat, words(&chat), 7).unwrap(), []);
     }
 
     /// Another part can have the same length by chance. Then the prompt gets longer with it.
@@ -179,6 +292,10 @@ mod tests {
         let chat = chat();
         let gone = Gone { messages: vec![8], tools: Vec::new() };
         let count: Count = Box::new(|chat| Ok(Some(arrives(chat))));
-        assert!(Counter::with_missing(&chat, count, &|part| gone.has(part), &size()).unwrap().is_none());
+        assert!(
+            Counter::with_missing(&chat, count, &|part| gone.has(part), &|_| false, &size())
+                .unwrap()
+                .is_none()
+        );
     }
 }

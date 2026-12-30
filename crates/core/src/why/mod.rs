@@ -471,7 +471,7 @@ fn investigate(
     let any =
         turn(chosen.unwrap_or(last)).ok_or_else(|| bad_session("the session does not have this answer"))?;
     let named = [
-        question.wrong.as_deref().map(|words| Mistake::unwanted(words, any.answer.as_ref())),
+        question.wrong.as_deref().map(|words| Mistake::unwanted(words, any.answer.as_ref(), &any.chat())),
         question.expected.clone().map(Mistake::Lacks),
     ];
     if let Some(answer) = any.answer.as_ref().filter(|answer| answer.refusal.is_none())

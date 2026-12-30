@@ -275,7 +275,9 @@ impl Investigation<'_> {
             if let Some(message) = chat.messages.get_mut(index)
                 && let Some(text) = text_of(message)
             {
-                parts::set_text(message, &text.replacen(&mark, &format!("{words}\n{mark}"), 1));
+                let list = text.split_once(&mark).map_or("", |(list, _)| list);
+                let more = entries_like(list, words);
+                parts::set_text(message, &text.replacen(&mark, &format!("{more}\n{mark}"), 1));
             }
             let change =
                 format!("With what you expected in {place}, where a line says that something was left out");
@@ -363,6 +365,25 @@ fn takes_entries(answer: &str, list: &str) -> bool {
     let entries: BTreeSet<String> = lines.iter().filter_map(first).collect();
     lines.len() >= FEWEST_LINES
         && answer.split(is_end).any(|word| entries.contains(word.trim_end_matches('.')))
+}
+
+/// What a list may have had for this name: in a list of files, some that lie in a folder of this name.
+fn entries_like(list: &str, name: &str) -> String {
+    const FILES: usize = 3;
+    let lines: Vec<&str> = list.trim_end().lines().rev().take(FILES).collect();
+    let moved = |line: &&str| {
+        let (folder, rest) = line.split_once('/')?;
+        (!folder.contains(' ') && !rest.trim().is_empty()).then(|| format!("{name}/{rest}"))
+    };
+    let files: Option<Vec<String>> = lines.iter().rev().map(moved).collect();
+    match files.filter(|files| files.len() == FILES && !name.contains(['/', '.'])) {
+        Some(files) => files.join("\n"),
+        None => {
+            let last = lines.first().copied().unwrap_or_default();
+            let mark: String = last.chars().take_while(|letter| !letter.is_alphanumeric()).collect();
+            if ["-", "*", "+"].contains(&mark.trim()) { mark + name } else { name.to_owned() }
+        }
+    }
 }
 
 /// The names and values in an answer.
@@ -678,8 +699,16 @@ fn length_of_form(text: &str, words: &[char]) -> Option<usize> {
 mod tests {
     use serde_json::json;
 
-    use super::{is_same_kind, mark_in, other_form, sign_of_loss, third_value};
+    use super::{entries_like, is_same_kind, mark_in, other_form, sign_of_loss, third_value};
     use crate::engine::Chat;
+
+    #[test]
+    fn a_folder_that_is_missing_in_a_list_gets_files() {
+        let list = "a/b.rs\na/c/d.rs\ne/f.rs\n\n";
+        assert_eq!(entries_like(list, "docs"), "docs/b.rs\ndocs/c/d.rs\ndocs/f.rs");
+        assert_eq!(entries_like(list, "docs/x.md"), "docs/x.md");
+        assert_eq!(entries_like("- one\n- two\n- three", "four"), "- four");
+    }
 
     #[test]
     fn finds_words_in_another_form() {

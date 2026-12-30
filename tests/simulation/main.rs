@@ -14,8 +14,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::time::Duration;
 
-use culp_core::Explanation;
+use culp_core::{ErrorCode, Explanation, Failure, Reply, Request, Transport};
+use made_up::FakeServer;
+use serde_json::Value;
 
 /// A number from 0 to 1 that depends only on what is given.
 pub fn draw(what: impl Hash) -> f64 {
@@ -123,6 +126,41 @@ fn read(prompt: &str) {
     READ.set(READ.get() + prompt.len().saturating_sub(known));
 }
 
+/// A server that is so slow that culp has only the time to let it read so many letters.
+pub struct Slow<'a> {
+    server: &'a FakeServer,
+    length: usize,
+    letters: usize,
+}
+
+impl<'a> Slow<'a> {
+    /// `reads` is how often the server can read the whole conversation before the time is up.
+    pub fn new(server: &'a FakeServer, request: &Value, reads: Option<usize>) -> Self {
+        READ.set(0);
+        SEEN.take();
+        let length = request["messages"].to_string().len() + request["tools"].to_string().len();
+        Self { server, length, letters: reads.map_or(usize::MAX, |reads| reads * length) }
+    }
+
+    /// What was read so far, compared with the conversation.
+    pub fn percent(&self) -> usize {
+        READ.get() * 100 / self.length
+    }
+}
+
+impl Transport for Slow<'_> {
+    fn send(&self, request: &Request) -> Result<Reply, Failure> {
+        if READ.get() > self.letters {
+            return Err(Failure { code: ErrorCode::Timeout, message: "too long".to_owned() });
+        }
+        self.server.send(request)
+    }
+
+    fn pause(&self, _: Duration) -> Result<(), Failure> {
+        Ok(())
+    }
+}
+
 /// Tries every kind of fault as often as the others. `run` explains one world and says how good that is.
 fn try_all<Fault: Copy + Ord + Debug>(
     faults: &[Fault],
@@ -136,7 +174,7 @@ fn try_all<Fault: Copy + Ord + Debug>(
         SEEN.take();
         let (explanation, verdict) = run(number as u64, *fault);
         costs.entry(*fault).or_default().push(READ.get());
-        assert_eq!(explanation.error, None);
+        assert!(explanation.error.as_ref().is_none_or(|error| error.code == ErrorCode::Timeout));
         // For whoever looks at a test that failed.
         if verdict == Verdict::Wrong {
             let trials = explanation.trials.iter().map(|one| (&one.change, one.mistakes, one.answers));

@@ -321,7 +321,48 @@ pub(crate) fn longer(chat: &Chat, chosen: &[usize], words: &str) -> Chat {
                     && let Ok(mut arguments) = serde_json::from_str::<Value>(text)
                     && let Some(inner) = first_text(&mut arguments)
                 {
+                    let old = Value::String(inner.clone()).to_string();
                     inner.push_str(words);
+                    let new = Value::String(inner.clone()).to_string();
+                    // With other blanks, a server would have to read everything after it again.
+                    *text = if text.matches(&old).count() == 1 {
+                        text.replacen(&old, &new, 1)
+                    } else {
+                        arguments.to_string()
+                    };
+                }
+            }
+            Place::Number(_) | Place::Name(..) => {}
+        }
+    }
+    request.into_chat(chat)
+}
+
+/// The request with only the beginning of every text. It has the same parts in the same order.
+pub(crate) fn shorter(chat: &Chat, letters: usize) -> Chat {
+    let cut = |text: &str| -> Option<String> {
+        let (at, _) = text.char_indices().nth(letters)?;
+        let start = text.get(..at)?;
+        // No half of a word.
+        Some(start.rsplit_once(char::is_whitespace).map_or(start, |(start, _)| start).to_owned())
+    };
+    let mut request = Request::new(chat);
+    for part in request.parts() {
+        match &part.place {
+            Place::Text(pointer) => {
+                if let Some(Value::String(text)) = request.0.pointer_mut(pointer)
+                    && let Some(short) = cut(text)
+                {
+                    *text = short;
+                }
+            }
+            Place::Json(pointer) => {
+                if let Some(Value::String(text)) = request.0.pointer_mut(pointer)
+                    && let Ok(mut arguments) = serde_json::from_str::<Value>(text)
+                    && let Some(inner) = first_text(&mut arguments)
+                    && let Some(short) = cut(inner)
+                {
+                    *inner = short;
                     *text = arguments.to_string();
                 }
             }

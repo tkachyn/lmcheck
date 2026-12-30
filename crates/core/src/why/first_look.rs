@@ -43,17 +43,15 @@ const CHANGES: [&str; 7] = ["edited", "replaced", "changed", "modified", "applie
 impl Investigation<'_> {
     /// Tries what looks odd at first sight.
     pub(super) fn look_first(&mut self) -> Result<bool, Failure> {
-        // A search in a short copy comes after this.
-        Ok(!self.is_copy
-            && (self.is_result_doubtful()?
-                || self.is_call_in_thoughts()?
-                || self.ask_only_once()?
-                || self.restore_answers()?
-                || self.is_text_made_a_number()?
-                || self.are_calls_lost()?
-                || self.sort_fields()?
-                || self.writes_out_empty_texts()?
-                || self.allow_other_fields()?))
+        Ok(self.is_result_doubtful()?
+            || self.is_call_in_thoughts()?
+            || self.ask_only_once()?
+            || self.restore_answers()?
+            || self.is_text_made_a_number()?
+            || self.are_calls_lost()?
+            || self.sort_fields()?
+            || self.writes_out_empty_texts()?
+            || self.allow_other_fields()?)
     }
 
     /// Whether the model writes several calls in one answer, and the app receives only some of them.

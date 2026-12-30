@@ -7,16 +7,12 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::time::Duration;
 
-use culp_core::{
-    CauseKind, ErrorCode, Explanation, Failure, ModelAnswer, Options, Question, Reply, Request, Transport,
-    explain_with,
-};
+use culp_core::{CauseKind, Explanation, ModelAnswer, Options, Question, Request, Transport, explain_with};
 use serde_json::{Value, json};
 
 use crate::made_up::{FakeServer, MARKS, answer, call, chat_ml, default_question, healthy, text, turn};
-use crate::{READ, Random, SEEN, Verdict, draw, named, read};
+use crate::{READ, Random, Slow, Verdict, draw, named, read};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Stage {
@@ -740,25 +736,6 @@ fn judge(case: &Case, explanation: &Explanation) -> Verdict {
     }
 }
 
-/// A server that is so slow that culp has only the time to let it read so many letters.
-struct Slow<'a> {
-    server: &'a FakeServer,
-    letters: usize,
-}
-
-impl Transport for Slow<'_> {
-    fn send(&self, request: &Request) -> Result<Reply, Failure> {
-        if READ.get() > self.letters {
-            return Err(Failure { code: ErrorCode::Timeout, message: "too long".to_owned() });
-        }
-        self.server.send(request)
-    }
-
-    fn pause(&self, _: Duration) -> Result<(), Failure> {
-        Ok(())
-    }
-}
-
 /// `reads` is how often the server can read the whole conversation before the time is up.
 fn run(case: &Case, expected: Option<String>, reads: Option<usize>) -> (Explanation, Verdict) {
     let options = Options::new("http://127.0.0.1:1").unwrap();
@@ -767,11 +744,14 @@ fn run(case: &Case, expected: Option<String>, reads: Option<usize>) -> (Explanat
     let session =
         culp_core::Session { server: None, turns: vec![turn(case.request.clone(), case.answer.clone())] };
     let question = Question { expected, ..default_question() };
-    let length = case.request["messages"].to_string().len() + case.request["tools"].to_string().len();
-    READ.set(0);
-    SEEN.take();
-    let slow = Slow { server: &server, letters: reads.map_or(usize::MAX, |reads| reads * length) };
-    let explanation = explain_with(&slow, &options, &session, &question, &|_| {});
+    let slow = Slow::new(&server, &case.request, reads);
+    // For whoever wants to know where the time goes.
+    let is_traced = std::env::var("TRACE").is_ok();
+    let explanation = explain_with(&slow, &options, &session, &question, &|progress| {
+        if is_traced {
+            println!("{:>6} % {progress:?}", slow.percent());
+        }
+    });
     let verdict = judge(case, &explanation);
     (explanation, verdict)
 }
@@ -802,6 +782,9 @@ fn check_all(each: u64, more: usize, reads: Option<usize>, least_right: u32) {
             let Some(case) = case(index as u64 * 100_000 + number, Some(fault), more) else { continue };
             let (explanation, verdict) = run(&case, Some(case.expected.clone()), reads);
             let is_hidden = is_held_back(fault);
+            if std::env::var("TRACE").is_ok() && !is_hidden {
+                println!("DONE {verdict:?} {fault:?} other {} at {}", case.world.is_other, READ.get());
+            }
             *sums.entry((is_hidden, fault.0)).or_default().entry(verdict).or_default() += 1;
             if is_hidden {
                 continue;

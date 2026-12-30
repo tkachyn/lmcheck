@@ -3,7 +3,9 @@
 //! A part has arrived if the prompt becomes longer when the part does. This works with every server that reports the
 //! tokens it was sent, but sees only whether a text arrived, not whether all of it did.
 
-use crate::account::{Account, Fate, Part, Role, all_parts, can_be_longer, longer};
+use std::cell::RefCell;
+
+use crate::account::{Account, Fate, Part, Role, all_parts, can_be_longer, longer, lost, shorter};
 use crate::engine::Chat;
 use crate::http::Failure;
 
@@ -22,6 +24,8 @@ pub(crate) struct Counter<'a> {
     count: Count<'a>,
     /// Tokens of the filler.
     unit: u64,
+    /// A much shorter request, if the same parts get lost from it.
+    likeness: RefCell<Option<Box<Chat>>>,
 }
 
 impl<'a> Counter<'a> {
@@ -36,14 +40,42 @@ impl<'a> Counter<'a> {
             let Some(after) = count(&longer(chat, &[index], FILLER))? else { return Ok(None) };
             let unit = after.saturating_sub(before);
             if unit >= FILLER.split_whitespace().count() as u64 / 2 {
-                return Ok(Some(Self { count, unit }));
+                return Ok(Some(Self { count, unit, likeness: RefCell::default() }));
             }
         }
         Ok(None)
     }
 
     /// Nothing if the server does not count this request.
+    ///
+    /// Without a fast graphics card, a server reads a long prompt for minutes. What gets lost because of its place or its
+    /// role also gets lost from a short request, so that one is tried first.
     pub fn account(&self, chat: &Chat) -> Result<Option<Account>, Failure> {
+        /// Letters of a request that is read quickly.
+        const LONG: usize = 12_000;
+        /// Letters of each text in the short one.
+        const KEPT: usize = 60;
+        let letters = |chat: &Chat| -> usize {
+            chat.messages.iter().chain(&chat.tools).map(|one| one.to_string().len()).sum()
+        };
+        let short = shorter(chat, KEPT);
+        if letters(chat) < LONG || letters(&short) * 2 > letters(chat) {
+            return self.account_from(chat, &[]);
+        }
+        let of_short = self.account_from(&short, &[])?.unwrap_or_default();
+        let suspects = lost(&of_short, |_| true);
+        let account = self.account_from(chat, &suspects)?;
+        if let Some(account) = &account
+            && !suspects.is_empty()
+            && lost(account, |_| true) == suspects
+        {
+            self.likeness.replace(Some(Box::new(short)));
+        }
+        Ok(account)
+    }
+
+    /// The `suspects` are looked at by themselves. If they are lost, the prompt stays the same, which costs no time.
+    fn account_from(&self, chat: &Chat, suspects: &[usize]) -> Result<Option<Account>, Failure> {
         let parts = all_parts(chat);
         let judged =
             parts.iter().enumerate().filter(|(_, part)| is_text(part.role) && can_be_longer(chat, part));
@@ -57,9 +89,10 @@ impl<'a> Counter<'a> {
         // is counted by itself, which takes little time.
         let last = chat.messages.len().checked_sub(1);
         let is_last = |index: &usize| last.is_some() && parts.get(*index).and_then(Part::message) == last;
+        let (doubtful, judged): (Vec<_>, Vec<_>) = judged.into_iter().partition(|one| suspects.contains(one));
         let (end, rest): (Vec<_>, Vec<_>) = judged.into_iter().partition(is_last);
         // With the number of tokens that they add, and whether that was counted or only follows from other counts.
-        let mut groups = vec![(rest, None), (end, None)];
+        let mut groups = vec![(rest, None), (end, None), (doubtful, None)];
         let mut counts = 0;
         while let Some((group, known)) = groups.pop() {
             if group.is_empty() {
@@ -131,6 +164,8 @@ impl<'a> Counter<'a> {
         chosen: &[usize],
         remedy: &dyn Fn(&Chat) -> Chat,
     ) -> Result<bool, Failure> {
+        let likeness = self.likeness.borrow();
+        let chat = likeness.as_deref().unwrap_or(chat);
         let arrived = account.iter().enumerate().filter(|(_, (_, fate))| *fate == Fate::Arrived);
         let mut wanted: Vec<_> = arrived.map(|(index, _)| index).chain(chosen.iter().copied()).collect();
         wanted.retain(|index| account.get(*index).is_some_and(|(part, _)| is_text(part.role)));

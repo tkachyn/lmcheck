@@ -471,6 +471,12 @@ impl Investigation<'_> {
         Ok(false)
     }
 
+    /// Whether a copy still has every place with the expected words that the whole conversation has.
+    fn has_what_it_needs(&self, short: &Chat) -> bool {
+        let Mistake::Lacks(words) = &self.lab.mistake else { return true };
+        !parts::has_words(&self.chat, words) || parts::has_words(short, words)
+    }
+
     fn search_copy(&mut self, short: &Chat) -> Result<bool, Failure> {
         let mut request = Value::Object(short.extra.clone());
         if let Some(fields) = request.as_object_mut() {
@@ -512,6 +518,8 @@ impl Investigation<'_> {
         let is_about_model = |kind: CauseKind| {
             matches!(kind, CauseKind::Chance | CauseKind::Model | CauseKind::OtherModel | CauseKind::Broken)
         };
+        // What the answer needs can be missing in the copy, and then nothing could help there.
+        self.is_known_from_copy |= found.cause.is_none() && self.has_what_it_needs(short);
         let (Some(cause), Some(helped)) = (found.cause, helped) else { return Ok(false) };
         if is_about_model(cause.kind) {
             return Ok(false);

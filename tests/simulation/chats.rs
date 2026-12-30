@@ -6,7 +6,7 @@ use culp_core::{CauseKind, Explanation, Options, Question, explain_with};
 use serde_json::{Value, json};
 
 use crate::made_up::{FakeServer, MARKS, answer, chat_ml, default_question, healthy, session, text, tool};
-use crate::{Random, Verdict, check, draw, named, read};
+use crate::{READ, Random, Slow, Verdict, check, draw, named, read};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Fault {
@@ -248,7 +248,17 @@ fn run_with(number: u64, fault: Fault, more: usize) -> (Explanation, Verdict) {
     let mut session = session(&server, request);
     session.turns[0].answer = Some(answer(&text("It is Oslo.")));
     let question = Question { expected: Some("Zurich".to_owned()), ..default_question() };
-    let explanation = explain_with(&server, &options, &session, &question, &|_| {});
+    let reads = std::env::var("READS").ok().and_then(|reads| reads.parse().ok());
+    let slow = Slow::new(&server, &session.turns[0].request, reads.filter(|_| more > 0));
+    let is_traced = std::env::var("TRACE").is_ok();
+    let explanation = explain_with(&slow, &options, &session, &question, &|progress| {
+        if is_traced {
+            println!("{:>6} % {progress:?}", slow.percent());
+        }
+    });
+    if is_traced {
+        println!("DONE {:?} {fault:?} at {}", judge(&world, &explanation), READ.get());
+    }
     let verdict = judge(&world, &explanation);
     (explanation, verdict)
 }

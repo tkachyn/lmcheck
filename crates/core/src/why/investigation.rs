@@ -96,6 +96,8 @@ pub(crate) struct Investigation<'a> {
     pub(super) data: Vec<(usize, usize)>,
     /// Lines that have the expected words only in a sentence about something else, and another value in place of them.
     pub(super) outdated: Vec<(usize, usize)>,
+    /// Whether a short copy had the same mistake, and nothing that was tried there helped.
+    pub(super) is_known_from_copy: bool,
     /// Whether this is only a short copy of the conversation that the search is about.
     pub(super) is_copy: bool,
     /// Whether the form of the request and its thoughts were already tried without a result.
@@ -163,6 +165,7 @@ impl<'a> Investigation<'a> {
             helps: None,
             data: Vec::new(),
             outdated: Vec::new(),
+            is_known_from_copy: false,
             is_copy: false,
             has_tried_form: false,
             result,
@@ -479,7 +482,7 @@ impl<'a> Investigation<'a> {
         if self.is_stored()? {
             return Ok(());
         }
-        self.trace(losses.is_some() && !is_changed)?;
+        self.trace(losses.is_some() && (!is_changed || is_long(&self.chat)))?;
         is_changed |= matches!(self.reading, Reading::Differs(_));
         self.has_arrived &= !matches!(self.reading, Reading::Differs(_));
         if self.is_changed_on_the_way_back()? {
@@ -509,25 +512,31 @@ impl<'a> Investigation<'a> {
             || self.restore_letters()?
             || self.fill_placeholder()?
             || self.has_empty_part()?
-            || self.look_first()?
             || (is_long(&self.chat) && self.restore_history()?)
+            // Everything that follows can make the server read the whole conversation again.
+            || self.search_short_copy()?
+            || self.look_first()?
             || self.correct_form()?
             || self.says_otherwise()?
             || self.is_never_sent()
-            || self.search_short_copy()?
         {
             return Ok(());
         }
-        let is_found = match self.find_area()? {
-            Area::Way => self.search_way((is_replaced, is_changed))? || self.blame_way()?,
-            Area::Content => {
-                // Models of one family can have other forms for tools, and then nothing is good on the second way.
-                self.search_content()? || {
-                    self.has_tried_form = true;
-                    !self.chat.tools.is_empty() && self.search_way((is_replaced, is_changed))?
+        // A copy with the same mistake has the same cause, so nothing that did not help there has to be tried again.
+        let area = if self.is_known_from_copy { None } else { Some(self.find_area()?) };
+        let is_found = match area {
+            None => false,
+            Some(area) => match area {
+                Area::Way => self.search_way((is_replaced, is_changed))? || self.blame_way()?,
+                Area::Content => {
+                    // Models of one family can have other forms for tools, and then nothing is good on the second way.
+                    self.search_content()? || {
+                        self.has_tried_form = true;
+                        !self.chat.tools.is_empty() && self.search_way((is_replaced, is_changed))?
+                    }
                 }
-            }
-            Area::Unknown => self.search_everywhere((is_replaced, is_changed))?,
+                Area::Unknown => self.search_everywhere((is_replaced, is_changed))?,
+            },
         };
         if is_found || self.is_copy || self.offer_expected_tool(true)? || self.answers_without_tools()? {
             return Ok(());

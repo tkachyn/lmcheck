@@ -43,13 +43,16 @@ const CHANGES: [&str; 7] = ["edited", "replaced", "changed", "modified", "applie
 impl Investigation<'_> {
     /// Tries what looks odd at first sight.
     pub(super) fn look_first(&mut self) -> Result<bool, Failure> {
-        Ok(self.is_result_doubtful()?
+        // A server that has just read the conversation reads little for a change near its end, and all of it once more for one
+        // in a tool, which stands at the beginning.
+        Ok(self.are_calls_lost()?
             || self.is_call_in_thoughts()?
-            || self.copies_from_description()?
+            || self.repeats_itself()?
+            || self.is_result_doubtful()?
             || self.ask_only_once()?
             || self.restore_answers()?
+            || self.copies_from_description()?
             || self.is_text_made_a_number()?
-            || self.are_calls_lost()?
             || self.sort_fields()?
             || self.writes_out_empty_texts()?
             || self.allow_other_fields()?)

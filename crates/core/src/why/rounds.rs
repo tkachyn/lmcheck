@@ -6,13 +6,14 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use super::investigation::{Investigation, advice};
-use super::mistake::{is_same_call, known_call};
+use super::mistake::{Mistake, is_same_call, known_call};
 use super::{CauseKind, parts};
 use crate::engine::Chat;
 use crate::http::Failure;
 use crate::report::FixKind;
 use crate::session::history::starts_with;
 use crate::session::{Call, ModelAnswer, Turn, role, text_of};
+use crate::text::clean;
 
 /// What an app made of an earlier answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +24,28 @@ enum Change {
     Arguments,
     /// The text is another one.
     Text,
+}
+
+/// The positions of earlier messages with exactly the calls of this answer, and of their results.
+fn same_steps(chat: &Chat, answer: &ModelAnswer) -> (Vec<usize>, Vec<usize>) {
+    let is_same = |message: &Value| {
+        let calls =
+            message.get("tool_calls").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        let calls: Vec<Call> = calls.iter().filter_map(known_call).collect();
+        !calls.is_empty()
+            && calls.len() == answer.calls.len()
+            && calls.iter().zip(&answer.calls).all(|(one, other)| is_same_call(one, other))
+    };
+    let mut steps = Vec::new();
+    let mut results = Vec::new();
+    for (index, message) in chat.messages.iter().enumerate() {
+        if is_same(message) {
+            steps.push(index);
+            let next = chat.messages.iter().enumerate().skip(index + 1);
+            results.extend(next.take_while(|(_, one)| role(one) == "tool").map(|(index, _)| index));
+        }
+    }
+    (steps, results)
 }
 
 /// Whether a message is a step of the agent and nothing that the person asked or got to read.
@@ -51,6 +74,52 @@ pub(super) fn repeated_question(chat: &Chat) -> Option<(usize, usize)> {
 }
 
 impl Investigation<'_> {
+    /// Leaves out earlier calls that are the same as this answer. A small model goes on with what it did before, even if
+    /// nothing came of it. These calls stand near the end, so a server has little to read again.
+    pub(super) fn repeats_itself(&mut self) -> Result<bool, Failure> {
+        let Some(answer) = self.lab.recorded.clone() else { return Ok(false) };
+        let (steps, results) = same_steps(&self.chat, &answer);
+        let (Some(last), Some(call)) = (steps.last(), answer.calls.first()) else { return Ok(false) };
+        if !matches!(self.lab.mistake, Mistake::Lacks(_) | Mistake::Contains(_)) {
+            return Ok(false);
+        }
+        let mut chat = self.chat.clone();
+        let mut position = 0..;
+        chat.messages
+            .retain(|_| position.next().is_some_and(|at| !steps.contains(&at) && !results.contains(&at)));
+        let change = "Without the earlier calls that are the same as this answer, and their results";
+        if !self.try_change(&chat, change.to_owned())? {
+            return Ok(false);
+        }
+        let is_empty = |index: &usize| {
+            let text = self.chat.messages.get(*index).and_then(text_of).unwrap_or_default();
+            text.trim().is_empty()
+        };
+        let effect = if results.is_empty() {
+            " None of them has a result."
+        } else if results.iter().all(is_empty) {
+            " Nothing is in any of their results."
+        } else {
+            ""
+        };
+        let times = match steps.len() {
+            1 => "once".to_owned(),
+            2 => "twice".to_owned(),
+            count => format!("{count} times"),
+        };
+        let summary = format!(
+            "The model repeats itself: the conversation has the same call of {} {times} already, the last time in {}.{effect} \
+             Without these steps, it gives a good answer.",
+            clean(&call.name, 60),
+            parts::name_of_message(&self.chat, *last)
+        );
+        let text = "Let the app take calls that came to nothing out of the conversation, or write into their result what \
+                    went wrong and that the same call will not help.";
+        self.conclude(CauseKind::Conversation, summary, advice(FixKind::Request, text, true));
+        self.is_only_likely();
+        Ok(true)
+    }
+
     /// Leaves out a question that the app repeats after every step. It looks like a new one, so the model starts again.
     pub(super) fn ask_only_once(&mut self) -> Result<bool, Failure> {
         let Some((index, _)) = repeated_question(&self.chat) else { return Ok(false) };

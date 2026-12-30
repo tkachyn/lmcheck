@@ -588,6 +588,41 @@ fn a_result_without_data_cannot_lead_to_the_answer() {
 }
 
 #[test]
+fn a_model_that_repeats_its_own_empty_calls_is_told_from_one_that_cannot_do_it() {
+    let step = |id: &str| {
+        let calls = json!([{"id": id, "type": "function",
+            "function": {"name": "query", "arguments": "{\"path\": \"\"}"}}]);
+        [
+            json!({"role": "assistant", "content": "", "tool_calls": calls}),
+            json!({"role": "tool", "tool_call_id": id, "content": ""}),
+        ]
+    };
+    let mut messages = vec![say("user", "What is the sum of all invoices?")];
+    for id in ["call_1", "call_2"] {
+        messages.extend(step(id));
+        messages.push(say("user", "Continue."));
+    }
+    let request = json!({"messages": messages, "tools": [tool("query")]});
+    let wrong = answer(&call("query", "{\"path\": \"\"}"));
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_repeated = prompt.contains("call_1")
+            || prompt.contains("\\\"path\\\": \\\"\\\"")
+            || prompt.contains("{\"path\": \"\"}");
+        call("query", if is_repeated { "{\"path\": \"\"}" } else { "{\"path\": \"from invoices\"}" })
+    });
+    let explanation =
+        explain(&server, vec![turn(request.clone(), wrong.clone())], &expected("from invoices"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Conversation, "{explanation:#?}");
+    assert!(summary.contains("the same call of query twice already"), "{summary}");
+    assert!(summary.contains("Nothing is in any of their results"), "{summary}");
+
+    let server = FakeServer::llama_server(healthy, |_, _| call("query", "{\"path\": \"\"}"));
+    let explanation = explain(&server, vec![turn(request, wrong)], &expected("from invoices"));
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
+}
+
+#[test]
 fn a_value_from_the_example_of_a_tool_is_found_there() {
     fn wrong() -> Value {
         call("task", "{\"path\": \"code-reviewer\"}")

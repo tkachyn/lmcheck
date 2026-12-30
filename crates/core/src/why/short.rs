@@ -571,9 +571,12 @@ impl Investigation<'_> {
     }
 }
 
-/// Whether a change has the same effect on a short copy as on the whole conversation.
+/// Whether a change is only about settings and the form of tools, so that it has the same effect on a short copy as on the
+/// whole conversation.
 fn is_about_settings(change: &str) -> bool {
-    const BEGINNINGS: [&str; 5] = [
+    const BEGINNINGS: [&str; 7] = [
+        "With other fields allowed in the tool",
+        "With every field of",
         "Without the setting",
         "Without the types and limits of",
         "Without any penalty",

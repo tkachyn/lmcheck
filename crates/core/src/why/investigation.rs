@@ -24,7 +24,7 @@ use super::trace::{Reading, Writer};
 use super::{Cause, CauseKind, Explanation, Level, MistakeInfo, Progress, Question, Trial};
 use crate::checks::into_first_user_message;
 use crate::engine::{Chat, Engine, Remedy};
-use crate::http::{Failure, Transport};
+use crate::http::{Failure, Request, Transport};
 use crate::options::tool_name;
 use crate::report::{ErrorCode, Fix, FixKind};
 use crate::session::{Call, ModelAnswer, Turn, has_images, role, text_of};
@@ -691,7 +691,10 @@ impl<'a> Investigation<'a> {
 
     /// Whether another model on the same server gives a good answer. Only that shows that it is about the model.
     fn try_larger_model(&mut self) -> Result<bool, Failure> {
-        let Some(other) = self.engine.larger_model()? else { return Ok(false) };
+        let own = self.engine.larger_model()?;
+        let is_from_list = own.is_none();
+        let other = if is_from_list { self.larger_in_list()? } else { own };
+        let Some(other) = other else { return Ok(false) };
         let mut chat = self.chat.clone();
         chat.extra.insert("model".to_owned(), other.clone().into());
         let name = model_name(&other);
@@ -709,6 +712,23 @@ impl<'a> Investigation<'a> {
         if !self.judge(change, counts)? {
             return Ok(false);
         }
+        let asked = self.turn.model().filter(|asked| is_from_list && size_in_name(asked).is_none());
+        if let Some(asked) = asked {
+            let asked = clean(asked, 60);
+            self.conclude(
+                CauseKind::OtherModel,
+                format!(
+                    "Your app asks for \"{asked}\" and so leaves the choice of the model to the server. The one that it takes \
+                     for this request is too small. {name}, which the server also offers, gives a good answer."
+                ),
+                advice(
+                    FixKind::Model,
+                    &format!("Let the app ask for {name} by its name, or change the rule by which the server chooses."),
+                    true,
+                ),
+            );
+            return Ok(true);
+        }
         self.conclude(
             CauseKind::Model,
             format!(
@@ -718,6 +738,23 @@ impl<'a> Investigation<'a> {
             advice(FixKind::Model, &format!("Choose {name} in the app."), true),
         );
         Ok(true)
+    }
+
+    /// The next larger model in the list of a server or of a program in front of several, as far as the names say their size.
+    /// If the app asks for a name without one, such as "auto", it is the largest.
+    fn larger_in_list(&self) -> Result<Option<String>, Failure> {
+        let Some(asked) = self.turn.model() else { return Ok(None) };
+        let reply = self.lab.transport.send(&Request::get("/v1/models"))?;
+        let list = if reply.is_success() { reply.json() } else { None };
+        let list = list.as_ref().and_then(|list| list.get("data")?.as_array()).into_iter().flatten();
+        let names: Vec<&str> = list.filter_map(|model| model.get("id")?.as_str()).collect();
+        let sizes = names.iter().filter_map(|name| Some((size_in_name(name)?, *name)));
+        let found = match size_in_name(asked) {
+            Some(size) => sizes.filter(|(other, _)| *other > size + size / 2).min(),
+            None if names.contains(&asked) => sizes.max(),
+            None => None,
+        };
+        Ok(found.map(|(_, name)| name.to_owned()))
     }
 
     /// Names no cause, because everything that was tried left the mistake in place. That does not prove that it is the

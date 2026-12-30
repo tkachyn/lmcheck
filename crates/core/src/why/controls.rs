@@ -4,7 +4,7 @@
 //! tips it, because the request got shorter, or because something else on the server changed in the meantime.
 
 use super::investigation::{Investigation, advice};
-use super::mistake::Mistake;
+use super::mistake::{Mistake, is_tool};
 use super::parts::{self, FILLER, Length, Unit};
 use super::search::is_fewer;
 use super::{CauseKind, Trial};
@@ -12,6 +12,7 @@ use crate::Progress;
 use crate::engine::Chat;
 use crate::http::Failure;
 use crate::report::FixKind;
+use crate::session::is_rules;
 
 /// Letters of a conversation that a small model could find too long.
 const LONG: usize = 1000;
@@ -72,6 +73,35 @@ impl Investigation<'_> {
         );
     }
 
+    /// Whether the wrong words stand only in these lines of the instructions. Then the model can have them from nowhere else,
+    /// however undecided it is.
+    fn is_only_source(&self, found: &[Unit]) -> bool {
+        let Mistake::Contains(words) = &self.lab.mistake else { return false };
+        let is_line = |unit: &Unit| matches!(unit, Unit::Lines(index, ..) if self.chat.messages.get(*index).is_some_and(is_rules));
+        !is_tool(&self.chat, words)
+            && found.iter().all(is_line)
+            && parts::has_words(&self.chat, words)
+            && !parts::has_words(&parts::without(&self.chat, found), words)
+    }
+
+    fn blame_source(&mut self, found: &[Unit]) {
+        let names = parts::names(&self.chat, found);
+        self.result.quote = parts::quote(&self.chat, found);
+        self.conclude(
+            CauseKind::Conversation,
+            format!(
+                "What the model should not say stands only in {names}, so it has it from there. The model is undecided whether \
+                 to say it: other small changes in the conversation can make the difference as well."
+            ),
+            advice(
+                FixKind::Request,
+                "Take this text out if the app does not need it, or write there when the model may use it and when not.",
+                false,
+            ),
+        );
+        self.is_only_likely();
+    }
+
     /// Looks for another reason why the mistake goes away without a part than what the part says: the request got shorter, or
     /// the model is undecided. Then the part is only the first one that was tried.
     pub(super) fn find_reason(&mut self, found: &[Unit]) -> Result<Reason, Failure> {
@@ -101,6 +131,7 @@ impl Investigation<'_> {
         match (is_any_enough, is_filler_enough) {
             (Some(true), Some(false)) if letters >= SHORT => self.blame_length(is_long),
             (None, Some(false)) if is_long => self.blame_length(true),
+            (Some(true), _) if self.is_only_source(found) => self.blame_source(found),
             (Some(true), _) => self.blame_doubt("leaving out any small part of the conversation"),
             (_, Some(true)) => return Ok(Reason::Content),
             _ => {

@@ -41,6 +41,8 @@ pub struct FakeServer {
     pub stop_words: &'static [&'static str],
     /// What unusual settings for sampling do to the model, as words at the end of what it reads.
     pub quirk: &'static str,
+    /// The names of several models that a program in front of the server offers.
+    pub offers: &'static [&'static str],
     /// What is left of a text after the server has split it into tokens and put it together again.
     pub tokenizer: fn(&str) -> String,
     /// What the settings of a request do to the model, as words that it reads.
@@ -89,6 +91,7 @@ impl FakeServer {
             own_template: "ORIGINAL",
             stop_words: &[],
             quirk: "",
+            offers: &[],
             tokenizer: str::to_owned,
             settings: |_| String::new(),
             is_ollama: false,
@@ -175,6 +178,9 @@ impl FakeServer {
             return (500, json!({"error": {"message": error, "type": "api_error"}}));
         }
         match request.path.as_str() {
+            "/v1/models" if !self.offers.is_empty() => {
+                (200, json!({"data": self.offers.iter().map(|id| json!({"id": id})).collect::<Vec<_>>()}))
+            }
             path if self.is_other && path != "/v1/chat/completions" => (404, json!({"detail": "Not Found"})),
             "/props" => (
                 200,

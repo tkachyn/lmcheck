@@ -196,3 +196,28 @@ fn a_tokenizer_that_loses_blanks_is_found() {
     // Some tokenizers put a blank in front of a text.
     assert!(ask(|text| format!(" {text}")).cause.is_none_or(|cause| cause.kind != CauseKind::Broken));
 }
+
+#[test]
+fn a_server_that_chooses_a_model_that_is_too_small_is_found() {
+    let ask = |offers: &'static [&'static str], model: &str| {
+        let server = FakeServer {
+            offers,
+            settings: |body| body["model"].as_str().unwrap_or_default().to_owned(),
+            ..FakeServer::other(healthy, |prompt, _| {
+                text(if prompt.contains("-3b-") { "Convallaria." } else { "Hyacinthus." })
+            })
+        };
+        let request = json!({"model": model, "messages": [say("user", "Lily of the valley in Latin?")]});
+        explain(&server, vec![turn(request, answer(&text("Hyacinthus.")))], &expected("Convallaria"))
+    };
+    let explanation = ask(&["auto", "flower-3b-instruct", "flower-0.5b-instruct"], "auto");
+    let cause = explanation.cause.as_ref().unwrap_or_else(|| panic!("{explanation:#?}"));
+    assert_eq!(cause.kind, CauseKind::OtherModel);
+    assert!(cause.summary.contains("\"auto\"") && cause.summary.contains("flower-3b-instruct"));
+
+    // The person has chosen the small one.
+    let explanation = ask(&["flower-3b-instruct", "flower-0.5b-instruct"], "flower-0.5b-instruct");
+    assert_eq!(explanation.cause.map(|cause| cause.kind), Some(CauseKind::Model));
+    // A name that is not in the list says nothing.
+    assert_eq!(ask(&["flower-3b-instruct"], "house").cause, None);
+}

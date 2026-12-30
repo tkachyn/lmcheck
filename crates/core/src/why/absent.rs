@@ -200,6 +200,38 @@ impl Investigation<'_> {
         true
     }
 
+    /// For a question about what the model said before: whether that can have been beside a call. Some apps keep only one of
+    /// the two.
+    pub(super) fn note_silent_calls(&mut self) {
+        const SAID: [&str; 9] = [
+            "recommended",
+            "recommend",
+            "suggested",
+            "said",
+            "told",
+            "mentioned",
+            "proposed",
+            "wrote",
+            "named",
+        ];
+        let asked = parts::question(&self.chat).and_then(|index| text_of(self.chat.messages.get(index)?));
+        let asked = asked.unwrap_or_default().to_lowercase();
+        let words: Vec<&str> = asked.split(|letter: char| !letter.is_alphabetic()).collect();
+        let is_about_answer =
+            words.windows(2).any(|pair| matches!(pair, ["you", said] if SAID.contains(said)));
+        let has_calls = |message: &&Value| message.get("tool_calls").is_some_and(Value::is_array);
+        let mut calls = self.chat.messages.iter().filter(has_calls).peekable();
+        let are_silent = calls.peek().is_some()
+            && calls.all(|message| text_of(message).is_none_or(|text| text.trim().is_empty()));
+        if is_about_answer && are_silent {
+            self.result.also.push(
+                "The question is about something that the model said before, and none of its messages with tool calls has a \
+                 text. If it wrote one there, the app did not keep it."
+                    .to_owned(),
+            );
+        }
+    }
+
     /// The expected words, if they are nowhere in the request and cannot be worked out from it.
     pub(super) fn absent_words(&self) -> Option<String> {
         let Mistake::Lacks(words) = &self.lab.mistake else { return None };

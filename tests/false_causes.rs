@@ -588,6 +588,23 @@ fn a_result_without_data_cannot_lead_to_the_answer() {
 }
 
 #[test]
+fn a_question_about_an_earlier_answer_shows_where_it_can_be_gone() {
+    let server = FakeServer::llama_server(healthy, |_, _| text("I do not know."));
+    let explain_question = |question: &str| {
+        let mut request = with_result("What do you recommend?", "Nothing special.");
+        let messages = request["messages"].as_array_mut().unwrap();
+        messages.extend([say("assistant", "Done."), say("user", question)]);
+        explain(&server, vec![turn(request, answer(&text("I do not know.")))], &expected("45 seconds"))
+    };
+    let has_note = |explanation: &culp_core::Explanation| {
+        explanation.also.iter().any(|also| also.contains("did not keep it"))
+    };
+    let explanation = explain_question("How many seconds was it that you recommended?");
+    assert!(has_note(&explanation) && explanation.cause.is_none(), "{explanation:#?}");
+    assert!(!has_note(&explain_question("How many seconds are there?")));
+}
+
+#[test]
 fn an_app_that_sent_every_result_is_not_blamed_for_a_missing_one() {
     let server = FakeServer::llama_server(healthy, |_, _| text("At 12:10."));
     let explain_chat = |messages: Vec<Value>, tools: Vec<Value>| {

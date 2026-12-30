@@ -104,6 +104,8 @@ pub(crate) struct Investigation<'a> {
     pub(super) is_known_from_copy: bool,
     /// Whether this is only a short copy of the conversation that the search is about.
     pub(super) is_copy: bool,
+    /// A change that ended the mistake and is still being checked. Worth a note if the time ends before that.
+    pub(super) unchecked: Option<String>,
     /// Whether the form of the request and its thoughts were already tried without a result.
     pub(super) has_tried_form: bool,
     pub(super) result: &'a mut Explanation,
@@ -171,6 +173,7 @@ impl<'a> Investigation<'a> {
             outdated: Vec::new(),
             is_known_from_copy: false,
             is_copy: false,
+            unchecked: None,
             has_tried_form: false,
             result,
         })
@@ -183,7 +186,15 @@ impl<'a> Investigation<'a> {
 
     /// The same, and returns the last request that made the mistake rarer, and the changes that did not help at all.
     pub fn run_and_tell(mut self) -> Result<(Option<Chat>, BTreeSet<String>), Failure> {
-        self.find_cause()?;
+        if let Err(failure) = self.find_cause() {
+            if let Some(change) = self.unchecked.take().filter(|_| self.result.cause.is_none()) {
+                self.result.also.push(format!(
+                    "The mistake was gone with this change: \"{change}\". The search ended before culp could check \
+                     whether this is the reason."
+                ));
+            }
+            return Err(failure);
+        }
         self.mind_own_context();
         self.note_contradiction();
         self.note_details();
@@ -512,6 +523,7 @@ impl<'a> Investigation<'a> {
         // Useful even if the time ends before a cause is found.
         if !self.is_copy && self.absent_words().is_some() {
             self.rule_out(NOT_IN_REQUEST);
+            self.note_silent_calls();
         }
         if self.has_lost_data()
             || self.has_cut_result()

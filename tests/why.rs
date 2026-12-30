@@ -279,6 +279,26 @@ fn says_what_was_found_before_the_time_ran_out() {
 }
 
 #[test]
+fn names_a_change_that_helped_when_the_time_ends_before_it_is_checked() {
+    let model = |prompt: &str, _: u64| text(if prompt.contains("Say no.") { "No." } else { "Yes." });
+    let request = json!({"messages": [
+        {"role": "system", "content": "Be kind.\nSay no.\nBe quick."}, {"role": "user", "content": "Go"}]});
+    let question = Question { wrong: Some("No.".to_owned()), ..default_question() };
+    let mut notes = 0;
+    for max_answers in 8..60 {
+        let server = FakeServer { max_answers, ..FakeServer::llama_server(healthy, model) };
+        let explanation = ask(&server, request.clone(), &question);
+        let note = explanation.also.iter().find(|also| also.contains("before culp could check"));
+        if let Some(note) = note {
+            assert!(explanation.error.is_some() && explanation.cause.is_none(), "{explanation:#?}");
+            assert!(note.contains("line 2 of the system prompt"), "{note}");
+            notes += 1;
+        }
+    }
+    assert!(notes > 0);
+}
+
+#[test]
 fn the_wrong_answer_is_chosen_from_the_session() {
     let server = FakeServer::llama_server(healthy, |_, _| text("No."));
     let request = |tools: Value| json!({"messages": [{"role": "user", "content": "Go"}], "tools": tools});

@@ -512,13 +512,22 @@ impl Investigation<'_> {
             &mut found,
         )?;
         copy.is_copy = true;
-        let (helped, mut useless) = copy.run_and_tell()?;
+        let ended = copy.run_and_tell();
         for trial in &mut found.trials {
             if let Some(rest) = trial.change.strip_prefix("As your app sent it") {
                 trial.change = format!("The short copy as it is{rest}");
             }
         }
+        let own = self.result.trials.len();
         self.result.trials.append(&mut found.trials);
+        let (helped, mut useless) = match ended {
+            Ok(ended) => ended,
+            Err(failure) => {
+                // The time is over, so what was seen until then is all there is.
+                self.result.also.append(&mut found.also);
+                return Err(failure);
+            }
+        };
         let is_about_model = |kind: CauseKind| {
             matches!(kind, CauseKind::Chance | CauseKind::Model | CauseKind::OtherModel | CauseKind::Broken)
         };
@@ -537,9 +546,20 @@ impl Investigation<'_> {
         let short = turn.chat();
         let Some(whole) = carry_over(&short, &helped, &self.chat) else { return Ok(false) };
         let change = "The whole conversation with the same change";
+        let in_copy = self
+            .result
+            .trials
+            .iter()
+            .skip(own)
+            .rev()
+            .find(|trial| trial.mistakes == 0)
+            .map(|trial| &trial.change);
+        self.unchecked = in_copy.map(|change| format!("{change}, in a short copy of the conversation"));
         let after = self.lab.count(&whole, change)?;
         self.note(change, after);
-        if !is_fewer(self.lab.before, after) || !self.is_back()? {
+        let is_better = is_fewer(self.lab.before, after) && self.is_back()?;
+        self.unchecked = None;
+        if !is_better {
             return Ok(false);
         }
         self.result.cause = Some(cause);

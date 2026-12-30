@@ -10,6 +10,7 @@ use super::mistake::{Mistake, fits_exactly, is_tool};
 use super::orders::Order;
 use super::parts::{self, Definition, RuleKind, Unit};
 use super::search::{is_fewer, isolate, minimise};
+use super::short::is_long;
 use super::spoiled::share_of_thoughts;
 use super::suspects::{are_rows, suspects};
 use super::{CauseKind, Progress};
@@ -164,6 +165,10 @@ impl Investigation<'_> {
             found.sort_by_key(parts::position);
             return self.confirm_suspects(&found);
         }
+        if all.len() > 1 && is_long(&self.chat) {
+            // One of them alone hardly helps where all of them do not, and a server reads for minutes for each.
+            return Ok(false);
+        }
         for suspect in all.into_iter().take(ALONE) {
             if !self.seems_gone(std::slice::from_ref(&suspect))? {
                 continue;
@@ -279,9 +284,22 @@ impl Investigation<'_> {
         summary: String,
         fix: Fix,
     ) -> Result<bool, Failure> {
+        let is_reason = self.is_reason(found, kind, summary, fix)?;
+        self.unchecked = None;
+        Ok(is_reason)
+    }
+
+    fn is_reason(
+        &mut self,
+        found: &[Unit],
+        kind: CauseKind,
+        summary: String,
+        fix: Fix,
+    ) -> Result<bool, Failure> {
         self.say(Progress::Step("counting once more, to be sure"));
         let change = format!("Without {}", parts::names(&self.chat, found));
         let counts = self.lab.count(&parts::without(&self.chat, found), &change)?;
+        self.unchecked = (counts.0 == 0).then(|| change.clone());
         if !self.judge(change, counts)? {
             return Ok(false);
         }

@@ -270,7 +270,10 @@ impl Investigation<'_> {
             return Ok(false);
         }
         let counts = self.lab.count(chat, &change)?;
-        self.judge(change, counts)
+        self.unchecked = (counts.0 == 0).then(|| change.clone());
+        let is_better = self.judge(change, counts)?;
+        self.unchecked = None;
+        Ok(is_better)
     }
 
     /// Tries once more a change that there is a good reason for, if some answers with it were good. The harmless words at the

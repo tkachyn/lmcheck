@@ -103,38 +103,42 @@ checks do not catch them. These are the results of the first try, before anythin
 | 7 | 7 of 16, and 3 more in part | 1 | 5 | 1 of 6 |
 | 8 | 19 of 48, and 10 more in part | 10 | 9 | 3 of 15 |
 | 9 | 5 of 32, and 7 more in part | 5 | 15 | 0 of 12 |
+| 10 | 8 of 32, and 9 more in part | 3 | 12 | 0 of 12 |
 
-culp was extended after each set, so only a new set can be a test. The faults of sets 6 to 9 are rebuilt from reports
+culp was extended after each set, so only a new set can be a test. The faults of sets 6 to 10 are rebuilt from reports
 of users. In doubt, the worse result was counted.
 
-Sets 8 and 9 are the largest. 48 of their 80 faults were drawn at random from about 400 reports, without those that need
-a graphics card or images. The people who built the sets looked for the other 32 themselves. Faults of server versions
-that were not at hand were imitated. They show where culp is weak:
+In sets 8 to 10, about half of the faults were drawn at random from about 400 reports, without those that need a graphics
+card or images. The people who built the sets looked for the others themselves. Faults of server versions that were not
+at hand were imitated.
 
-| Faults of sets 8 and 9 | Cause found | In part | Wrong cause | Could not tell |
+After set 9, the search was built anew, because it depended too much on kinds of faults that it knew. Set 10 is the first
+test of that. Seven faults of new kinds were added to its 32, to see more of them. The tables below have all 39, and the
+results after 15 minutes on 4 processor cores without a graphics card:
+
+| Faults of set 10 | Cause found | In part | Wrong cause | Could not tell |
 | --- | --- | --- | --- | --- |
-| Of a kind that an earlier set had | 21 of 46 | 7 | 4 | 14 |
-| Of a new kind | 3 of 34 | 10 | 11 | 10 |
-| In requests below 3,000 tokens | 19 of 49 | 14 | 12 | 4 |
-| In long sessions, 10,000 to 14,000 tokens | 5 of 31 | 3 | 3 | 20 |
+| Of a kind that an earlier set had | 7 of 19 | 3 | 2 | 7 |
+| Of a new kind | 3 of 20 | 7 | 2 | 8 |
+| In requests below 3,000 tokens | 7 of 20 | 7 | 4 | 2 |
+| In long sessions, about 10,000 tokens | 3 of 19 | 3 | 0 | 13 |
 
-The machine had 4 processor cores and no graphics card, where reading a long prompt for the first time takes up to 5
-minutes. The long sessions were allowed 40 minutes in set 8 and 15 in set 9, and most of those that could not be told ran
-out of time. 9 of the 15 wrong results named no cause, but advised a larger model, which would not have helped. In 14
-more sessions the model was too weak for the task, and culp blamed nothing else in any of them.
+In sets 8 and 9, it was 3 of 34 for the new kinds, with 10 in part and 11 wrong.
 
-How much a result is worth depends on what it says first, or on `cause.level` in the JSON. These are all 121 sessions of
-both sets, also those in which nothing was wrong:
+2 of the 4 wrong results named no cause, but advised a larger model, which would not have helped. In 4 more sessions the
+model was too weak for the task, and culp blamed nothing else in any of them.
+
+The long sessions that ran out of time went on for up to an hour more. That found 2 of the 13 and 2 more in part, and
+gave 2 wrong results, so time is not the only reason why they are hard.
+
+How much a result is worth depends on what it says first, or on `cause.level` in the JSON. These are all 55 sessions of
+set 10, also those in which nothing was wrong:
 
 | Result | Count | Right | In part | Wrong or missed |
 | --- | --- | --- | --- | --- |
-| `likely`: it explains the mistake, but there can be other reasons | 30 | 16 | 12 | 2 |
-| `proven`: seen in what the server got or did | 18 | 8 | 3 | 7 |
-| No cause named | 49 | 37 | 2 | 10 |
-| Out of time, or not started | 24 | 1 | | 23 |
-
-4 of the 7 wrong ones with `proven` said that the model is unsure and happened to be wrong. culp calls that `likely`
-since set 8.
+| `proven`: seen in what the server got or did | 7 | 5 | 2 | 0 |
+| `likely`: it explains the mistake, but there can be other reasons | 12 | 5 | 5 | 2 |
+| No cause named, or out of time | 36 | 16 | 3 | 17 |
 
 ## Time
 

@@ -76,20 +76,19 @@ the settings and the counts, but nothing of the conversation. [An example](docs/
 
 ## How often is it right?
 
-Not often enough yet. It was tested on 121 recorded sessions that it had never seen: 80 with a fault rebuilt from what
-users had reported, 14 in which the model was too weak for its task, and 27 without a mistake. What culp says first
-shows how much the result is worth:
+It misses more than it finds, but it seldom names a wrong cause. The last test had 55 recorded sessions that culp had
+never seen: 39 with a fault rebuilt from what users had reported, 4 in which the model was too weak for its task, and 12
+without a mistake. What culp says first shows how much the result is worth:
 
 | culp says | How often | Right | Partly right | Wrong |
 | --- | --- | --- | --- | --- |
-| Likely: it explains the mistake, but there can be other reasons | 30 | 16 | 12 | 2 |
-| Why: seen, such as a text that never reached the model | 18 | 8 | 3 | 7, of them 3 where nothing was wrong |
-| No cause, or out of time | 73 | 38, there was no fault to find | 2 | 33, a fault was missed |
+| Why: seen, such as a text that never reached the model | 7 | 5 | 2 | 0 |
+| Likely: it explains the mistake, but there can be other reasons | 12 | 5 | 5 | 2 |
+| No cause, or out of time | 36 | 16, there was no fault to find | 3 | 17, a fault was missed |
 
-So it found 24 of the 80 faults, and 17 more in part. "Partly right" means the right place without the exact reason. Of
-the kinds of faults that an earlier test had, it found 21 of 46, of new kinds only 3 of 34. In sessions with over
-10,000 tokens it found 5 of 31, because without a graphics card most ran out of time. [The method, all results, and
-what it cannot do](docs/how-it-works.md)
+So it found 10 of the 39 faults, and 10 more in part, which means the right place without the exact reason. In sessions
+with over 10,000 tokens it found 3 of 19, because most ran out of the 15 minutes on a computer without a graphics card.
+It raised no false alarm. [The method, all results, and what it cannot do](docs/how-it-works.md)
 
 ## What it finds
 

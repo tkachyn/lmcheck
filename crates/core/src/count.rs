@@ -56,7 +56,7 @@ impl<'a> Counter<'a> {
         chat: &Chat,
         count: Count<'a>,
         gone: &dyn Fn(&Part) -> bool,
-        unclear: &dyn Fn(&Part) -> bool,
+        unclear: Option<&dyn Fn(&Part) -> bool>,
         size: &Count,
     ) -> Result<Option<Self>, Failure> {
         let parts = all_parts(chat);
@@ -78,10 +78,14 @@ impl<'a> Counter<'a> {
         if counter.added(chat, &judged, &|chat| chat.clone())? != Some(0) {
             return Ok(None);
         }
-        let fate = |part: &Part| match (gone(part), unclear(part)) {
-            (true, _) => Fate::Lost,
-            (_, true) => Fate::Unclear,
-            _ => Fate::Arrived,
+        // Their length does not say so if they are only a guess. Then the texts can also be there without their ends.
+        if unclear.is_some() && !counter.is_nowhere(chat, &judged)? {
+            return Ok(None);
+        }
+        let fate = |part: &Part| match gone(part) {
+            true => Fate::Lost,
+            false if unclear.is_some_and(|unclear| unclear(part)) => Fate::Unclear,
+            false => Fate::Arrived,
         };
         counter.known = Some(
             parts.into_iter().map(|part| (fate(&part), part)).map(|(fate, part)| (part, fate)).collect(),

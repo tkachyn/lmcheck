@@ -241,19 +241,17 @@ impl Investigation<'_> {
             && parts.any(|part| part.chars().count() >= SHORTEST && !parts::has_part(&self.chat, part))
     }
 
-    /// Whether the model cannot know the expected name, neither from the request nor by itself.
+    /// Whether the model cannot know the expected name, neither from the request nor by itself. Rules can keep it from saying
+    /// what it knows.
     pub(super) fn cannot_know(&mut self) -> Result<bool, Failure> {
         if !self.is_unknown_name {
             return Ok(false);
         }
         if self.knows_name.is_none() {
-            let question = parts::question(&self.chat).and_then(|index| self.chat.messages.get(index));
             let mut alone = self.chat.clone();
-            alone.messages = question.into_iter().cloned().collect();
-            self.knows_name = Some(
-                alone.messages.is_empty()
-                    || self.lab.may_help(&alone, "With nothing but the question and the tools")?,
-            );
+            alone.messages.retain(|message| !is_rules(message));
+            self.knows_name =
+                Some(alone.messages.is_empty() || self.lab.may_help(&alone, "Without the system prompt")?);
         }
         Ok(self.knows_name == Some(false))
     }
@@ -360,7 +358,11 @@ fn takes_entries(answer: &str, list: &str) -> bool {
     let lines: Vec<&str> = list.trim_end().lines().rev().take_while(|line| !line.trim().is_empty()).collect();
     let first = |line: &&str| {
         let line = line.trim_start_matches(|letter: char| !letter.is_alphanumeric());
-        line.split(is_end).next().map(str::to_owned).filter(|name| name.chars().count() > 2)
+        let name = line.split(is_end).next().filter(|name| name.chars().count() > 2)?;
+        // The first word of a sentence is no entry.
+        let is_entry =
+            is_code(name) || line.trim() == name || line.get(name.len()..)?.starts_with(['/', '\\']);
+        is_entry.then(|| name.to_owned())
     };
     let entries: BTreeSet<String> = lines.iter().filter_map(first).collect();
     lines.len() >= FEWEST_LINES
@@ -699,7 +701,7 @@ fn length_of_form(text: &str, words: &[char]) -> Option<usize> {
 mod tests {
     use serde_json::json;
 
-    use super::{entries_like, is_same_kind, mark_in, other_form, sign_of_loss, third_value};
+    use super::{entries_like, is_same_kind, mark_in, other_form, sign_of_loss, takes_entries, third_value};
     use crate::engine::Chat;
 
     #[test]
@@ -708,6 +710,15 @@ mod tests {
         assert_eq!(entries_like(list, "docs"), "docs/b.rs\ndocs/c/d.rs\ndocs/f.rs");
         assert_eq!(entries_like(list, "docs/x.md"), "docs/x.md");
         assert_eq!(entries_like("- one\n- two\n- three", "four"), "- four");
+    }
+
+    #[test]
+    fn an_answer_from_a_list_is_told_from_one_that_begins_like_a_sentence() {
+        assert!(takes_entries("It has admin and docs.", "Files:\n\nadmin/a.ts\nadmin/b.ts\ndocs/c.md\n"));
+        assert!(takes_entries("Only stock-api.", "- stock-api\n- admin\n- docs"));
+        let prose = "The file has a function.\nThis one has none.\nThe rest is short.";
+        assert!(!takes_entries("The function is parse.", prose));
+        assert!(!takes_entries("It has admin.", "admin/a.ts"));
     }
 
     #[test]

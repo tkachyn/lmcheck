@@ -48,14 +48,19 @@ impl Gone {
 
 /// The parts that are as long as what is missing from a prompt that would have `all` tokens. `size` counts prompts without
 /// the model. Several can have the same length by chance. Nothing if there are too many of them to tell them apart.
-pub(super) fn find(size: &Count, chat: &Chat, all: u64, missing: u64) -> Result<Vec<Gone>, Failure> {
+pub(super) fn find(
+    size: &Count,
+    weights: &Weights,
+    chat: &Chat,
+    all: u64,
+    missing: u64,
+) -> Result<Vec<Gone>, Failure> {
     /// Each one that is not missing costs time, because the server reads the conversation again.
     const FEW: usize = 3;
     /// Requests that are counted at most.
     const MOST: usize = 60;
     let mut found = Vec::new();
-    let weights = Weights::of(size, chat, all)?;
-    for gone in guesses(chat, &weights, missing).into_iter().take(MOST) {
+    for gone in guesses(chat, weights, missing).into_iter().take(MOST) {
         if size(&gone.apply(chat))? == all.checked_sub(missing) {
             found.push(gone);
         }
@@ -64,13 +69,13 @@ pub(super) fn find(size: &Count, chat: &Chat, all: u64, missing: u64) -> Result<
 }
 
 /// About how many tokens each message and each tool adds to the prompt.
-struct Weights {
+pub(super) struct Weights {
     messages: Vec<u64>,
     tools: Vec<u64>,
 }
 
 impl Weights {
-    fn of(size: &Count, chat: &Chat, all: u64) -> Result<Self, Failure> {
+    pub fn of(size: &Count, chat: &Chat, all: u64) -> Result<Self, Failure> {
         let letters = |value: &Value| value.to_string().len() as u64;
         let sum: u64 = chat.messages.iter().chain(&chat.tools).map(letters).sum();
         // The same number of letters is more tokens in a table than in a sentence, so this is only for a part that the
@@ -94,14 +99,14 @@ impl Weights {
 
 /// What programs leave out of long conversations, if they put something else in its place, so that no part is as long as what
 /// is missing. The last part of each guess is not in it, because nobody can tell whether it is gone as well.
-pub(super) fn likely(size: &Count, chat: &Chat, all: u64, missing: u64) -> Result<Vec<Gone>, Failure> {
+pub(super) fn likely(weights: &Weights, chat: &Chat, all: u64, missing: u64) -> Vec<Gone> {
     /// Tokens. Less than that, or only a small part of the conversation, can be anything.
     const FEWEST: u64 = 300;
     const PART: u64 = 8;
     if missing < FEWEST || missing * PART < all {
-        return Ok(Vec::new());
+        return Vec::new();
     }
-    let weights = Weights::of(size, chat, all)?.messages;
+    let weights = &weights.messages;
     let last = chat.messages.len().saturating_sub(1);
     let kind = |wanted: &dyn Fn(&Value) -> bool| -> Vec<usize> {
         let messages = chat.messages.iter().enumerate().take(last);
@@ -129,7 +134,7 @@ pub(super) fn likely(size: &Count, chat: &Chat, all: u64, missing: u64) -> Resul
             guesses.push(gone);
         }
     }
-    Ok(guesses)
+    guesses
 }
 
 /// Parts that are about as long as what is missing: everything of one kind, or some that stand together.
@@ -184,7 +189,7 @@ fn guesses(chat: &Chat, weights: &Weights, missing: u64) -> Vec<Gone> {
 mod tests {
     use serde_json::json;
 
-    use super::{Gone, find, likely};
+    use super::{Gone, Weights, find, likely};
     use crate::account::Fate;
     use crate::count::{Count, Counter};
     use crate::engine::Chat;
@@ -206,6 +211,10 @@ mod tests {
         Box::new(|chat| Ok(Some(words(chat))))
     }
 
+    fn found(chat: &Chat, all: u64, missing: u64) -> Vec<Gone> {
+        find(&size(), &Weights::of(&size(), chat, all).unwrap(), chat, all, missing).unwrap()
+    }
+
     /// What arrives if a program drops the messages from the fourth to the seventh.
     fn arrives(chat: &Chat) -> u64 {
         let gone = Gone { messages: vec![3, 4, 5, 6], tools: Vec::new() };
@@ -216,12 +225,11 @@ mod tests {
     fn finds_the_messages_by_their_length() {
         let chat = chat();
         let (all, got) = (words(&chat), arrives(&chat));
-        let gone = find(&size(), &chat, all, all - got).unwrap().remove(0);
+        let gone = found(&chat, all, all - got).remove(0);
         assert_eq!(gone, Gone { messages: vec![3, 4, 5, 6], tools: Vec::new() });
         let count: Count = Box::new(|chat| Ok(Some(arrives(chat))));
-        let counter = Counter::with_missing(&chat, count, &|part| gone.has(part), &|_| false, &size())
-            .unwrap()
-            .unwrap();
+        let counter =
+            Counter::with_missing(&chat, count, &|part| gone.has(part), None, &size()).unwrap().unwrap();
         for (part, fate) in counter.account(&chat).unwrap().unwrap() {
             let is_gone = part.message().is_some_and(|message| (3..7).contains(&message));
             assert_eq!(fate, if is_gone { Fate::Lost } else { Fate::Arrived });
@@ -240,7 +248,7 @@ mod tests {
         let gone = Gone { messages: (18..27).collect(), tools: Vec::new() };
         let all = words(&chat);
         let missing = all - words(&gone.apply(&chat));
-        assert!(find(&size(), &chat, all, missing).unwrap().contains(&gone));
+        assert!(found(&chat, all, missing).contains(&gone));
     }
 
     #[test]
@@ -250,7 +258,7 @@ mod tests {
             message["content"] = json!("the same words every time");
         }
         let all = words(&chat);
-        assert_eq!(find(&size(), &chat, all, words(&chat) / 12).unwrap(), []);
+        assert_eq!(found(&chat, all, words(&chat) / 12), []);
     }
 
     /// A program can also write how much it has left out.
@@ -267,12 +275,12 @@ mod tests {
                 words(&gone.apply(chat)) + 9
             };
             let missing = all - count(&chat);
-            assert_eq!(find(&size(), &chat, all, missing).unwrap(), [], "{gone:?}");
-            let guesses = likely(&size(), &chat, all, missing).unwrap();
+            assert_eq!(found(&chat, all, missing), [], "{gone:?}");
+            let guesses = likely(&Weights::of(&size(), &chat, all).unwrap(), &chat, all, missing);
             let is_lost = |guess: &&Gone| {
                 let count: Count = Box::new(|chat| Ok(Some(count(chat))));
                 let has = |part: &_| guess.has(part);
-                Counter::with_missing(&chat, count, &has, &|_| false, &size()).unwrap().is_some()
+                Counter::with_missing(&chat, count, &has, Some(&|_| false), &size()).unwrap().is_some()
             };
             let found = guesses.iter().find(is_lost).unwrap();
             assert!(found.messages.iter().all(|message| gone.contains(message)), "{gone:?} {found:?}");
@@ -280,10 +288,33 @@ mod tests {
         }
     }
 
+    /// The beginnings of long results are still there.
+    #[test]
+    fn results_that_are_cut_are_not_gone() {
+        let role = |index| ["user", "assistant", "tool"][index % 3];
+        let text = |index: usize| "word ".repeat(if index % 3 == 2 { 400 } else { 30 });
+        let messages = (0..18).map(|index| json!({"role": role(index), "content": text(index)})).collect();
+        let chat = Chat { messages, ..Chat::default() };
+        let arrives = |chat: &Chat| {
+            let cut = chat.messages.iter().map(|message| {
+                let text = message["content"].as_str().unwrap();
+                text.split_whitespace().take(100).count() as u64 + 2
+            });
+            cut.sum::<u64>()
+        };
+        let all = words(&chat);
+        for guess in likely(&Weights::of(&size(), &chat, all).unwrap(), &chat, all, all - arrives(&chat)) {
+            let count: Count = Box::new(|chat| Ok(Some(arrives(chat))));
+            let has = |part: &_| guess.has(part);
+            let counter = Counter::with_missing(&chat, count, &has, Some(&|_| false), &size()).unwrap();
+            assert!(counter.is_none(), "{guess:?}");
+        }
+    }
+
     #[test]
     fn a_length_that_no_part_has_says_nothing() {
         let chat = chat();
-        assert_eq!(find(&size(), &chat, words(&chat), 7).unwrap(), []);
+        assert_eq!(found(&chat, words(&chat), 7), []);
     }
 
     /// Another part can have the same length by chance. Then the prompt gets longer with it.
@@ -293,9 +324,7 @@ mod tests {
         let gone = Gone { messages: vec![8], tools: Vec::new() };
         let count: Count = Box::new(|chat| Ok(Some(arrives(chat))));
         assert!(
-            Counter::with_missing(&chat, count, &|part| gone.has(part), &|_| false, &size())
-                .unwrap()
-                .is_none()
+            Counter::with_missing(&chat, count, &|part| gone.has(part), None, &size()).unwrap().is_none()
         );
     }
 }

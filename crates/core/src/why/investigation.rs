@@ -1523,6 +1523,11 @@ impl<'a> Investigation<'a> {
     fn deliver_by_hand(&mut self, losses: &Losses) -> Result<bool, Failure> {
         // An experiment would only cost time where the server reads for minutes.
         if is_long(&self.chat) && self.is_expected_in(losses) {
+            self.is_only_likely();
+            self.result.also.push(
+                "The missing text was not tried in another place, because the conversation is long."
+                    .to_owned(),
+            );
             return Ok(true);
         }
         if let Some(chat) = into_last_message(&self.chat, &losses.texts(&self.chat)) {

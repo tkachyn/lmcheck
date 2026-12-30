@@ -976,10 +976,12 @@ fn a_tool_that_is_only_named_in_a_list_of_tools_is_missed() {
     assert!(summary.starts_with("A tool is missing."), "{summary}");
     assert!(explanation.fix.unwrap().summary.contains("only names it"));
 
-    // A list of something else.
-    let explanation = explain_with(&format!("Be kind.\n## Reports of last week\n\n{list}"));
-    let summary = explanation.cause.map(|cause| cause.summary).unwrap_or_default();
-    assert!(!summary.contains("A tool is missing"), "{summary}");
+    // Lists of something else.
+    for title in ["Reports of last week", "Command line tools", "Skills that you load with the tool skill"] {
+        let explanation = explain_with(&format!("Use the tools.\nBe kind.\n## {title}\n\n{list}"));
+        let summary = explanation.cause.map(|cause| cause.summary).unwrap_or_default();
+        assert!(!summary.contains("A tool is missing"), "{title}: {summary}");
+    }
 }
 
 /// With or without a tool, both can be fine. That a model does not always choose the same is no mistake.

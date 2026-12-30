@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value, json};
 
 use super::mistake::{Mistake, known_call};
+use super::names::is_code;
 use crate::engine::{Chat, OwnSetting};
 use crate::options::tool_name;
 use crate::session::{is_rules, role, text_of};
@@ -245,16 +246,22 @@ pub(crate) fn listed_tool(chat: &Chat, name: &str) -> Option<String> {
         start.strip_prefix(name).is_some_and(|rest| !rest.starts_with(is_word))
     };
     let at = lines.iter().position(is_point)?;
-    // The nearest heading or sentence above the list says what is in it.
-    let above = lines.get(at.saturating_sub(ABOVE)..at)?.iter().rev();
-    let is_first = |line: &&&str| !line.starts_with(|letter: char| "-*+|`".contains(letter));
-    let mut titles = above.filter(is_first).take_while(|line| !line.starts_with("```"));
-    let is_about_tools = |line: &&str| {
-        let line = line.to_lowercase();
-        let mut words = line.split(|letter: char| !letter.is_alphanumeric());
-        words.any(|word| word == "tool" || word == "tools")
+    /// What is not called like the tools of a request, but by another tool or in a command.
+    const OTHERS: [&str; 9] =
+        ["command", "commands", "cli", "installed", "skill", "skills", "agent", "agents", "subagents"];
+    // The nearest heading and the sentence under it say what is in the list.
+    let is_title = |line: &&&str| {
+        let is_marked = line.starts_with(|letter: char| "-*+|`".contains(letter));
+        let first = line.split(|letter: char| letter == ':' || letter.is_whitespace()).next();
+        !is_marked && !first.is_some_and(is_code)
     };
-    titles.any(is_about_tools).then(|| lines.get(at).map(|line| (*line).to_owned()))?
+    let above = lines.get(at.saturating_sub(ABOVE)..at)?.iter().rev();
+    let titles: Vec<&str> = above.filter(is_title).take(2).copied().collect();
+    let title = titles.join(" ").to_lowercase();
+    let mut words = title.split(|letter: char| !letter.is_alphanumeric());
+    let is_about_tools = words.clone().any(|word| word == "tool" || word == "tools")
+        && !words.any(|word| OTHERS.contains(&word));
+    is_about_tools.then(|| lines.get(at).map(|line| (*line).to_owned()))?
 }
 
 /// The request with a tool of this name, if the system prompt says that there is one and no other tool mentions it.

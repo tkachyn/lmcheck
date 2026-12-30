@@ -122,16 +122,17 @@ fn missing_by_length<'a>(
     });
     let Some(all) = size(chat)? else { return Ok(None) };
     let missing = added.unsigned_abs();
+    let weights = shortfall::Weights::of(&size, chat, all)?;
     // Several can have the same length, but only what is missing can get longer without a longer prompt.
-    for gone in shortfall::find(&size, chat, all, missing)? {
-        let counter = Counter::with_missing(chat, count(), &|part| gone.has(part), &|_| false, &size)?;
+    for gone in shortfall::find(&size, &weights, chat, all, missing)? {
+        let counter = Counter::with_missing(chat, count(), &|part| gone.has(part), None, &size)?;
         if counter.is_some() {
             return Ok(counter);
         }
     }
-    for gone in shortfall::likely(&size, chat, all, missing)? {
+    for gone in shortfall::likely(&weights, chat, all, missing) {
         let is_beside = |part: &Part| gone.is_beside(part);
-        let counter = Counter::with_missing(chat, count(), &|part| gone.has(part), &is_beside, &size)?;
+        let counter = Counter::with_missing(chat, count(), &|part| gone.has(part), Some(&is_beside), &size)?;
         if counter.is_some() {
             return Ok(counter);
         }
@@ -355,6 +356,12 @@ impl<'a> Losses<'a> {
         self.lost.iter().filter_map(|index| self.account.get(*index)).map(|(part, _)| part)
     }
 
+    /// Whether a text of this message got to the model.
+    fn has_arrived_text(&self, message: usize) -> bool {
+        let is_text = |part: &Part| part.message() == Some(message) && part.is_said();
+        self.account.iter().any(|(part, fate)| is_text(part) && *fate != Fate::Lost)
+    }
+
     /// Positions of tools of which nothing arrived.
     pub fn lost_tools(&self) -> Vec<usize> {
         let is_lost = |tool: usize| {
@@ -404,6 +411,7 @@ impl<'a> Losses<'a> {
         let mut together: Vec<usize> = messages.iter().chain(&calls).copied().collect();
         together.sort_unstable();
         if !messages.is_empty()
+            && calls.iter().all(|call| !self.has_arrived_text(*call))
             && together.windows(2).all(|pair| matches!(pair, [one, next] if one + 1 == *next))
         {
             messages = together;

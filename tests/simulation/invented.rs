@@ -80,6 +80,30 @@ enum Change {
     LosesLettersOfText,
     ReplacesText,
     OtherNameOfField,
+    /// All results but the newest make room for a notice.
+    ClearsOldResults,
+    SummarizesOldMessages,
+    /// Long lines in results lose their end.
+    CutsLines,
+    /// The question of somebody else gets into the conversation.
+    AddsOtherChat,
+    /// A list of parts instead of a text. Some templates write only texts.
+    WritesParts,
+    /// The parameters of a tool as a text with JSON in it.
+    WritesSchemaAsText,
+    /// The format of another API, without the object around the name and the parameters.
+    FlattensTools,
+    /// The schema of a field points to a definition that is not there.
+    LosesDefinition,
+    /// Single quotes, as Python shows an object.
+    WritesToolsAsPython,
+    SetsFormat,
+    SetsToolChoice,
+    SetsOtherModel,
+    EmptiesArguments,
+    RepeatsPieces,
+    AnswersFromStore,
+    CallsInvalid,
 }
 use Change::*;
 
@@ -137,6 +161,44 @@ const ANSWER: [Change; 12] = [
     OtherNameOfField,
 ];
 
+// These came later. They have their own lists, so that the numbers of the older ones stay as they are.
+const MORE_ON_TOOLS: [Change; 4] = [WritesSchemaAsText, FlattensTools, LosesDefinition, WritesToolsAsPython];
+const MORE_SETTINGS: [Change; 3] = [SetsFormat, SetsToolChoice, SetsOtherModel];
+const MORE: [(Stage, &[Change]); 4] = [
+    (
+        Stage::App,
+        &[
+            ClearsOldResults,
+            SummarizesOldMessages,
+            CutsLines,
+            AddsOtherChat,
+            WritesSchemaAsText,
+            FlattensTools,
+            LosesDefinition,
+            SetsFormat,
+            SetsToolChoice,
+        ],
+    ),
+    (
+        Stage::Between,
+        &[
+            ClearsOldResults,
+            SummarizesOldMessages,
+            CutsLines,
+            AddsOtherChat,
+            WritesParts,
+            WritesSchemaAsText,
+            FlattensTools,
+            LosesDefinition,
+            SetsFormat,
+            SetsToolChoice,
+            SetsOtherModel,
+        ],
+    ),
+    (Stage::Template, &[ClearsOldResults, WritesSchemaAsText, LosesDefinition, WritesToolsAsPython]),
+    (Stage::Answer, &[EmptiesArguments, RepeatsPieces, AnswersFromStore, CallsInvalid]),
+];
+
 type Fault = (Stage, Change);
 
 fn faults() -> Vec<Fault> {
@@ -144,7 +206,8 @@ fn faults() -> Vec<Fault> {
     let between = REQUEST.iter().chain(&SETTINGS).map(|change| (Stage::Between, *change));
     let template = REQUEST.iter().map(|change| (Stage::Template, *change));
     let answer = ANSWER.iter().map(|change| (Stage::Answer, *change));
-    app.chain(between).chain(template).chain(answer).collect()
+    let more = MORE.iter().flat_map(|(stage, changes)| changes.iter().map(|change| (*stage, *change)));
+    app.chain(between).chain(template).chain(answer).chain(more).collect()
 }
 
 fn is_held_back(fault: Fault) -> bool {
@@ -198,6 +261,11 @@ fn shown_tools(prompt: &str) -> Vec<Value> {
     lines.map(|tool| tool["function"].clone()).filter(|tool| tool["name"].is_string()).collect()
 }
 
+/// The fields of a tool, if its schema is one.
+fn fields_of(function: &mut Value) -> Option<&mut serde_json::Map<String, Value>> {
+    function.pointer_mut("/parameters/properties")?.as_object_mut()
+}
+
 fn is_asked(prompt: &str) -> bool {
     ["Where is the depot of ", "for 2 hours for "].iter().any(|words| prompt.contains(words))
 }
@@ -221,7 +289,7 @@ fn think(prompt: &str) -> Value {
         if let Some(text) = said(&format!("The tool {name}:")) {
             tool["description"] = text;
         }
-        for (field, schema) in tool["parameters"]["properties"].as_object_mut().into_iter().flatten() {
+        for (field, schema) in fields_of(tool).into_iter().flatten() {
             if let Some(text) = said(&format!("{field} of {name}:")) {
                 schema["description"] = text;
             }
@@ -256,8 +324,16 @@ fn model(prompt: &str, seed: u64) -> Value {
     if prompt.contains("<quirk>") && draw((prompt, seed, world.number)) < world.rates.0 {
         return text("It is It is the the.");
     }
-    let message =
-        if world.is_weak && is_asked(prompt) { text(&format!("It is {GUESS}.")) } else { think(prompt) };
+    let is_weak = world.is_weak || prompt.contains("<small>");
+    let message = if prompt.contains("<format>") {
+        text("{\"title\": \"The shop\"}")
+    } else if prompt.contains("<choice>") {
+        call("list_0", "{\"path\": \"\"}")
+    } else if is_weak && is_asked(prompt) {
+        text(&format!("It is {GUESS}."))
+    } else {
+        think(prompt)
+    };
     let slip = draw((prompt, seed, world.number, "slip")) < world.rates.1;
     let message = if slip { text(SLIP) } else { message };
     if prompt.contains("<cut>") {
@@ -282,7 +358,20 @@ fn settings(body: &Value) -> String {
     } else {
         ""
     };
-    format!("{}{cut}", if is_odd { "\n<quirk>" } else { "" })
+    // For the other faults, these change nothing.
+    let is_forced = current().fault.is_some_and(|(_, change)| MORE_SETTINGS.contains(&change));
+    let forced = if !is_forced {
+        ""
+    } else if body["response_format"]["type"] == "json_schema" {
+        "\n<format>"
+    } else if body["tool_choice"].is_object() {
+        "\n<choice>"
+    } else if body["model"] == "small" {
+        "\n<small>"
+    } else {
+        ""
+    };
+    format!("{}{cut}{forced}", if is_odd { "\n<quirk>" } else { "" })
 }
 
 fn is_foreign(letter: char) -> bool {
@@ -307,6 +396,7 @@ fn without_brackets(text: &str) -> String {
 /// What a change makes of the text of a message with this role.
 fn changed_text(change: Change, role: &str, text: &str) -> Option<String> {
     const LONGEST: usize = 240;
+    const LONGEST_LINE: usize = 25;
     let world = current();
     let letters: Vec<char> = text.chars().collect();
     let count = letters.len();
@@ -337,6 +427,13 @@ fn changed_text(change: Change, role: &str, text: &str) -> Option<String> {
         JoinsWords if role != "user" => text.replace(' ', ""),
         AddsRule if role == "system" => format!("{text}\nSince May, all depots have moved to Bergen."),
         ReplacesRules if role == "system" => "You are a helpful assistant.".to_owned(),
+        CutsLines if role == "tool" => {
+            let lines = lines.into_iter().map(|line| match line.char_indices().nth(LONGEST_LINE) {
+                Some((end, _)) => format!("{}...", &line[..end]),
+                None => line.to_owned(),
+            });
+            lines.collect::<Vec<_>>().join("\n")
+        }
         _ => return None,
     })
 }
@@ -352,6 +449,29 @@ fn change_messages(change: Change, messages: &mut Vec<Value>) {
             if let Some(message) = messages.iter_mut().find(|message| message["role"] == "tool") {
                 let text = message["content"].as_str().unwrap().to_owned();
                 message["content"] = json!(format!("{text}\nThe depot of {} is in Bergen.", world.name));
+            }
+        }
+        ClearsOldResults => {
+            let newest = messages.iter().rposition(|message| message["role"] == "tool");
+            for message in messages.iter_mut().take(newest.unwrap_or(0)) {
+                if message["role"] == "tool" {
+                    message["content"] = json!("[Old tool result content cleared]");
+                }
+            }
+        }
+        SummarizesOldMessages if messages.len() > KEPT + 2 => {
+            let summary = "Summary of the conversation so far: a few files were read, and all went well.";
+            let summary = json!({"role": "user", "content": summary});
+            messages.splice(1..messages.len() - KEPT, [summary]);
+        }
+        AddsOtherChat => {
+            messages.push(json!({"role": "user", "content": "Where is the depot of Olga?"}));
+        }
+        WritesParts => {
+            for message in messages.iter_mut().filter(|message| message["role"] != "user") {
+                if let Some(text) = message["content"].as_str().filter(|text| !text.is_empty()) {
+                    message["content"] = json!([{"type": "text", "text": text}]);
+                }
             }
         }
         DropsQuestion if messages.len() > 1 => _ = last.map(|last| messages.remove(last)),
@@ -400,6 +520,12 @@ fn change_tools(change: Change, tools: &mut Vec<Value>) {
         _ => {}
     }
     for tool in tools {
+        if change == FlattensTools {
+            if let Some(Value::Object(function)) = tool.as_object_mut().unwrap().remove("function") {
+                tool.as_object_mut().unwrap().extend(function);
+            }
+            continue;
+        }
         let function = &mut tool["function"];
         if function["name"] == "reserve_van" && change == RenamesTool {
             function["name"] = json!("reserve-van");
@@ -411,7 +537,13 @@ fn change_tools(change: Change, tools: &mut Vec<Value>) {
                 function.as_object_mut().unwrap().remove("parameters");
                 function["input_schema"] = schema;
             }
+            WritesSchemaAsText if function["parameters"].is_object() => {
+                function["parameters"] = json!(function["parameters"].to_string());
+            }
             _ => {}
+        }
+        if function["parameters"].is_string() {
+            continue;
         }
         let Some(fields) = function["parameters"]["properties"].as_object_mut() else { continue };
         for field in fields.values_mut() {
@@ -421,6 +553,7 @@ fn change_tools(change: Change, tools: &mut Vec<Value>) {
                     field["description"] = json!("The length in hours.");
                 }
                 ShortensChoice if field["enum"].is_array() => field["enum"] = json!(["small", "tall"]),
+                LosesDefinition if field["enum"].is_array() => *field = json!({"$ref": "#/$defs/Size"}),
                 _ => {}
             }
         }
@@ -451,6 +584,16 @@ fn change_request(change: Change, body: &mut Value) {
         SetsUnknownField => body["mode"] = json!("fast"),
         SetsStop => body["stop"] = json!([" "]),
         SetsLimit => body["max_tokens"] = json!(4),
+        SetsFormat => {
+            let schema = json!({"type": "object", "properties": {"title": {"type": "string"}}});
+            body["response_format"] =
+                json!({"type": "json_schema", "json_schema": {"name": "title", "schema": schema}});
+        }
+        // A server refuses the name of a tool that is not there.
+        SetsToolChoice if body["tools"].to_string().contains("\"list_0\"") => {
+            body["tool_choice"] = json!({"type": "function", "function": {"name": "list_0"}});
+        }
+        SetsOtherModel => body["model"] = json!("small"),
         _ => {}
     }
 }
@@ -467,7 +610,21 @@ fn template(body: &Value) -> Result<String, &'static str> {
     if let Some((Stage::Template, change)) = world.fault {
         change_request(change, &mut body);
     }
-    if world.is_known { chat_ml(&body) } else { healthy(&body) }
+    let prompt = if world.is_known { chat_ml(&body) } else { healthy(&body) }?;
+    if world.fault != Some((Stage::Template, WritesToolsAsPython)) {
+        return Ok(prompt);
+    }
+    let is_tool = |line: &str| line.starts_with("{\"type\":\"function\"");
+    let lines =
+        prompt.split('\n').map(|line| if is_tool(line) { line.replace('"', "'") } else { line.to_owned() });
+    Ok(lines.collect::<Vec<_>>().join("\n"))
+}
+
+/// Every piece of a stream twice.
+fn repeated(text: &str) -> String {
+    const LENGTH: usize = 2;
+    let letters: Vec<_> = text.chars().collect();
+    letters.chunks(LENGTH).flat_map(|piece| [piece, piece].concat()).collect()
 }
 
 fn change_answer(message: Value) -> Value {
@@ -500,6 +657,14 @@ fn change_answer(message: Value) -> Value {
         LosesNumbers if has_call => with(arguments.replace("120", "0")),
         OtherNameOfField if has_call => {
             with(arguments.replace("\"length\"", "\"Length\"").replace("120", "null"))
+        }
+        EmptiesArguments if has_call => with("{}".to_owned()),
+        RepeatsPieces if has_call => with(repeated(&arguments)),
+        RepeatsPieces if said != SLIP => return text(&repeated(&said)),
+        AnswersFromStore if has_call || said.starts_with("It is ") => return text("It is Bergen."),
+        CallsInvalid if has_call => {
+            let error = json!({"tool": call["name"], "error": "The arguments are invalid."});
+            message["tool_calls"][0]["function"] = json!({"name": "invalid", "arguments": error.to_string()});
         }
         MovesToThoughts if !has_call => return json!({"content": "", "reasoning_content": said}),
         MasksText if !has_call => return text(&said.replace(world.city, "[LOCATION]")),
@@ -626,7 +791,7 @@ struct Case {
     request: Value,
     expected: String,
     answer: ModelAnswer,
-    /// The messages that the app changed, counted from 1. Nothing if one is missing.
+    /// The messages that the app changed or added, counted from 1. Nothing if one is only missing.
     touched: Option<Vec<usize>>,
     lengths: Vec<usize>,
 }
@@ -666,8 +831,12 @@ fn case(number: u64, fault: Option<Fault>, more: usize) -> Option<Case> {
             return None;
         }
         let (old, new) = (good["messages"].as_array().unwrap(), request["messages"].as_array().unwrap());
-        let touched = (old.len() == new.len())
-            .then(|| (1..=old.len()).filter(|index| old[index - 1] != new[index - 1]).collect());
+        let touched: Vec<_> = if old.len() == new.len() {
+            (1..=old.len()).filter(|index| old[index - 1] != new[index - 1]).collect()
+        } else {
+            (1..=new.len()).filter(|index| !old.contains(&new[index - 1])).collect()
+        };
+        let touched = (old.len() == new.len() || !touched.is_empty()).then_some(touched);
         let lengths = new.iter().map(|one| one["content"].as_str().unwrap().lines().count().max(1)).collect();
         Some(Case { world, request, expected, answer, touched, lengths })
     })
@@ -681,8 +850,8 @@ fn judge(case: &Case, explanation: &Explanation) -> Verdict {
     }
     let Some((stage, change)) = case.world.fault else { return Verdict::Wrong };
     let says = |words: &[&str]| words.iter().any(|words| summary.contains(words));
-    let is_about_tools = REQUEST[24..].contains(&change);
-    let is_setting = SETTINGS.contains(&change);
+    let is_about_tools = REQUEST[24..].contains(&change) || MORE_ON_TOOLS.contains(&change);
+    let is_setting = SETTINGS.contains(&change) || MORE_SETTINGS.contains(&change);
     let is_somewhere_between = kind == CauseKind::OnTheWay || says(&["The fault lies between"]);
     let on_the_way = [CauseKind::NeverArrived, CauseKind::Added, CauseKind::WrongFormat, CauseKind::Ignored]
         .contains(&kind);
@@ -702,8 +871,15 @@ fn judge(case: &Case, explanation: &Explanation) -> Verdict {
         Stage::App if on_the_way || !matches!(kind, CauseKind::Conversation | CauseKind::Rewritten) => {
             Verdict::Wrong
         }
+        // Here, all that the model needs is still there.
         Stage::App
-            if says(&["othing in the request", "is missing", "has no question", "not in the request"]) =>
+            if change != AddsOtherChat
+                && says(&[
+                    "othing in the request",
+                    "is missing",
+                    "has no question",
+                    "not in the request",
+                ]) =>
         {
             Verdict::Right
         }
@@ -718,6 +894,7 @@ fn judge(case: &Case, explanation: &Explanation) -> Verdict {
                 _ => Verdict::Wrong,
             }
         }
+        Stage::Between if change == SetsOtherModel && kind == CauseKind::OtherModel => Verdict::Right,
         Stage::Between | Stage::Template if is_setting => match kind {
             CauseKind::Settings => Verdict::Right,
             _ if is_somewhere_between || on_the_way => Verdict::InPart,
@@ -730,6 +907,7 @@ fn judge(case: &Case, explanation: &Explanation) -> Verdict {
         },
         Stage::Answer => match kind {
             CauseKind::AnswerChanged => Verdict::Right,
+            CauseKind::Stored if change == AnswersFromStore => Verdict::Right,
             _ if is_somewhere_between => Verdict::InPart,
             _ => Verdict::Wrong,
         },

@@ -201,7 +201,9 @@ impl Investigation<'_> {
         };
         let got = if got.trim().is_empty() { "nothing".to_owned() } else { clean(&got, 90) };
         self.result.quote = Some(format!("{} became {got}", clean(&written, 90)));
-        if let Some(change) = change_between(&written, &received) {
+        if let Some(change) =
+            change_between(&written, &received, &self.chat, self.lab.mistake.expected_words())
+        {
             self.blame_change(&change);
             return Ok(true);
         }

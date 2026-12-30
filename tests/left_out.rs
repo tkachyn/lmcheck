@@ -571,7 +571,7 @@ fn a_rule_about_a_tool_that_its_description_does_not_have_is_named() {
     let explanation = ask(&server, request, &wrong("book"));
     let (text, is_tried) = fix(&explanation);
     assert!(
-        is_tried && text.starts_with("The description of the tool book says nothing"),
+        is_tried && text.starts_with("The model decides by the description of the tool book"),
         "{explanation:#?}"
     );
     assert!(text.contains("line 3 of the system prompt"), "{text}");

@@ -10,7 +10,7 @@ use crate::checks::names_in_calls;
 use crate::engine::Chat;
 use crate::http::Failure;
 use crate::report::FixKind;
-use crate::session::{role, text_of};
+use crate::session::{is_rules, role, text_of};
 use crate::text::{clean, mentions};
 
 /// Words in the first lines of a result that say that something went wrong.
@@ -122,7 +122,14 @@ impl Investigation<'_> {
         }
         let text = "If no further call is needed, let the app leave the tools out or send \"tool_choice\": \"none\" once the \
                     result is there. A larger model can tell by itself when to stop.";
-        if !self.has_arrived || self.engine.cannot_render(&self.chat).is_some() {
+        // A name without a call or a result can need another call.
+        let known = |name: &String| {
+            let mut messages =
+                self.chat.messages.iter().filter(|message| role(message) != "user" && !is_rules(message));
+            messages.any(|message| mentions(&message.to_string(), name))
+        };
+        let is_done = names_in(&asked).iter().all(known);
+        if !is_done || !self.has_arrived || self.engine.cannot_render(&self.chat).is_some() {
             // Something that nobody sees can be added to the request because of the tools.
             self.suggest(FixKind::Request, text);
             return Ok(false);

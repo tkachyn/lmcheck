@@ -50,6 +50,10 @@ name = "false_causes"
 path = "../../tests/false_causes.rs"
 
 [[test]]
+name = "misleading"
+path = "../../tests/misleading.rs"
+
+[[test]]
 name = "left_out"
 path = "../../tests/left_out.rs"
 

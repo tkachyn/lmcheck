@@ -7,12 +7,16 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::time::Duration;
 
-use culp_core::{CauseKind, Explanation, ModelAnswer, Options, Question, Request, Transport, explain_with};
+use culp_core::{
+    CauseKind, ErrorCode, Explanation, Failure, ModelAnswer, Options, Question, Reply, Request, Transport,
+    explain_with,
+};
 use serde_json::{Value, json};
 
 use crate::made_up::{FakeServer, MARKS, answer, call, chat_ml, default_question, healthy, text, turn};
-use crate::{Random, Verdict, draw, named};
+use crate::{READ, Random, SEEN, Verdict, draw, named, read};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Stage {
@@ -250,6 +254,7 @@ fn think(prompt: &str) -> Value {
 }
 
 fn model(prompt: &str, seed: u64) -> Value {
+    read(prompt);
     let world = current();
     let seed = if world.is_steady { 0 } else { seed };
     if prompt.contains("<quirk>") && draw((prompt, seed, world.number)) < world.rates.0 {
@@ -531,8 +536,8 @@ fn other_tool(number: usize) -> Value {
         "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "Where."}}}}})
 }
 
-/// A request that gets a good answer, and the words in it that the person expects.
-fn good_request(random: &mut Random, world: &mut World) -> (Value, String) {
+/// A request that gets a good answer, and the words in it that the person expects. `more` lines have nothing to do with it.
+fn good_request(random: &mut Random, world: &mut World, more: usize) -> (Value, String) {
     world.city = CITIES[random.next(CITIES.len())];
     world.name = NAMES[random.next(NAMES.len())];
     let (name, city) = (world.name, world.city);
@@ -546,6 +551,15 @@ fn good_request(random: &mut Random, world: &mut World) -> (Value, String) {
     texts.push(("assistant", random.lines(1)));
     texts.push(("user", random.lines(2)));
     texts.push(("assistant", random.lines(1)));
+    for _ in 0..more {
+        let place = random.next(texts.len());
+        // The calls between the results have no text.
+        if !texts[place].1.is_empty() {
+            let line = random.next(texts[place].1.len() + 1);
+            let new = random.lines(1);
+            texts[place].1.splice(line..line, new);
+        }
+    }
     let has_call = random.next(2) == 0;
     let question = if has_call {
         format!("Reserve a wide van for 2 hours for {name}, please.")
@@ -622,7 +636,7 @@ struct Case {
 }
 
 /// A conversation in which this fault leads to a wrong answer.
-fn case(number: u64, fault: Option<Fault>) -> Option<Case> {
+fn case(number: u64, fault: Option<Fault>, more: usize) -> Option<Case> {
     const TRIES: u64 = 300;
     (0..TRIES).find_map(|attempt| {
         let mut random = Random((number * TRIES + attempt) * 1000 + 77);
@@ -639,7 +653,7 @@ fn case(number: u64, fault: Option<Fault>) -> Option<Case> {
             is_other: random.next(4) == 0,
             number,
         };
-        let (good, expected) = good_request(&mut random, &mut world);
+        let (good, expected) = good_request(&mut random, &mut world, more);
         WORLD.set(Some(world.clone()));
         if !has(&recorded(&server(&world), &good), &expected) {
             return None;
@@ -726,14 +740,38 @@ fn judge(case: &Case, explanation: &Explanation) -> Verdict {
     }
 }
 
-fn run(case: &Case, expected: Option<String>) -> (Explanation, Verdict) {
+/// A server that is so slow that culp has only the time to let it read so many letters.
+struct Slow<'a> {
+    server: &'a FakeServer,
+    letters: usize,
+}
+
+impl Transport for Slow<'_> {
+    fn send(&self, request: &Request) -> Result<Reply, Failure> {
+        if READ.get() > self.letters {
+            return Err(Failure { code: ErrorCode::Timeout, message: "too long".to_owned() });
+        }
+        self.server.send(request)
+    }
+
+    fn pause(&self, _: Duration) -> Result<(), Failure> {
+        Ok(())
+    }
+}
+
+/// `reads` is how often the server can read the whole conversation before the time is up.
+fn run(case: &Case, expected: Option<String>, reads: Option<usize>) -> (Explanation, Verdict) {
     let options = Options::new("http://127.0.0.1:1").unwrap();
     WORLD.set(Some(case.world.clone()));
     let server = server(&case.world);
     let session =
         culp_core::Session { server: None, turns: vec![turn(case.request.clone(), case.answer.clone())] };
     let question = Question { expected, ..default_question() };
-    let explanation = explain_with(&server, &options, &session, &question, &|_| {});
+    let length = case.request["messages"].to_string().len() + case.request["tools"].to_string().len();
+    READ.set(0);
+    SEEN.take();
+    let slow = Slow { server: &server, letters: reads.map_or(usize::MAX, |reads| reads * length) };
+    let explanation = explain_with(&slow, &options, &session, &question, &|_| {});
     let verdict = judge(case, &explanation);
     (explanation, verdict)
 }
@@ -745,12 +783,24 @@ const LEAST_RIGHT: u32 = 65;
 #[test]
 fn a_fault_that_nobody_listed_is_not_blamed_on_something_else() {
     let each = std::env::var("EACH").ok().and_then(|each| each.parse().ok()).unwrap_or(4_u64);
+    check_all(each, 0, None, LEAST_RIGHT);
+}
+
+/// Without a fast graphics card, there is time to read a long conversation only a few times.
+#[test]
+fn a_fault_that_nobody_listed_is_found_in_time_in_a_long_conversation() {
+    let number = |name| std::env::var(name).ok().and_then(|value: String| value.parse().ok());
+    let each = number("EACH").unwrap_or(1);
+    check_all(each as u64, number("MORE").unwrap_or(400), Some(number("READS").unwrap_or(6)), 50);
+}
+
+fn check_all(each: u64, more: usize, reads: Option<usize>, least_right: u32) {
     let mut open: BTreeMap<Fault, BTreeMap<Verdict, u32>> = BTreeMap::new();
     let mut sums: BTreeMap<(bool, Stage), BTreeMap<Verdict, u32>> = BTreeMap::new();
     for (index, fault) in faults().into_iter().enumerate() {
         for number in 0..each {
-            let Some(case) = case(index as u64 * 100_000 + number, Some(fault)) else { continue };
-            let (explanation, verdict) = run(&case, Some(case.expected.clone()));
+            let Some(case) = case(index as u64 * 100_000 + number, Some(fault), more) else { continue };
+            let (explanation, verdict) = run(&case, Some(case.expected.clone()), reads);
             let is_hidden = is_held_back(fault);
             *sums.entry((is_hidden, fault.0)).or_default().entry(verdict).or_default() += 1;
             if is_hidden {
@@ -760,7 +810,8 @@ fn a_fault_that_nobody_listed_is_not_blamed_on_something_else() {
             if verdict != Verdict::Right {
                 let trials = explanation.trials.iter().map(|one| (&one.change, one.mistakes, one.answers));
                 println!(
-                    "CASE {verdict:?} {fault:?} {number} expected {:?} got {:?} {:?} known {} other {} streamed {}\n  {:?}\n  {:?}\n  {:?} {:?} {:?}",
+                    "CASE {verdict:?} {fault:?} {number} read {} expected {:?} got {:?} {:?} known {} other {} streamed {}\n  {:?}\n  {:?}\n  {:?} {:?} {:?}",
+                    READ.get(),
                     case.expected,
                     case.answer.text,
                     case.answer.calls,
@@ -788,7 +839,7 @@ fn a_fault_that_nobody_listed_is_not_blamed_on_something_else() {
         let count = |verdict| groups().filter_map(|counts| counts.get(&verdict)).sum::<u32>();
         let all: u32 = groups().flat_map(BTreeMap::values).sum();
         assert!(count(Verdict::Wrong) * 100 <= all * MOST_WRONG, "too many wrong causes: {sums:#?}");
-        assert!(count(Verdict::Right) * 100 >= all * LEAST_RIGHT, "too few right causes: {sums:#?}");
+        assert!(count(Verdict::Right) * 100 >= all * least_right, "too few right causes: {sums:#?}");
     }
 }
 
@@ -797,7 +848,7 @@ fn a_fault_that_nobody_listed_is_not_blamed_on_something_else() {
 fn nothing_is_blamed_where_nothing_is_wrong() {
     let mut wrong = Vec::new();
     for number in 0..200 {
-        let Some(mut case) = case(90_000_000 + number, None) else { continue };
+        let Some(mut case) = case(90_000_000 + number, None, 0) else { continue };
         let is_weak = number % 2 == 1;
         if is_weak {
             case.world.is_weak = true;
@@ -805,7 +856,7 @@ fn nothing_is_blamed_where_nothing_is_wrong() {
             case.answer = recorded(&server(&case.world), &case.request);
         }
         let expected = is_weak.then(|| case.expected.clone());
-        let (explanation, _) = run(&case, expected);
+        let (explanation, _) = run(&case, expected, None);
         assert_eq!(explanation.error, None);
         let is_calm = explanation.cause.is_none()
             || explanation.cause.as_ref().is_some_and(|cause| cause.kind == CauseKind::Chance);

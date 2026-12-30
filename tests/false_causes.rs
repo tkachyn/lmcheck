@@ -547,6 +547,18 @@ fn a_tool_that_the_same_conversation_had_before_is_missed() {
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
     assert!(summary.contains("did not send the tool gauge") && summary.contains("Request 1"), "{summary}");
+
+    // A title for the same conversation is another task.
+    let read = json!({"messages": [rules, first], "tools": [tool("gauge")]});
+    let title = json!({"messages": [say("system", "Write a title for this conversation."), first],
+        "tools": [tool("save_title")]});
+    let turns =
+        vec![turn(read, answer(&call("gauge", "{}"))), turn(title, answer(&text("Water at the bridge")))];
+    for number in [None, Some(2)] {
+        let question = Question { turn: number, ..expected("gauge") };
+        let error = explain(&server, turns.clone(), &question).error.unwrap();
+        assert!(error.message.contains("did not offer the tool"), "{error:?}");
+    }
 }
 
 #[test]

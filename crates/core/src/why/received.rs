@@ -4,11 +4,13 @@
 use serde_json::{Map, Value};
 
 use crate::checks::calls_in;
+use crate::engine::Chat;
 use crate::http::Failure;
 use crate::session::{Call, ModelAnswer};
-use crate::text::{clean, has_thoughts, without_thoughts};
+use crate::text::{clean, has_thoughts, mentions, without_thoughts};
 
 use super::investigation::Investigation;
+use super::mistake::is_tool;
 
 /// The same in several answers, so without the texts themselves.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,32 +50,48 @@ fn fields(call: &Call) -> Option<Map<String, Value>> {
     serde_json::from_str(&call.arguments).ok()
 }
 
-fn between_calls(written: &Call, got: &Call) -> Option<Change> {
+/// Of several changes, the one that took away what was expected comes first.
+fn between_calls(written: &Call, got: &Call, expected: Option<&str>) -> Option<Change> {
     let (before, after) = (fields(written)?, fields(got)?);
     let tool = || written.name.clone();
-    if let Some(name) = before.keys().find(|name| !after.contains_key(*name)) {
-        return Some(Change::NoField(tool(), name.clone()));
+    let mut found = Vec::new();
+    for (name, value) in &before {
+        let is_expected = expected.is_some_and(|words| mentions(&value.to_string(), words));
+        let change = match after.get(name) {
+            // Without a value, a field says the same as none.
+            None if value.is_null() => continue,
+            None => Change::NoField(tool(), name.clone()),
+            Some(after) if after == value => continue,
+            Some(after) if kind(after) != kind(value) => {
+                Change::OtherKind(tool(), name.clone(), kind(value), kind(after))
+            }
+            Some(_) => Change::OtherValue(tool(), name.clone()),
+        };
+        found.push((is_expected, change));
     }
-    if let Some(name) = after.keys().find(|name| !before.contains_key(*name)) {
-        return Some(Change::NewField(tool(), name.clone()));
-    }
-    before.iter().find_map(|(name, before)| {
-        let after = after.get(name)?;
-        if kind(before) != kind(after) {
-            return Some(Change::OtherKind(tool(), name.clone(), kind(before), kind(after)));
-        }
-        (before != after).then(|| Change::OtherValue(tool(), name.clone()))
-    })
+    let is_new = |(name, value): &(&String, &Value)| !before.contains_key(*name) && !value.is_null();
+    found
+        .extend(after.iter().filter(is_new).map(|(name, _)| (false, Change::NewField(tool(), name.clone()))));
+    let first = found.iter().position(|(is_expected, _)| *is_expected).unwrap_or(0);
+    (first < found.len()).then(|| found.swap_remove(first).1)
 }
 
 /// What was done to an answer on its way to the app. Nothing if the two say the same, or if they are simply two answers.
-pub(super) fn change_between(written: &str, got: &ModelAnswer) -> Option<Change> {
+///
+/// Only the calls of tools that the app offers count. Other JSON is an answer.
+pub(super) fn change_between(
+    written: &str,
+    got: &ModelAnswer,
+    chat: &Chat,
+    expected: Option<&str>,
+) -> Option<Change> {
     /// Shorter texts can begin alike by chance.
     const SURE: usize = 12;
     if got.refusal.is_some() || got.is_cut_off {
         return None;
     }
-    let calls = calls_in(written);
+    let mut calls = calls_in(written);
+    calls.retain(|call| is_tool(chat, &call.name));
     let text = got.text.trim();
     if written.trim().is_empty() {
         return None;
@@ -98,7 +116,7 @@ pub(super) fn change_between(written: &str, got: &ModelAnswer) -> Option<Change>
             .iter()
             .zip(&got.calls)
             .filter(|(one, other)| one.name == other.name)
-            .find_map(|(one, other)| between_calls(one, other));
+            .find_map(|(one, other)| between_calls(one, other, expected));
     }
     let written = written.trim();
     if written == text || !got.calls.is_empty() || written.len().min(text.len()) < SURE {
@@ -189,7 +207,9 @@ impl Investigation<'_> {
             if is_open && without_thoughts(prompt, &text).is_empty() {
                 continue;
             }
-            let change = change_between(without_thoughts(prompt, &text), &self.lab.answer(&self.chat, seed)?);
+            let answer = self.lab.answer(&self.chat, seed)?;
+            let expected = self.lab.mistake.expected_words();
+            let change = change_between(without_thoughts(prompt, &text), &answer, &self.chat, expected);
             match (&found, change) {
                 (_, None) => return Ok(None),
                 (Some(known), Some(change)) if *known != change => return Ok(None),
@@ -203,6 +223,8 @@ impl Investigation<'_> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn text(text: &str) -> ModelAnswer {
@@ -238,8 +260,26 @@ mod tests {
                 Some(Change::OtherKind(tool(), "price".to_owned(), "a text", "a number")),
             ),
         ];
+        let tools = vec![json!({"type": "function", "function": {"name": "book"}})];
+        let chat = Chat { tools, ..Chat::default() };
         for (written, got, expected) in changes {
-            assert_eq!(change_between(written, &got), expected, "{got:?}");
+            assert_eq!(change_between(written, &got, &chat, None), expected, "{got:?}");
         }
+    }
+
+    #[test]
+    fn the_field_with_what_was_expected_comes_first() {
+        let chat = Chat {
+            tools: vec![json!({"type": "function", "function": {"name": "book"}})],
+            ..Chat::default()
+        };
+        let written = "<tool_call>\n{\"name\": \"book\", \"arguments\": {\"day\": \"Monday\", \"note\": null, \"price\": \"2.10\"}}\n</tool_call>";
+        let got = call(r#"{"day": "Mon", "price": "2"}"#);
+        let change = |expected| change_between(written, &got, &chat, expected);
+        assert_eq!(change(Some("2.10")), Some(Change::OtherValue("book".to_owned(), "price".to_owned())));
+        assert_eq!(change(None), Some(Change::OtherValue("book".to_owned(), "day".to_owned())));
+        // An answer in JSON is no call, and its values belong to the person.
+        let record = "{\"name\": \"Anna Berg\", \"parameters\": {\"room\": 4}}";
+        assert_eq!(change_between(record, &text(&record.replace('4', "5")), &chat, None), None);
     }
 }

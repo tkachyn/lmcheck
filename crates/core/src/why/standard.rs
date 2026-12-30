@@ -30,12 +30,14 @@ pub(super) struct Difference {
 }
 
 /// The same request in the usual form. Texts, pictures and the order of the messages stay as they are.
-fn standard(chat: &Chat) -> Chat {
+///
+/// Some templates take only ids of nine letters and digits. The others stay unless there `are_ids_short`.
+fn standard(chat: &Chat, are_ids_short: bool) -> Chat {
     let mut open: Vec<(Option<String>, String)> = Vec::new();
     let mut count = 0;
+    let is_short = |id: &str| id.len() == 9 && id.bytes().all(|letter| letter.is_ascii_alphanumeric());
     let mut own_id = |old: Option<&str>| match old {
-        // Some templates take only ids of nine letters and digits.
-        Some(id) if id.len() == 9 && id.bytes().all(|letter| letter.is_ascii_alphanumeric()) => id.to_owned(),
+        Some(id) if is_short(id) || (!are_ids_short && !id.is_empty()) => id.to_owned(),
         _ => {
             count += 1;
             format!("call{count:05}")
@@ -75,6 +77,10 @@ fn standard(chat: &Chat) -> Chat {
     let messages = messages.collect();
     let tools = chat.tools.iter().map(|tool| {
         let function = tool.get("function").unwrap_or(tool);
+        if function.get("name").is_none() {
+            // One that only some servers have themselves, such as a search in the web.
+            return tool.clone();
+        }
         let description = function.get("description").and_then(Value::as_str).unwrap_or_default();
         let mut parameters = function
             .get("parameters")
@@ -287,9 +293,13 @@ pub(super) fn explain_form(
     accepts: &dyn Fn(&Chat) -> Result<bool, Failure>,
 ) -> Result<Option<(String, String)>, Failure> {
     const NAMED: usize = 3;
-    let all = differences(chat, &standard(chat));
+    let mut all = differences(chat, &standard(chat, false));
     if all.is_empty() || !accepts(&corrected(chat, &all))? {
-        return Ok(None);
+        let known = all.len();
+        all = differences(chat, &standard(chat, true));
+        if all.len() == known || !accepts(&corrected(chat, &all))? {
+            return Ok(None);
+        }
     }
     let found = minimise(all, most, |some| accepts(&corrected(chat, some)))?;
     let mut groups: Vec<((String, String), Vec<Unit>)> = Vec::new();
@@ -344,11 +354,11 @@ mod tests {
     #[test]
     fn all_differences_together_make_the_usual_form() {
         let chat = odd();
-        let usual = standard(&chat);
+        let usual = standard(&chat, true);
         let all = differences(&chat, &usual);
         let done = corrected(&chat, &all);
         assert_eq!((&done.messages, &done.tools), (&usual.messages, &usual.tools));
-        assert_eq!(differences(&usual, &standard(&usual)), []);
+        assert_eq!(differences(&usual, &standard(&usual, true)), []);
         let calls = &usual.messages[2]["tool_calls"];
         assert_eq!(calls[0]["id"], usual.messages[3]["tool_call_id"]);
         assert_eq!(calls[1]["id"], usual.messages[4]["tool_call_id"]);
@@ -379,5 +389,32 @@ mod tests {
             assert!(found.0.contains(expected), "{expected}: {}", found.0);
         }
         assert_eq!(explain_form(&odd(), 200, &|_| Ok(false)).unwrap(), None);
+    }
+
+    #[test]
+    fn a_missing_id_is_no_reason_for_shorter_ones() {
+        let call =
+            json!({"id": "call_abc123", "type": "function", "function": {"name": "look", "arguments": "{}"}});
+        let messages = json!([{"role": "user", "content": "How many?"},
+            {"role": "assistant", "content": "", "tool_calls": [call]}, {"role": "tool", "content": "17"}]);
+        let chat = chat(messages, json!([]));
+        let matches = |chat: &Chat| {
+            Ok(chat.messages[2].get("tool_call_id") == Some(&chat.messages[1]["tool_calls"][0]["id"]))
+        };
+        let (what, _) = explain_form(&chat, 200, &matches).unwrap().unwrap();
+        assert!(what.contains("has no field tool_call_id") && !what.contains("nine letters"), "{what}");
+        let is_short = |chat: &Chat| {
+            let id = chat.messages[1]["tool_calls"][0]["id"].clone();
+            Ok(id.as_str().unwrap().len() == 9 && matches(chat)?)
+        };
+        let (what, _) = explain_form(&chat, 200, &is_short).unwrap().unwrap();
+        assert!(what.contains("nine letters"), "{what}");
+    }
+
+    #[test]
+    fn a_tool_of_the_server_itself_gets_no_function() {
+        let chat = chat(json!([{"role": "user", "content": "Any news?"}]), json!([{"type": "web_search"}]));
+        let accepts = |chat: &Chat| Ok(chat.tools.iter().all(|tool| tool["type"] == "function"));
+        assert_eq!(explain_form(&chat, 200, &accepts).unwrap(), None);
     }
 }

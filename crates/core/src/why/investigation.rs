@@ -381,7 +381,8 @@ impl<'a> Investigation<'a> {
             let accepts = |chat: &Chat| Ok(self.lab.shortest_answer(chat)?.refusal.is_none());
             // They are sent as a text here, whatever the app did.
             if self.turn.path.contains("/v1/")
-                && has_calls_as_objects(&self.turn.request)
+                && let Some(original) = with_calls_as_objects(&self.turn.request, &self.chat)
+                && !accepts(&original)?
                 && accepts(&self.chat)?
             {
                 self.conclude(
@@ -1577,9 +1578,14 @@ impl<'a> Investigation<'a> {
         // For a call that arrives as a text, the template says more.
         if !is_about_tools
             && !self.is_rounded()
+            // Then the difference comes from the way in which the words are chosen.
+            && self.writer != Writer::Model
             && let Some(change) = self.change_on_the_way_back(&prompt)?
         {
             self.blame_change(&change);
+            if self.writer == Writer::Unknown {
+                self.is_only_likely();
+            }
             return Ok(true);
         }
         let is_about_calls = is_about_tools
@@ -1704,20 +1710,29 @@ impl<'a> Investigation<'a> {
         self.lab.may_help(&self.without(units), &change)
     }
 
-    /// The lines of the system prompt that the model follows only if they are repeated at the end. Nothing if most of them
-    /// are needed for that.
-    fn rule_that_matters(&self) -> Result<Vec<Unit>, Failure> {
+    /// The lines of the system prompt that the model follows only if they are repeated in the last message, or in the
+    /// first one. Nothing if most of them are needed for that.
+    fn rule_that_matters(&self, is_at_start: bool) -> Result<Vec<Unit>, Failure> {
         const TESTS: usize = 8;
         const FEW: usize = 2;
         let lines = parts::system_lines(&self.chat);
         if lines.len() <= FEW {
             return Ok(Vec::new());
         }
-        let repeated =
-            |lines: &[Unit]| into_last_message(&self.chat, &[parts::text_of_lines(&self.chat, lines)]);
+        let repeated = |lines: &[Unit]| {
+            let text = parts::text_of_lines(&self.chat, lines);
+            if !is_at_start {
+                return into_last_message(&self.chat, &[text]);
+            }
+            let mut chat = self.chat.clone();
+            let first = chat.messages.iter_mut().find(|message| role(message) == "user")?;
+            let said = text_of(first)?;
+            parts::set_text(first, &format!("{text}\n\n{said}"));
+            Some(chat)
+        };
         let found = minimise(lines, TESTS, |lines| match repeated(lines) {
             Some(chat) => {
-                self.lab.seems_gone(&chat, "With some lines of the system prompt in the last message")
+                self.lab.seems_gone(&chat, "With some lines of the system prompt in a message of the user")
             }
             None => Ok(false),
         })?;
@@ -1733,6 +1748,9 @@ impl<'a> Investigation<'a> {
             return Ok(false);
         };
         let text = parts::text_of_lines(&self.chat, rule);
+        if mentions(description.as_str().unwrap_or_default(), text.trim()) {
+            return Ok(false);
+        }
         *description = format!("{} {}", description.as_str().unwrap_or_default(), text.trim()).trim().into();
         let (tool, names) = (clean(&words, 60), parts::names(&self.chat, rule));
         if !self.try_change(&chat, format!("With {names} in the description of {tool} as well"))? {
@@ -1742,8 +1760,8 @@ impl<'a> Investigation<'a> {
         self.suggest(
             FixKind::Request,
             &format!(
-                "The description of the tool {tool} says nothing about a rule that stands only in {names}, and the model \
-                 decides by the description. Write the rule there as well: with that, the model follows it."
+                "The model decides by the description of the tool {tool}, and does not follow the rule in {names}. Write the \
+                 rule into the description as well: with that, the model follows it."
             ),
         );
         Ok(true)
@@ -1775,7 +1793,7 @@ impl<'a> Investigation<'a> {
                 } else {
                     "From where they are now, they may not even reach the model."
                 };
-                let rule = self.rule_that_matters()?;
+                let rule = self.rule_that_matters(place.starts_with("at the start"))?;
                 if !rule.is_empty() && self.put_into_description(&rule)? {
                     break;
                 }
@@ -1811,10 +1829,11 @@ fn goes_in_circles(text: &str) -> bool {
     end.is_some_and(|end| text.matches(end).count() >= TIMES)
 }
 
-/// Whether an earlier tool call has its arguments as an object, where most servers take only a text.
-fn has_calls_as_objects(request: &Value) -> bool {
-    let messages = request.get("messages").and_then(Value::as_array).into_iter().flatten();
-    let calls = messages.filter_map(|message| message.get("tool_calls")?.as_array()).flatten();
+/// The request with the arguments of earlier tool calls as the app sent them, if one of them is an object. Most servers
+/// take only a text.
+fn with_calls_as_objects(request: &Value, chat: &Chat) -> Option<Chat> {
+    let messages = request.get("messages")?.as_array()?;
+    let calls = messages.iter().filter_map(|message| message.get("tool_calls")?.as_array()).flatten();
     let mut arguments = calls.filter_map(|call| call.pointer("/function/arguments"));
-    arguments.any(Value::is_object)
+    arguments.any(Value::is_object).then(|| Chat { messages: messages.clone(), ..chat.clone() })
 }

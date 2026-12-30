@@ -203,6 +203,10 @@ impl Mistake {
         }
     }
 
+    pub fn expected_words(&self) -> Option<&str> {
+        if let Self::Lacks(words) = self { Some(words) } else { None }
+    }
+
     /// Completes the sentence "The model ...".
     pub fn describe(&self) -> String {
         let name = |name: &str| clean(name, 60);

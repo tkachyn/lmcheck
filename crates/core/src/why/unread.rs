@@ -6,12 +6,13 @@ use serde_json::Value;
 use super::CauseKind;
 use super::investigation::{Investigation, advice};
 use super::losses::into_last_message;
+use super::mistake::Mistake;
 use super::parts;
 use super::search::minimise;
 use crate::engine::Chat;
 use crate::http::Failure;
 use crate::report::FixKind;
-use crate::text::clean;
+use crate::text::{clean, mentions};
 
 /// A text with the way to it, from the name of the setting on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +40,13 @@ impl Text {
         inner.iter().rev().map(String::as_str).find(|name| !USUAL.contains(name))
     }
 
+    /// Whether it belongs to a form for the answer, and is no text of its own such as a document.
+    fn is_rule(&self) -> bool {
+        self.path
+            .iter()
+            .any(|name| matches!(name.as_str(), "properties" | "schema" | "json_schema" | "description"))
+    }
+
     fn name(&self) -> String {
         let setting = self.path.first().map(|name| clean(name, 60)).unwrap_or_default();
         match self.subject() {
@@ -55,9 +63,11 @@ impl Text {
     }
 }
 
-/// All texts in the settings. Shorter ones are names and choices.
+/// All texts in the settings. Shorter ones are names.
 fn texts(chat: &Chat) -> Vec<Text> {
     const WORDS: usize = 3;
+    /// Values that the answer can have, which nobody has to explain to the model.
+    const CHOICES: [&str; 5] = ["enum", "const", "default", "examples", "example"];
     fn collect(value: &Value, path: &mut Vec<String>, found: &mut Vec<Text>) {
         match value {
             Value::String(text) if text.split_whitespace().count() >= WORDS => {
@@ -65,7 +75,7 @@ fn texts(chat: &Chat) -> Vec<Text> {
             }
             Value::Array(items) => items.iter().for_each(|item| collect(item, path, found)),
             Value::Object(fields) => {
-                for (name, value) in fields {
+                for (name, value) in fields.iter().filter(|(name, _)| !CHOICES.contains(&name.as_str())) {
                     path.push(name.clone());
                     collect(value, path, found);
                     path.pop();
@@ -74,9 +84,18 @@ fn texts(chat: &Chat) -> Vec<Text> {
             _ => {}
         }
     }
-    /// They hold a template or an order for the end, and nothing for the model to read.
-    const OTHERS: [&str; 6] =
-        ["chat_template", "stop", "grammar", "guided_grammar", "guided_regex", "template"];
+    /// They hold a template, an order for the end or a note for the server, and nothing for the model to read.
+    const OTHERS: [&str; 9] = [
+        "chat_template",
+        "stop",
+        "grammar",
+        "guided_grammar",
+        "guided_regex",
+        "template",
+        "metadata",
+        "user",
+        "safety_identifier",
+    ];
     let mut found = Vec::new();
     for (name, value) in chat.extra.iter().filter(|(name, _)| !OTHERS.contains(&name.as_str())) {
         collect(value, &mut vec![name.clone()], &mut found);
@@ -99,7 +118,10 @@ impl Investigation<'_> {
         }
         let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
         let prompt = plain(&prompt);
-        let unread: Vec<_> = all.into_iter().filter(|text| !prompt.contains(&plain(&text.text))).collect();
+        // A rule that names the right answer helps like a hint, whatever is wrong.
+        let is_hint = |text: &Text| matches!(&self.lab.mistake, Mistake::Lacks(words) if text.is_rule() && mentions(&text.text, words));
+        let unread = all.into_iter().filter(|text| !is_hint(text) && !prompt.contains(&plain(&text.text)));
+        let unread: Vec<_> = unread.collect();
         let with = |some: &[Text]| {
             let lines: Vec<_> = some.iter().map(Text::line).collect();
             into_last_message(&self.chat, &[lines.join("\n")])

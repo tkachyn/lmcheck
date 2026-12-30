@@ -67,7 +67,9 @@ pub(crate) fn dropped_tool(earlier: &[Turn], turn: &Turn, name: &str) -> Option<
     earlier.iter().enumerate().rev().take(LOOKED_AT).find_map(|(index, before)| {
         let old = before.chat();
         let tool = old.tools.iter().find(|tool| tool_name(tool) == Some(name))?.clone();
+        // Requests of the app itself, such as for a title, have other instructions.
         let is_same = before.model() == turn.model()
+            && have_same_task(&old.messages, &new)
             && goes_on(&old.messages, &new)
             && begin_alike(&old.messages, &new);
         is_same.then_some((index + 1, tool))
@@ -102,6 +104,15 @@ fn have_some_same_tools(before: &Turn, turn: &Turn) -> bool {
     };
     let (old, new) = (names(before), names(turn));
     !old.is_empty() && !new.is_empty() && (old.is_subset(&new) || new.is_subset(&old))
+}
+
+/// Whether the instructions begin with the same line. The rest can have a date in it, or what the app has learned.
+fn have_same_task(old: &[Value], new: &[Value]) -> bool {
+    let first = |messages: &[Value]| {
+        let rules = messages.iter().find(|message| is_rules(message)).and_then(text_of).unwrap_or_default();
+        rules.trim().lines().next().unwrap_or_default().trim().to_owned()
+    };
+    first(old) == first(new)
 }
 
 /// Whether both have the same first question. An agent and its helpers can have the same system prompt.

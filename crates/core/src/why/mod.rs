@@ -484,8 +484,10 @@ fn investigate(
     }
     if let Some(words) = &question.expected {
         let offers = |turn: &Turn| mistake::is_tool(&turn.chat(), words);
-        // The same conversation had it before, so the app dropped it, and that may be the cause.
-        let is_dropped = dropped_tool(earlier(chosen.unwrap_or(last)), any, words).is_some();
+        // The same conversation had it before, so the app dropped it, and that may be the cause. A request for a summary
+        // also comes without tools, so then the person has to choose the answer.
+        let is_dropped = (question.turn.is_some() || !any.chat().tools.is_empty())
+            && dropped_tool(earlier(chosen.unwrap_or(last)), any, words).is_some();
         if !offers(any) && !is_dropped && session.turns.iter().any(offers) {
             return Err(bad_session(
                 "the app did not offer the tool that you expected with this request, so the model could not call it. \

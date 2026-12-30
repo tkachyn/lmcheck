@@ -36,6 +36,40 @@ fn repeats(text: &str, words: &str) -> bool {
         && wanted.iter().all(|word| known.contains(word))
 }
 
+/// The answer as JSON, if it is nothing else.
+fn json_in(text: &str) -> Option<Value> {
+    let text = text.trim().trim_start_matches("```json").trim_matches('`').trim();
+    serde_json::from_str(text).ok()
+}
+
+fn names_of(value: &Value) -> Vec<String> {
+    value.as_object().into_iter().flat_map(|fields| fields.keys().cloned()).collect()
+}
+
+/// Puts the fields of every object that a schema describes into this order, if it has exactly these. Returns whether
+/// anything was in another one.
+fn sort_fields(schema: &mut Value, order: &[String]) -> bool {
+    let Value::Object(rules) = schema else { return false };
+    let mut is_changed = false;
+    if let Some(Value::Object(fields)) = rules.get_mut("properties") {
+        let has_all = order.len() == fields.len() && order.iter().all(|name| fields.contains_key(name));
+        if has_all && !fields.keys().eq(order) {
+            let sorted = order.iter().filter_map(|name| Some((name.clone(), fields.shift_remove(name)?)));
+            *fields = sorted.collect::<Vec<_>>().into_iter().collect();
+            is_changed = true;
+        }
+    }
+    let inner = rules.iter_mut().filter(|(name, _)| matches!(name.as_str(), "schema" | "json_schema"));
+    inner.fold(is_changed, |is_changed, (_, rule)| sort_fields(rule, order) || is_changed)
+}
+
+/// Whether a text says what must not be done.
+fn forbids(text: &str) -> bool {
+    const WORDS: [&str; 7] = ["not", "never", "no", "without", "avoid", "don't", "cannot"];
+    let text = text.to_lowercase().replace('\u{2019}', "'");
+    text.split(|letter: char| !letter.is_alphanumeric() && letter != '\'').any(|word| WORDS.contains(&word))
+}
+
 impl Investigation<'_> {
     /// Whether the answer cannot be good without this part.
     pub(super) fn is_needed(&self, unit: &Unit) -> bool {
@@ -206,7 +240,8 @@ impl Investigation<'_> {
 
     /// For words that the model takes over from a text that is right: whether it leaves them out if the request says so.
     fn is_never_forbidden(&mut self, found: &[Unit], words: &str, names: &str) -> Result<bool, Failure> {
-        let Some(text) = parts::quote(&self.chat, found).filter(|text| repeats(text, words)) else {
+        let is_source = |text: &String| repeats(text, words) && !forbids(text);
+        let Some(text) = parts::quote(&self.chat, found).filter(is_source) else {
             return Ok(false);
         };
         let rule =
@@ -454,9 +489,16 @@ impl Investigation<'_> {
         const FORMS: [&str; 2] = ["response_format", "format"];
         if let [Unit::Setting(name)] = found
             && FORMS.contains(&name.as_str())
-            && self.is_good_answer_allowed(found)?
         {
-            return self.blame_form_of_server(found, "");
+            if self.change_order_of_fields()? {
+                return Ok(true);
+            }
+            if self.is_good_answer_allowed(found)? && self.blame_form_of_server(found, "")? {
+                // Which rule it is remains open.
+                self.is_only_likely();
+                return Ok(true);
+            }
+            return Ok(false);
         }
         let [unit @ Unit::Rules(..)] = found else { return Ok(false) };
         let Some(rule) = parts::rule(&self.chat, unit) else { return Ok(false) };
@@ -494,6 +536,45 @@ impl Investigation<'_> {
         self.confirm_as(found, CauseKind::Ignored, summary, advice(FixKind::Option, text, false))
     }
 
+    /// Whether the model answers right if the fields of the form stand in the order in which it writes them by itself. A
+    /// server demands the order of the form, and a result that comes before the reason for it is a guess.
+    fn change_order_of_fields(&mut self) -> Result<bool, Failure> {
+        const FORMS: [&str; 2] = ["response_format", "format"];
+        let mut free = self.chat.clone();
+        for name in FORMS {
+            free.extra.shift_remove(name);
+        }
+        let answer = self.lab.answer(&free, 1)?;
+        let Some(Value::Object(own)) = json_in(&answer.text) else { return Ok(false) };
+        let order: Vec<_> = own.keys().cloned().collect();
+        let mut chat = self.chat.clone();
+        let forms = chat.extra.iter_mut().filter(|(name, _)| FORMS.contains(&name.as_str()));
+        if !forms.fold(false, |is_changed, (_, form)| sort_fields(form, &order) || is_changed) {
+            return Ok(false);
+        }
+        let first = clean(order.first().map_or("", String::as_str), 60);
+        let change = format!(
+            "With {first} as the first field in the form of the answer, as the model writes it by itself"
+        );
+        if !self.lab.may_help(&chat, &change)? || !self.try_change(&chat, change)? {
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::Settings,
+            format!(
+                "The form that your app sets for the answer makes the model write its fields in another order than it does by \
+                 itself. With {first} as the first field, it gives a good answer."
+            ),
+            advice(
+                FixKind::Request,
+                "Put the fields of the form into the order in which a person would find the answer: first the facts and \
+                 reasons, then the result.",
+                true,
+            ),
+        );
+        Ok(true)
+    }
+
     /// Whether the good answers that the model gives without these rules keep the whole form, rules included.
     fn is_good_answer_allowed(&self, rules: &[Unit]) -> Result<bool, Failure> {
         const ANSWERS: u32 = 3;
@@ -511,9 +592,11 @@ impl Investigation<'_> {
             if !self.lab.mistake.is_corrected_by(&answer, &self.chat) {
                 continue;
             }
-            let text = answer.text.trim().trim_start_matches("```json").trim_matches('`').trim();
-            let value = serde_json::from_str::<Value>(text).ok();
-            if value.and_then(|value| fits_exactly(schema, &value)) != Some(true) {
+            let value = json_in(&answer.text);
+            // A server that keeps to the form lets no model think before it answers, or write the fields in its own order.
+            let is_free = !answer.reasoning.trim().is_empty()
+                || value.as_ref().is_some_and(|value| sort_fields(&mut schema.clone(), &names_of(value)));
+            if is_free || value.and_then(|value| fits_exactly(schema, &value)) != Some(true) {
                 return Ok(false);
             }
             allowed += 1;
@@ -857,5 +940,34 @@ impl Investigation<'_> {
             }
         }
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_line_that_forbids_something_is_told_from_one_that_says_it() {
+        assert!(forbids("Do not mention prices or discounts."));
+        assert!(forbids("Don\u{2019}t write an introduction."));
+        assert!(!forbids("The following code was noted as an edit:"));
+    }
+
+    #[test]
+    fn fields_are_sorted_only_where_all_of_them_are_known() {
+        let order = ["why".to_owned(), "what".to_owned()];
+        let inner = json!({"properties": {"what": {}, "why": {}, "who": {}}});
+        let mut form =
+            json!({"json_schema": {"schema": {"properties": {"what": {"properties": inner}, "why": {}}}}});
+        assert!(sort_fields(&mut form, &order));
+        let fields = form.pointer("/json_schema/schema/properties").and_then(Value::as_object).unwrap();
+        assert!(fields.keys().eq(&order));
+        assert!(!sort_fields(&mut form, &order));
+        let mut other = json!({"schema": inner});
+        assert!(!sort_fields(&mut other, &order));
     }
 }

@@ -9,7 +9,7 @@ use super::facts::{Gap, gap, length_if_cut};
 use super::investigation::{Investigation, advice};
 use super::missing::can_be_calculated;
 use super::mistake::{Mistake, contains, is_tool};
-use super::names::names_in;
+use super::names::{names_in, only_a_mark};
 use super::parts;
 use crate::engine::Chat;
 use crate::http::Failure;
@@ -230,6 +230,26 @@ impl Investigation<'_> {
                     .to_owned(),
             );
         }
+    }
+
+    /// Says where a program has left something out and told the model so. Only the person knows whether the answer was there.
+    pub(super) fn note_cut_text(&mut self) {
+        let mut messages = self.chat.messages.iter().enumerate().rev();
+        let found = messages.find_map(|(index, message)| {
+            let text = text_of(message).filter(|_| role(message) != "assistant")?;
+            let is_about_length = |mark: &String| {
+                let small = mark.to_lowercase();
+                small.contains("truncated") || small.contains("omitted")
+            };
+            Some((index, text.lines().filter_map(only_a_mark).find(is_about_length)?))
+        });
+        let Some((index, mark)) = found else { return };
+        self.result.also.push(format!(
+            "A line in {} says that a part of it was left out. If what you expected belongs there, raise that limit in the \
+             app, or let the model look for the rest.",
+            parts::name_of_message(&self.chat, index)
+        ));
+        self.cut_mark = Some(clean(&mark, 160));
     }
 
     /// The expected words, if they are nowhere in the request and cannot be worked out from it.

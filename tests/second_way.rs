@@ -52,6 +52,55 @@ fn a_setting_that_the_server_does_not_show_is_found() {
     assert!(summary.contains("same prompt"), "{summary}");
 }
 
+/// A template that writes some letters of earlier calls as codes, and a conversation with such a call.
+fn coded(body: &Value) -> Result<String, &'static str> {
+    let mut body = body.clone();
+    for message in body["messages"].as_array_mut().unwrap() {
+        if let Some(arguments) = message.pointer_mut("/tool_calls/0/function/arguments") {
+            *arguments = json!(arguments.as_str().unwrap().replace('\u{f6}', "\\u00f6"));
+        }
+    }
+    chat_ml(&body)
+}
+
+fn letters() -> Value {
+    let calls = json!([{"id": "call_1", "type": "function",
+        "function": {"name": "read", "arguments": "{\"path\": \"K\u{f6}hler\"}"}}]);
+    let messages = json!([
+        say("user", "Read the letter to K\u{f6}hler."),
+        {"role": "assistant", "content": "", "tool_calls": calls},
+        {"role": "tool", "tool_call_id": "call_1", "content": "Busy."},
+        say("user", "Read it now."),
+    ]);
+    json!({"messages": messages, "tools": [tool("read"), tool("write")]})
+}
+
+#[test]
+fn a_template_that_writes_earlier_calls_in_codes_is_found_behind_a_forced_form() {
+    let read = |path: &str| call("read", &json!({"path": path}).to_string());
+    let turns = || vec![made_up::turn(letters(), made_up::answer(&call("read", "{\"path\": \"K\"}")))];
+    // The server lets the model write only its own form, in which it cannot write what it copies.
+    let forced = |prompt: &str, _| {
+        let is_wrong = prompt.contains("<quirk>") && prompt.contains("\\u00f6");
+        call("read", if is_wrong { "{\"path\": \"K\"}" } else { "{\"path\": \"K\u{f6}hler\"}" })
+    };
+    let server_of = |model| FakeServer { quirk: "<quirk>", ..server(coded, model) };
+    let explanation = made_up::explain(&server_of(forced), turns(), &expected("K\u{f6}hler"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::NeverArrived, "{explanation:#?}");
+    assert!(summary.starts_with("The server changes"), "{summary}");
+
+    // The same template has nothing to do with it if the model is just as wrong by itself.
+    let weak = |_: &str, _| call("read", "{\"path\": \"K\"}");
+    let explanation = made_up::explain(&server_of(weak), turns(), &expected("K\u{f6}hler"));
+    assert!(explanation.cause.is_none(), "{explanation:#?}");
+
+    // Another value is not wrong because of the codes in this one.
+    let turns = vec![made_up::turn(letters(), made_up::answer(&read("noon")))];
+    let explanation = made_up::explain(&server_of(weak), turns, &expected("18:30"));
+    assert!(explanation.cause.is_none(), "{explanation:#?}");
+}
+
 #[test]
 fn a_fault_in_what_the_app_says_is_wrong_on_both_ways() {
     let mut request = request();

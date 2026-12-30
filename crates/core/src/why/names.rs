@@ -271,7 +271,7 @@ fn without_results(chat: &Chat) -> Vec<usize> {
 }
 
 /// The text of a result that consists only of a mark which says that its content is gone.
-fn only_a_mark(text: &str) -> Option<String> {
+pub(super) fn only_a_mark(text: &str) -> Option<String> {
     const WORDS: [&str; 8] =
         ["truncated", "omitted", "removed", "cleared", "elided", "trimmed", "pruned", "compacted"];
     const LONGEST: usize = 200;

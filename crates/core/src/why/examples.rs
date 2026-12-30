@@ -8,11 +8,11 @@ use serde_json::Value;
 use super::CauseKind;
 use super::investigation::{Investigation, advice};
 use super::mistake::{Mistake, is_tool};
+use super::parts;
 use crate::engine::Chat;
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::FixKind;
-use crate::session::text_of;
 use crate::text::{clean, mentions};
 
 const DESCRIPTION: &str = "/function/description";
@@ -40,10 +40,11 @@ impl Investigation<'_> {
             return Ok(false);
         }
         // With less to read, the model could also pay more attention to the rest.
-        if let Some(others) = other_lines(&self.chat, &copied)
-            && let Some(chat) = without_lines(&self.chat, copied.tool, &others)
-            && self.lab.seems_gone(&chat, "Without other lines of the same description")?
-        {
+        let others = other_lines(&self.chat, &copied);
+        let Some(chat) = others.and_then(|others| without_lines(&self.chat, copied.tool, &others)) else {
+            return Ok(false);
+        };
+        if self.lab.seems_gone(&chat, "Without other lines of the same description")? {
             self.result.also.push(format!(
                 "The description of the tool {name} is long, and the model does better with a shorter one, whichever \
                  lines are left out."
@@ -75,18 +76,28 @@ impl Investigation<'_> {
             _ => return None,
         };
         let is_unwanted = matches!(self.lab.mistake, Mistake::Contains(_));
-        let is_said = |value: &str| {
-            let texts = self.chat.messages.iter().filter_map(text_of);
-            texts.into_iter().any(|text| mentions(&text, value))
-        };
         let calls = self.lab.recorded.iter().flat_map(|answer| &answer.calls);
         calls.into_iter().find_map(|call| {
             let tool = self.chat.tools.iter().position(|tool| tool_name(tool) == Some(call.name.as_str()))?;
             let text = self.chat.tools.get(tool)?.pointer(DESCRIPTION)?.as_str()?;
             let arguments = serde_json::from_str::<Value>(&call.arguments).ok()?;
-            arguments.as_object()?.values().filter_map(Value::as_str).map(str::trim).find_map(|value| {
+            let values: Vec<&str> =
+                arguments.as_object()?.values().filter_map(Value::as_str).map(str::trim).collect();
+            // With several values, another one can be the wrong one, unless the tool names the right one as well.
+            if !is_unwanted && values.len() > 1 && !mentions(text, expected) {
+                return None;
+            }
+            // All of the request but this text.
+            let mut rest = self.chat.clone();
+            *rest.tools.get_mut(tool)?.pointer_mut(DESCRIPTION)? = Value::Null;
+            let is_said = |value: &str| parts::has_words(&rest, value);
+            values.into_iter().find_map(|value| {
                 let is_wrong = mentions(value, expected) == is_unwanted;
                 if value.chars().count() < SHORTEST || value.contains('\n') || !is_wrong || is_said(value) {
+                    return None;
+                }
+                // One of the values that the tool offers is no example, however wrong it is here.
+                if text.lines().any(|line| is_offered(line, value)) {
                     return None;
                 }
                 let lines = with_examples(text, |line| mentions(line, value));
@@ -105,6 +116,14 @@ impl Investigation<'_> {
         let line = text.lines().find(|line| mentions(line, &copied.value))?;
         Some(clean(line, 160))
     }
+}
+
+/// Whether this line is a point of a list that begins with the value.
+fn is_offered(line: &str, value: &str) -> bool {
+    let is_mark = |letter: char| "-*+\u{2022}.) `\"'".contains(letter) || letter.is_ascii_digit();
+    let line = line.trim();
+    let point = line.trim_start_matches(is_mark);
+    point.len() < line.len() && point.to_lowercase().starts_with(&value.to_lowercase())
 }
 
 /// The lines that `is_wanted` chooses. If they are in a block between two marks, such as `<example>` and `</example>`, all
@@ -166,7 +185,7 @@ fn other_lines(chat: &Chat, copied: &Copied) -> Option<Vec<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::with_examples;
+    use super::{is_offered, with_examples};
 
     #[test]
     fn takes_whole_examples_and_their_like() {
@@ -174,6 +193,8 @@ mod tests {
                     <example>\nuse greeter\n</example>\n<rule>\nnever twice\n</rule>";
         assert_eq!(with_examples(text, |line| line.contains("reviewer")), [1, 2, 3, 4, 5, 6, 8, 9, 10]);
         assert_eq!(with_examples(text, |line| line.contains("exact")), [7]);
+        assert!(is_offered("- **reviewer**: looks".replace("**", "").as_str(), "reviewer"));
+        assert!(is_offered("1. `reviewer`", "reviewer") && !is_offered("use reviewer", "reviewer"));
         assert_eq!(with_examples("Use a <b> or c.\n<b>\nopen", |line| line.contains("open")), [2]);
     }
 }

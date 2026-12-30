@@ -87,6 +87,22 @@ impl Investigation<'_> {
         let mut position = 0..;
         chat.messages
             .retain(|_| position.next().is_some_and(|at| !steps.contains(&at) && !results.contains(&at)));
+        // What a result says can be the reason as well.
+        let says = |index: &usize| {
+            let text = self.chat.messages.get(*index).and_then(text_of);
+            text.is_some_and(|text| !text.trim().is_empty())
+        };
+        if results.iter().any(says) {
+            let mut silent = self.chat.clone();
+            for index in &results {
+                if let Some(message) = silent.messages.get_mut(*index) {
+                    parts::set_text(message, "Done.");
+                }
+            }
+            if self.lab.may_help(&silent, "With nothing in their results but that the calls worked")? {
+                return Ok(false);
+            }
+        }
         let change = "Without the earlier calls that are the same as this answer, and their results";
         if !self.try_change(&chat, change.to_owned())? {
             return Ok(false);

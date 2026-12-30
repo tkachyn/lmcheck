@@ -478,7 +478,10 @@ impl Investigation<'_> {
         // A name from a program that the request does not have either cannot be worked out from anything.
         is_tool(short, words)
             || parts::has_words(short, words)
-            || (is_code(words) && !words.contains(' ') && !parts::has_words(&self.chat, words))
+            || (is_code(words)
+                && words.contains(char::is_alphabetic)
+                && !words.contains(' ')
+                && !parts::has_words(&self.chat, words))
     }
 
     fn search_copy(&mut self, short: &Chat) -> Result<bool, Failure> {

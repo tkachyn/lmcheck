@@ -167,12 +167,39 @@ impl Investigation<'_> {
 
     /// Whether what a search has found is right, and only the server writes it wrongly into the prompt.
     pub(super) fn is_written_differently(&mut self, found: &[Unit]) -> Result<bool, Failure> {
+        self.is_value_written_differently(found, None)
+    }
+
+    /// The same, if `words` are given only for a value that has them.
+    pub(super) fn is_value_written_differently(
+        &mut self,
+        found: &[Unit],
+        words: Option<&str>,
+    ) -> Result<bool, Failure> {
         let calls =
             |unit: &Unit| if let Unit::Calls(index) = unit { self.chat.messages.get(*index) } else { None };
         let Some(messages) = found.iter().map(calls).collect::<Option<Vec<_>>>() else { return Ok(false) };
         let Ok(prompt) = self.engine.render(&self.chat)? else { return Ok(false) };
+        // What stands like that in a file or in the result of a tool is not from the server.
+        let texts: Vec<String> = self.chat.messages.iter().filter_map(text_of).collect();
+        let calls =
+            self.chat.messages.iter().filter_map(|message| message.get("tool_calls")?.as_array()).flatten();
+        let calls: Vec<&str> =
+            calls.filter_map(|call| call.pointer("/function/arguments")?.as_str()).collect();
+        let is_from_app = |arguments: &Value, written: &str| {
+            let has_form =
+                |text: &String| other_form(arguments, text).is_some_and(|(_, form)| form.is_some());
+            texts.iter().any(has_form)
+                || (written.contains("\\u") && calls.iter().any(|call| call.contains(written)))
+        };
         let mut arguments = messages.iter().flat_map(|message| arguments_of(message));
-        let Some((sent, written)) = arguments.find_map(|arguments| other_form(&arguments, &prompt)) else {
+        let form = arguments.find_map(|arguments| {
+            let (sent, written) = other_form(&arguments, &prompt)?;
+            let is_meant = words.is_none_or(|words| mentions(&sent, words));
+            let is_from_app = written.as_deref().is_some_and(|written| is_from_app(&arguments, written));
+            (is_meant && !is_from_app).then_some((sent, written))
+        });
+        let Some((sent, written)) = form else {
             return Ok(false);
         };
         let is_coded = written.as_ref().is_some_and(|written| written.contains("\\u"));
@@ -182,7 +209,7 @@ impl Investigation<'_> {
         });
         self.result.ruled_out.retain(|text| !text.starts_with("Everything that your app sent"));
         let how = if is_coded {
-            " Letters outside of plain English become codes such as \\u811a there, and the model cannot write such codes \
+            " Some letters and signs become codes such as \\u811a there, and the model cannot write such codes \
              from memory."
         } else {
             ""
@@ -376,9 +403,9 @@ fn other_form(arguments: &Value, prompt: &str) -> Option<(String, Option<String>
             (is_written(python) && !is_written(&value.to_string()))
                 .then(|| (format!("{key}: {value}"), Some(python.to_owned())))
         }
-        Value::String(text) if !text.is_ascii() && prompt.contains(&as_codes(text)) => {
-            // The same words can stand in a message as they are.
-            Some((text.clone(), Some(as_codes(text))))
+        // The same words can stand in a message as they are.
+        Value::String(text) if coded_in(text, prompt).is_some() => {
+            Some((text.clone(), coded_in(text, prompt)))
         }
         Value::String(text) if text.contains(['\n', '"', '\\']) => {
             let escaped = Value::from(text.trim()).to_string();
@@ -393,13 +420,25 @@ fn other_form(arguments: &Value, prompt: &str) -> Option<(String, Option<String>
     })
 }
 
-/// A text as some programs write it in JSON, with the number of each letter that is not in ASCII.
-fn as_codes(text: &str) -> String {
+/// The form with codes in which the prompt has this text, if it does.
+fn coded_in(text: &str, prompt: &str) -> Option<String> {
+    /// Signs that programs for web pages write as codes as well.
+    const OF_PAGES: [char; 4] = ['&', '<', '>', '\''];
+    let plain = as_codes(text, &[]);
+    let of_pages = as_codes(text, &OF_PAGES);
+    // A template can write the arguments as a text inside of JSON, and then every sign for a code is there twice.
+    let is_there = |coded: &str| prompt.contains(coded) || prompt.contains(&coded.replace('\\', "\\\\"));
+    [of_pages, plain].into_iter().find(|coded| coded != text && is_there(coded))
+}
+
+/// A text as some programs write it in JSON, with the number of each letter that is not in ASCII, and of the letters `more`.
+fn as_codes(text: &str, more: &[char]) -> String {
     let code = |letter: char| {
         let mut units = [0; 2];
         letter.encode_utf16(&mut units).iter().map(|unit| format!("\\u{unit:04x}")).collect::<String>()
     };
-    text.chars().map(|letter| if letter.is_ascii() { letter.to_string() } else { code(letter) }).collect()
+    let is_plain = |letter: char| letter.is_ascii() && !more.contains(&letter);
+    text.chars().map(|letter| if is_plain(letter) { letter.to_string() } else { code(letter) }).collect()
 }
 
 #[cfg(test)]
@@ -422,6 +461,9 @@ mod tests {
         assert_eq!(written.as_deref(), Some("\\u811a\\u8e0f 1"));
         let hidden = json!({"hidden": true});
         assert_eq!(other_form(&hidden, "{\"hidden\": true}"), None);
+        let receiver = json!({"receiver": "Beck & K\u{f6}hler"});
+        let (_, written) = other_form(&receiver, "\\\"Beck \\\\u0026 K\\\\u00f6hler\\\"").unwrap_or_default();
+        assert_eq!(written.as_deref(), Some("Beck \\u0026 K\\u00f6hler"));
         assert_eq!(
             other_form(&hidden, "{'hidden': True}"),
             Some(("hidden: true".to_owned(), Some("True".to_owned())))

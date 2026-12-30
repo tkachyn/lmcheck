@@ -106,6 +106,8 @@ pub(crate) struct Investigation<'a> {
     pub(super) is_copy: bool,
     /// A change that ended the mistake and is still being checked. Worth a note if the time ends before that.
     pub(super) unchecked: Option<String>,
+    /// A line in which a program says that it has left something out. It is evidence only if nothing else is found.
+    pub(super) cut_mark: Option<String>,
     /// Whether the form of the request and its thoughts were already tried without a result.
     pub(super) has_tried_form: bool,
     pub(super) result: &'a mut Explanation,
@@ -174,6 +176,7 @@ impl<'a> Investigation<'a> {
             is_known_from_copy: false,
             is_copy: false,
             unchecked: None,
+            cut_mark: None,
             has_tried_form: false,
             result,
         })
@@ -186,10 +189,15 @@ impl<'a> Investigation<'a> {
 
     /// The same, and returns the last request that made the mistake rarer, and the changes that did not help at all.
     pub fn run_and_tell(mut self) -> Result<(Option<Chat>, BTreeSet<String>), Failure> {
-        if let Err(failure) = self.find_cause() {
+        let ended = self.find_cause();
+        if self.result.cause.is_none() && self.result.quote.is_none() {
+            self.result.quote = self.cut_mark.take();
+        }
+        if let Err(failure) = ended {
             if let Some(change) = self.unchecked.take().filter(|_| self.result.cause.is_none()) {
+                let place = if self.is_copy { ", in a short copy of the conversation" } else { "" };
                 self.result.also.push(format!(
-                    "The mistake was gone with this change: \"{change}\". The search ended before culp could check \
+                    "The mistake was gone with this change: \"{change}{place}\". The search ended before culp could check \
                      whether this is the reason."
                 ));
             }
@@ -235,7 +243,7 @@ impl<'a> Investigation<'a> {
 
     /// For a mistake that is gone on another way to the model, with the same conversation. `is_replaced` tells whether the
     /// expected words do not arrive, and `is_changed` whether something in between changes the request.
-    fn search_way(&mut self, (is_replaced, is_changed): (bool, bool)) -> Result<bool, Failure> {
+    fn search_way(&mut self, (is_replaced, is_changed): (bool, bool), is_way: bool) -> Result<bool, Failure> {
         Ok((is_replaced && self.explain_replaced()?)
             || self.is_spoiled_in_pieces()?
             || self.has_mixed_up_name()?
@@ -250,6 +258,7 @@ impl<'a> Investigation<'a> {
             || self.search_settings()?
             || self.search_own_settings()?
             || self.search_hidden_settings()?
+            || (!is_changed && is_way && self.imitates_other_form()?)
             || self.allow_expected()?
             || self.search_rules()?
             || (!is_changed && self.compare_with_written()?)
@@ -524,6 +533,7 @@ impl<'a> Investigation<'a> {
         if !self.is_copy && self.absent_words().is_some() {
             self.rule_out(NOT_IN_REQUEST);
             self.note_silent_calls();
+            self.note_cut_text();
         }
         if self.has_lost_data()
             || self.has_cut_result()
@@ -548,12 +558,12 @@ impl<'a> Investigation<'a> {
             // Only the whole conversation has the thoughts of earlier answers.
             None => self.restore_thoughts()? || self.take_out_thoughts()?,
             Some(area) => match area {
-                Area::Way => self.search_way((is_replaced, is_changed))? || self.blame_way()?,
+                Area::Way => self.search_way((is_replaced, is_changed), true)? || self.blame_way()?,
                 Area::Content => {
                     // Models of one family can have other forms for tools, and then nothing is good on the second way.
                     self.search_content()? || {
                         self.has_tried_form = true;
-                        !self.chat.tools.is_empty() && self.search_way((is_replaced, is_changed))?
+                        !self.chat.tools.is_empty() && self.search_way((is_replaced, is_changed), false)?
                     }
                 }
                 Area::Unknown => self.search_everywhere((is_replaced, is_changed))?,
@@ -1625,6 +1635,9 @@ impl<'a> Investigation<'a> {
             if !settings.is_empty() && self.confirm(&settings, CauseKind::Settings, advice)? {
                 return Ok(true);
             }
+        }
+        if self.writer == Writer::Model && self.reading == Reading::Same && self.blame_form_of_calls()? {
+            return Ok(true);
         }
         if self.writer == Writer::Model && self.reading == Reading::Same {
             // Neither the request nor the answer is changed, so there is only one thing left.

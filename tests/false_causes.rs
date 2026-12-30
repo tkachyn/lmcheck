@@ -588,6 +588,20 @@ fn a_result_without_data_cannot_lead_to_the_answer() {
 }
 
 #[test]
+fn a_list_that_the_app_cut_is_named_but_not_blamed() {
+    let server = FakeServer::llama_server(healthy, |_, _| text("backend, admin"));
+    let question =
+        "Which folders are there?\n\nbackend/a.py\nadmin/b.ts\n\n(File list truncated. Look for the rest.)";
+    let request = json!({"messages": [say("user", question)]});
+    let explanation =
+        explain(&server, vec![turn(request, answer(&text("backend, admin")))], &expected("courier-app"));
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
+    let note = explanation.also.iter().find(|also| also.contains("a part of it was left out"));
+    assert!(note.is_some_and(|note| !note.contains("File list")), "{explanation:#?}");
+    assert_eq!(explanation.quote.as_deref(), Some("(File list truncated. Look for the rest.)"));
+}
+
+#[test]
 fn a_model_that_repeats_its_own_empty_calls_is_told_from_one_that_cannot_do_it() {
     let step = |id: &str| {
         let calls = json!([{"id": id, "type": "function",
@@ -623,6 +637,26 @@ fn a_model_that_repeats_its_own_empty_calls_is_told_from_one_that_cannot_do_it()
 }
 
 #[test]
+fn a_model_that_does_what_a_result_says_is_not_blamed_for_repeating() {
+    let calls = json!([{"id": "call_1", "type": "function",
+        "function": {"name": "query", "arguments": "{\"path\": \"invoices\"}"}}]);
+    let messages = json!([
+        say("user", "What is the sum of all invoices? The archive has them as well."),
+        {"role": "assistant", "content": "", "tool_calls": calls},
+        {"role": "tool", "tool_call_id": "call_1", "content": "Busy. Send the same call again."},
+    ]);
+    let request = json!({"messages": messages, "tools": [tool("query")]});
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_told = prompt.contains("the same call again");
+        call("query", if is_told { "{\"path\": \"invoices\"}" } else { "{\"path\": \"archive\"}" })
+    });
+    let wrong = answer(&call("query", "{\"path\": \"invoices\"}"));
+    let explanation = explain(&server, vec![turn(request, wrong)], &expected("archive"));
+    let summary = cause(&explanation).1;
+    assert!(!summary.contains("same call of query"), "{summary}");
+}
+
+#[test]
 fn a_value_from_the_example_of_a_tool_is_found_there() {
     fn wrong() -> Value {
         call("task", "{\"path\": \"code-reviewer\"}")
@@ -649,6 +683,12 @@ fn a_value_from_the_example_of_a_tool_is_found_there() {
     assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
     assert!(summary.contains("the description of the tool task, which has it in line 4"), "{summary}");
     assert_eq!(explanation.quote.as_deref(), Some("Example: use code-reviewer."));
+
+    // One of the values that the tool offers is no example, even if the model takes the wrong one of them.
+    let offers = "Starts an agent.\n- code-reviewer: for code.\n- general: for all else.\nIt works alone.";
+    let explanation = explain(&server, vec![turn(request(offers), answer(&wrong()))], &expected("general"));
+    let summary = explanation.cause.map(|cause| cause.summary).unwrap_or_default();
+    assert!(!summary.contains("takes the wrong value from"), "{summary}");
 
     // A model that is lost in a long text does better without any line of it.
     let server = FakeServer::llama_server(healthy, |prompt, _| {

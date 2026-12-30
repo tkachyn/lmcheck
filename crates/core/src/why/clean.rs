@@ -8,8 +8,10 @@ use serde_json::{Map, Value, json};
 use super::CauseKind;
 use super::formats::are_known;
 use super::investigation::{Investigation, advice};
+use super::mistake::Mistake;
 use super::parts::{self, Unit};
 use super::search::is_fewer;
+use super::trace::Writer;
 use crate::checks::calls_in;
 use crate::engine::{Chat, Engine, Remedy, Writing};
 use crate::http::Failure;
@@ -99,6 +101,9 @@ impl Investigation<'_> {
                 if !self.is_back()? {
                     return Ok(false);
                 }
+                if self.writer == Writer::Model && self.blame_form_of_calls()? {
+                    return Ok(true);
+                }
                 self.conclude(
                     CauseKind::AnswerChanged,
                     "The model gives a good answer, but the server makes something else of it.".to_owned(),
@@ -142,13 +147,8 @@ impl Investigation<'_> {
         if !self.is_back()? {
             return Ok(false);
         }
-        if helps_form {
-            let calls: Vec<_> = (0..self.chat.messages.len()).map(Unit::Calls).collect();
-            for unit in calls {
-                if self.is_written_differently(&[unit])? {
-                    return Ok(true);
-                }
-            }
+        if helps_form && self.are_calls_written_differently(None)? {
+            return Ok(true);
         }
         let changed = prompt.as_deref().map_or_else(Vec::new, |prompt| missing_lines(&self.chat, prompt));
         let (kind, summary, fix) = if helps_form && !changed.is_empty() {
@@ -192,6 +192,50 @@ impl Investigation<'_> {
             )
         };
         self.conclude(kind, summary.to_owned(), fix);
+        Ok(true)
+    }
+
+    /// For a wrong call to a prompt in which the server has written the earlier calls in another way than the app sent them.
+    pub(super) fn imitates_other_form(&mut self) -> Result<bool, Failure> {
+        let is_call = self.lab.recorded.as_ref().is_some_and(|answer| !answer.calls.is_empty());
+        // Another value in another form has nothing to do with the wrong one.
+        let Mistake::Lacks(words) = self.lab.mistake.clone() else { return Ok(false) };
+        Ok(is_call && self.are_calls_written_differently(Some(&words))?)
+    }
+
+    fn are_calls_written_differently(&mut self, words: Option<&str>) -> Result<bool, Failure> {
+        for index in 0..self.chat.messages.len() {
+            if self.is_value_written_differently(&[Unit::Calls(index)], words)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// For a wrong call that arrives as the model wrote it, although it writes a good one to the same prompt by itself. While a
+    /// model writes a call, some servers let it write only the form that they know. If the prompt shows it another one, it does
+    /// not find the right words in the one that it has to take.
+    pub(super) fn blame_form_of_calls(&mut self) -> Result<bool, Failure> {
+        if self.lab.recorded.as_ref().is_none_or(|answer| answer.calls.is_empty()) {
+            return Ok(false);
+        }
+        if self.imitates_other_form()? {
+            return Ok(true);
+        }
+        self.conclude(
+            CauseKind::Settings,
+            "The model gets the whole request and its call arrives as it wrote it, but to the same prompt it writes a good call \
+             by itself. So its words are chosen in another way than your app asks for: with other settings, or because the \
+             server lets it write calls only in a form that the prompt does not show."
+                .to_owned(),
+            advice(
+                FixKind::Option,
+                "Look for settings for sampling, such as penalties, a bias or a high temperature, in the options of the server \
+                 and in any program between it and your app. If there are none, use the chat template that came with the model.",
+                false,
+            ),
+        );
+        self.is_only_likely();
         Ok(true)
     }
 

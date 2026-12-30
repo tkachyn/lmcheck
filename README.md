@@ -106,7 +106,8 @@ chat template at fault, it writes a corrected one.
 ## How it works
 
 1. It repeats the request, to see how often the answer is wrong. One wrong answer can be bad luck.
-2. It compares the request with the prompt that the server made of it. Servers often leave things out and do not tell the app.
+2. It compares what the app sent with what the model read, and what the model wrote with what the app got. Servers and
+   gateways often leave something out or change it, and do not tell the app.
 3. It leaves out half of the request, then smaller and smaller pieces, until a small part is left that makes the
    difference ([delta debugging](https://en.wikipedia.org/wiki/Delta_debugging)).
 4. It counts the best change once more. 5 of 5 wrong answers against 0 of 5 is enough for a verdict, 5 of 5 against 3

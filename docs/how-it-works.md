@@ -5,17 +5,19 @@ culp counts: it lets the model answer several times before and after each change
 
 1. **Repeat.** It sends the request of the wrong answer again, unchanged, usually 5 times. If the mistake does not come
    back often enough to tell a difference, it says so and stops.
-2. **Compare.** It finds out which parts of the request reached the model. llama-server and Ollama show the prompt that
-   they build. For any other server, culp makes parts of the request longer and looks whether the reported length of
-   the prompt grows. This step needs no luck: a part is lost if the prompt stays the same whatever that part contains.
-3. **Deliver.** If something was lost, it looks for a way to get it to the model, checks that everything then arrives,
-   and counts again.
+2. **Compare.** It finds out what the model received of the request. llama-server and Ollama show the prompt that they
+   build. There, culp puts a different word in the place of every text, and sees which texts are missing, cut, doubled,
+   moved or written in another way. So it need not know what a template or a gateway does, or why. For any other server,
+   it makes parts of the request longer and looks whether the reported length of the prompt grows. This step needs no
+   luck: a part is lost if the prompt stays the same whatever that part contains.
+3. **Mend.** If something is different, it writes the prompt that the model should have got, or looks for another way to
+   deliver what is missing, and counts again. If the mistake goes away, the difference is the reason.
 4. **Leave out.** If everything arrived, or the loss was not the reason, it leaves out settings, messages, tools and
    descriptions of tools, first in large groups and then in smaller ones, until a small part is left without which the
    mistake goes away. This is [delta debugging](https://www.debuggingbook.org/html/DeltaDebugger.html), with a test that
    can only be trusted after several answers. If the part is a long text, the search goes on with its lines.
-5. **Read the answer.** It looks at what the model wrote before the server made an answer of it, because a server can
-   lose a tool call that was correct.
+5. **Read the answer.** It compares what the model wrote with what the app got, because a server, or a program in front
+   of it, can lose a tool call that was correct, change a value or cut the end.
 6. **Read the template.** It finds the lines that the chat template adds to every conversation, and leaves them out one
    after another. If the model calls a tool where none is needed, it looks for the line that demands a call and adds
    that an answer in words is allowed. Then it asks the model to call a tool, because a change after which no tool is
@@ -24,22 +26,28 @@ culp counts: it lets the model answer several times before and after each change
    at all. So culp looks where the words of the wrong answer stand in the conversation, and writes what you expected in
    their place. If the model then gets it right, and does not write the wrong word any more once that text is left out,
    it took its answer from there.
-8. **Confirm.** What the search has found is counted once more, and only that count is shown.
-9. **Try to prove itself wrong.** A mistake can go away for other reasons than the change:
-   - Every attempt has other harmless words at the end of the question, such as a word of thanks. If these are enough to
-     end the mistake, the model is undecided, and any change would look like the cause.
-   - Leaving out another part of the same size must not be enough either. If there is no such part, or leaving it out
-     helps as well, a text that says nothing takes the place of the part that was found. If the mistake then stays, what
-     the part says is not the reason: the conversation is too long for the model. To be sure, all of it is replaced by
-     text that says nothing, once as long as before and once a quarter as long.
-   - The unchanged request, sent once more at the end, must still go wrong.
-   - A row of a table is not wrong because the model took its answer from there. If the right answer is in another row
-     of the same table, culp says that the two were mixed up, and goes on searching.
+8. **Ask whether it was there at all.** What you expected can be missing from the request, stand in it in another form,
+   or be replaced by a mark such as "[removed]". Then no search by leaving something out can find it. culp says where it
+   is missing, but calls that the reason only if there is a sign of a loss.
+9. **Confirm.** What the search has found is counted once more, and only that count is shown.
+10. **Try to prove itself wrong.** A mistake can go away for other reasons than the change:
+    - Every attempt has other harmless words at the end of the question, such as a word of thanks. If these are enough to
+      end the mistake, the model is undecided, and any change would look like the cause.
+    - Leaving out another part of the same size must not be enough either. If there is no such part, or leaving it out
+      helps as well, a text that says nothing takes the place of the part that was found. If the mistake then stays, what
+      the part says is not the reason: the conversation is too long for the model. To be sure, all of it is replaced by
+      text that says nothing, once as long as before and once a quarter as long.
+    - The unchanged request, sent once more at the end, must still go wrong.
+    - A row of a table is not wrong because the model took its answer from there. If the right answer is in another row
+      of the same table, culp says that the two were mixed up, and goes on searching.
 
 A change counts only if a difference that large would come up by luck in less than 1 of 100 cases (Fisher's exact
 test, one-sided). 5 wrong answers of 5 against 0 of 5 is enough. If a change helps, but not every time, it gets
 twice as many answers: 5 of 5 against 2 of 10 is enough, against 3 of 10 is not. In between, the count is not looked at,
 because every look would be another chance for luck. A change that only replaces one mistake by another does not count.
+
+In a long conversation, the server needs minutes to read a changed prompt again. So culp first looks for the cause in a
+short copy that makes the same mistake, and what it finds there has to hold in the whole conversation.
 
 ## What to keep in mind
 
@@ -67,6 +75,12 @@ description, a text that got lost, was added or shortened on the way, a server t
 conversation that is too long. The made-up models are as unreliable as real ones: they fail without the fault too, or
 not every time with it. Some have no fault that could be found. The test fails if more than 2 of 100 results name a wrong
 cause. Real models are less regular than these, so the next section counts more.
+
+[A second test](../tests/simulation/invented.rs) asks whether culp needs to know a fault to find it. It makes 53 changes,
+such as cutting a text, renaming a field or dropping a message, in the app, on the way to the server, in the template and
+on the way back, which gives 129 kinds of faults. Nobody told culp about them, and for half of the kinds the test shows
+only the sums, so that nobody can work towards them. It fails if culp finds fewer than 65 of 100, or names a wrong cause
+in more than 5 of 100. In 200 sessions without a fault, it must not blame anything.
 
 [Another test](../tests/reported.rs), also with made-up models, rebuilds 40 faults that people reported for real
 servers and apps, such as Ollama, llama.cpp, vLLM, LiteLLM and Cline, with a link to each report. For about a third of
@@ -135,9 +149,9 @@ Linux, `~/Library/Application Support/culp/` on macOS and `%LOCALAPPDATA%\culp\`
 conversation, so also the files that your agent has read. On Linux and macOS only your account can read it. Keys and other
 headers are not kept. The next recording replaces it; delete it at any time.
 
-In the same folder, `search.jsonl` keeps the answers of the model during a search, so that a search that was stopped can go on. A
-search that finishes deletes it, and a new one replaces it. `tries.jsonl` does the same for `culp try`, until it is used
-for another session.
+In the same folder, `search.jsonl` keeps the answers of the model during a search, so that a search that was stopped can
+go on. A search that finishes deletes it, and a new one replaces it. `tries.jsonl` does the same for `culp try`, until
+it is used for another session.
 
 The folder also has the last result of `culp why`, for `culp report`, and the last corrected chat template or
 Modelfile if there was one.

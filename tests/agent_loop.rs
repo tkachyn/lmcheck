@@ -161,3 +161,38 @@ fn an_amount_that_the_model_worked_out_is_followed_to_its_line() {
     assert!(cause.summary.contains("contradicts the question"), "{}", cause.summary);
     assert!(explanation.trials.iter().any(|trial| trial.change.starts_with("With a third value")));
 }
+
+#[test]
+fn instructions_that_only_an_earlier_request_had_are_missed() {
+    let board = "Bicycles cost 65 kroner.";
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        text(if prompt.contains("65 kroner") { "It costs 65 kroner." } else { "I do not know." })
+    });
+    let first = json!({"messages": [say("system", board), say("user", "Good morning!")]});
+    let second = json!({"messages": [say("user", "What does my bicycle cost?")]});
+    let turns =
+        vec![turn(first, answer(&text("Good morning."))), turn(second, answer(&text("I do not know.")))];
+    let explanation = explain(&server, turns, &expected("65"));
+    let cause = explanation.cause.as_ref().unwrap_or_else(|| panic!("{explanation:#?}"));
+    assert_eq!(cause.kind, CauseKind::Conversation);
+    assert!(
+        cause.summary.contains("without a system prompt, although request 1 had one"),
+        "{}",
+        cause.summary
+    );
+}
+
+#[test]
+fn a_tokenizer_that_loses_blanks_is_found() {
+    let ask = |tokenizer: fn(&str) -> String| {
+        let server = FakeServer { tokenizer, ..FakeServer::llama_server(healthy, |_, _| text("317515")) };
+        let request = json!({"messages": [say("user", "4x60  31 boxes. How many boxes?")]});
+        explain(&server, vec![turn(request, answer(&text("317515")))], &expected("31 boxes"))
+    };
+    let explanation = ask(|text| text.split_whitespace().collect());
+    let cause = explanation.cause.as_ref().unwrap_or_else(|| panic!("{explanation:#?}"));
+    assert_eq!(cause.kind, CauseKind::Broken);
+    assert!(cause.summary.contains("blanks and line breaks are gone"), "{}", cause.summary);
+    // Some tokenizers put a blank in front of a text.
+    assert!(ask(|text| format!(" {text}")).cause.is_none_or(|cause| cause.kind != CauseKind::Broken));
+}

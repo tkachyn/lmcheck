@@ -10,7 +10,7 @@ use super::mistake::{Mistake, is_tool};
 use super::{CauseKind, parts};
 use crate::http::Failure;
 use crate::report::FixKind;
-use crate::session::{ModelAnswer, has_images, role, text_of};
+use crate::session::{ModelAnswer, has_images, is_rules, role, text_of};
 use crate::text::{clean, mentions};
 
 /// Words of a question about something that came along with it.
@@ -23,7 +23,43 @@ fn has_calls(message: &Value) -> bool {
 
 impl Investigation<'_> {
     pub(super) fn is_question_wrong(&mut self) -> Result<bool, Failure> {
-        Ok(self.is_attachment_missing() || self.is_result_as_question()? || self.is_old_question()?)
+        Ok(self.are_rules_gone()?
+            || self.is_attachment_missing()
+            || self.is_result_as_question()?
+            || self.is_old_question()?)
+    }
+
+    /// Whether an earlier request of the same app had instructions, and this one has none.
+    fn are_rules_gone(&mut self) -> Result<bool, Failure> {
+        if self.chat.messages.iter().any(is_rules) {
+            return Ok(false);
+        }
+        let earlier =
+            self.earlier.iter().enumerate().rev().filter(|(_, turn)| turn.model() == self.turn.model());
+        let mut rules = earlier.filter_map(|(number, turn)| {
+            Some((number + 1, turn.chat().messages.into_iter().find(is_rules)?))
+        });
+        let Some((number, rules)) = rules.next() else { return Ok(false) };
+        let quote = text_of(&rules).map(|text| clean(&text, 160));
+        let mut chat = self.chat.clone();
+        chat.messages.insert(0, rules);
+        if !self.try_change(&chat, format!("With the system prompt of request {number}"))? {
+            return Ok(false);
+        }
+        self.result.quote = quote;
+        self.conclude(
+            CauseKind::Conversation,
+            format!(
+                "The app sent this request without a system prompt, although request {number} had one. So the model has \
+                 none of its instructions, and with them it gives a good answer."
+            ),
+            advice(
+                FixKind::Request,
+                "Look at the part of the app that sent this request. It has to put the system prompt in front as well.",
+                true,
+            ),
+        );
+        Ok(true)
     }
 
     /// Whether what a tool returned stands there as if the person had said it: the model made a call, and no result follows.

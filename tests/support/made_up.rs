@@ -41,6 +41,8 @@ pub struct FakeServer {
     pub stop_words: &'static [&'static str],
     /// What unusual settings for sampling do to the model, as words at the end of what it reads.
     pub quirk: &'static str,
+    /// What is left of a text after the server has split it into tokens and put it together again.
+    pub tokenizer: fn(&str) -> String,
     /// What the settings of a request do to the model, as words that it reads.
     pub settings: fn(&Value) -> String,
     pub is_ollama: bool,
@@ -87,6 +89,7 @@ impl FakeServer {
             own_template: "ORIGINAL",
             stop_words: &[],
             quirk: "",
+            tokenizer: str::to_owned,
             settings: |_| String::new(),
             is_ollama: false,
             is_other: false,
@@ -254,6 +257,10 @@ impl FakeServer {
                 let prompt = body["prompt"].as_str().unwrap();
                 let message = (self.model)(prompt, body["options"]["seed"].as_u64().unwrap_or(1));
                 (200, json!({"response": written(&message), "prompt_eval_count": prompt.len() / LETTERS}))
+            }
+            "/tokenize" if body["add_special"] == false => {
+                let text = (self.tokenizer)(body["content"].as_str().unwrap());
+                (200, json!({"tokens": text.bytes().collect::<Vec<_>>()}))
             }
             "/tokenize" => {
                 let content = body["content"].as_str().unwrap();

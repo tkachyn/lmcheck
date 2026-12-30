@@ -71,6 +71,11 @@ pub(crate) trait Engine {
     /// How many tokens a prompt has. Nothing if the server cannot count without answering a whole request.
     fn count(&self, prompt: &str) -> Result<Option<u64>, Failure>;
 
+    /// This text after it was split into tokens and put together again, if the server offers that.
+    fn round_trip(&self, _text: &str) -> Result<Option<String>, Failure> {
+        Ok(None)
+    }
+
     /// The context of the running model, or why it is not known.
     fn context(&self) -> Result<Context, &'static str>;
 

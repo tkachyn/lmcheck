@@ -269,6 +269,20 @@ impl Engine for LlamaServer<'_> {
         Ok(answer.and_then(|value| Some(value.get("tokens")?.as_array()?.len() as u64)))
     }
 
+    fn round_trip(&self, text: &str) -> Result<Option<String>, Failure> {
+        let with_model = |mut body: Value| {
+            if let (Some(model), Some(body)) = (self.model, body.as_object_mut()) {
+                body.insert("model".into(), json!(model));
+            }
+            body
+        };
+        let body = with_model(json!({"content": text, "add_special": false}));
+        let Ok(answer) = self.post(&Request::post("/tokenize", body))? else { return Ok(None) };
+        let Some(tokens) = answer.get("tokens").filter(|tokens| tokens.is_array()) else { return Ok(None) };
+        let answer = self.post(&Request::post("/detokenize", with_model(json!({"tokens": tokens}))))?.ok();
+        Ok(answer.and_then(|value| Some(value.get("content")?.as_str()?.to_owned())))
+    }
+
     fn context(&self) -> Result<Context, &'static str> {
         let per_slot = self.props.pointer("/default_generation_settings/n_ctx").and_then(Value::as_u64);
         let slots = self.props.get("total_slots").and_then(Value::as_u64).unwrap_or(1).max(1);

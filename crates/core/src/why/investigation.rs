@@ -523,7 +523,7 @@ impl<'a> Investigation<'a> {
             }
             return Ok(());
         }
-        if self.is_stored()? {
+        if self.is_stored()? || self.loses_letters()? {
             return Ok(());
         }
         self.trace(losses.is_some() && (!is_changed || is_long(&self.chat)))?;
@@ -829,6 +829,42 @@ impl<'a> Investigation<'a> {
 
     fn is_very_small(&self) -> bool {
         self.engine.quantization().is_some_and(is_very_small)
+    }
+
+    /// Whether the server loses letters or blanks when it splits a text into tokens, before the model sees any of them.
+    fn loses_letters(&mut self) -> Result<bool, Failure> {
+        /// Plain letters, which no tokenizer has a reason to change.
+        const SAMPLE: &str = "Row 4 x 60  has 31 boxes, 75 cents each.\nThe next row is empty.";
+        if self.is_copy || self.is_repeated {
+            return Ok(false);
+        }
+        let Some(text) = self.engine.round_trip(SAMPLE)? else { return Ok(false) };
+        if text.trim() == SAMPLE || text.trim().is_empty() {
+            return Ok(false);
+        }
+        let blanks = |text: &str| text.chars().filter(|letter| letter.is_whitespace()).count();
+        let letters = |text: &str| text.split_whitespace().collect::<String>();
+        let what = if letters(&text) == letters(SAMPLE) && blanks(&text) < blanks(SAMPLE) {
+            "blanks and line breaks are gone, so words and numbers run together"
+        } else {
+            "it is another text afterwards"
+        };
+        self.conclude(
+            CauseKind::Broken,
+            format!(
+                "The server splits texts into tokens in the wrong way for this model. If it takes a simple sentence apart \
+                 and puts it together again, {what}. So the model does not read what the app sent."
+            ),
+            advice(
+                FixKind::Model,
+                "Start the server without --override-kv for the tokenizer. If it has no such option, the file of the \
+                 model names the wrong tokenizer: download the model from another publisher, or convert it again with a \
+                 new version of llama.cpp.",
+                true,
+            ),
+        );
+        self.is_only_likely();
+        Ok(true)
     }
 
     /// Whether the model loses track of what it reads. Then every shorter request looks like a correction.

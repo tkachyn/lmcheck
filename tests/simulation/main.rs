@@ -3,6 +3,7 @@
 //! and some change their mind with every other word of the request.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+mod agent_world;
 mod agents;
 mod chats;
 mod invented;

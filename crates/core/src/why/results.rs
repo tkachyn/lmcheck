@@ -1,13 +1,17 @@
 //! Results of tools that do not tell the model whether its call worked, so that it makes the call again.
 
+use serde_json::Value;
+
 use super::investigation::{Investigation, advice};
 use super::mistake::{Mistake, is_same_call, known_call};
-use super::{CauseKind, parts};
+use super::names::names_in;
+use super::{CauseKind, Lab, parts};
+use crate::checks::names_in_calls;
 use crate::engine::Chat;
 use crate::http::Failure;
 use crate::report::FixKind;
 use crate::session::{role, text_of};
-use crate::text::clean;
+use crate::text::{clean, mentions};
 
 /// Words in the first lines of a result that say that something went wrong.
 const FAILURES: [&str; 14] = [
@@ -90,6 +94,50 @@ impl Investigation<'_> {
         Ok(true)
     }
 
+    /// Whether the model answers from the result as soon as it cannot make the call again. Small models call a tool as long as
+    /// one is offered.
+    pub(super) fn answers_without_tools(&mut self) -> Result<bool, Failure> {
+        let Some((index, tool)) = self.repeated_result() else { return Ok(false) };
+        let result = self.chat.messages.get(index).and_then(text_of).unwrap_or_default();
+        let asked = parts::question(&self.chat).and_then(|index| text_of(self.chat.messages.get(index)?));
+        let asked = asked.unwrap_or_default();
+        let values: Vec<_> =
+            values_in(&result).into_iter().filter(|value| !mentions(&asked, value)).collect();
+        if values.is_empty() || self.chat.tools.is_empty() || says_failure(&result) {
+            return Ok(false);
+        }
+        let chat = Chat { tools: Vec::new(), ..self.chat.clone() };
+        let change = "Without the tools, now that the result is there";
+        let fails = |lab: &Lab, seed: u32| {
+            let answer = lab.answer(&chat, seed)?;
+            let has_answer = answer.calls.is_empty() && names_in_calls(&answer.text).is_empty();
+            Ok(!has_answer || !values.iter().any(|value| mentions(&answer.text, value)))
+        };
+        if !self.lab.may_help_with(change, &|seed| fails(&self.lab, seed))? {
+            return Ok(false);
+        }
+        let counts = self.lab.count_with(change, |seed| fails(&self.lab, seed))?;
+        if !self.judge(change.to_owned(), counts)? {
+            return Ok(false);
+        }
+        let text = "If no further call is needed, let the app leave the tools out or send \"tool_choice\": \"none\" once the \
+                    result is there. A larger model can tell by itself when to stop.";
+        if !self.has_arrived || self.engine.cannot_render(&self.chat).is_some() {
+            // Something that nobody sees can be added to the request because of the tools.
+            self.suggest(FixKind::Request, text);
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::Tools,
+            format!(
+                "The model has the result of {tool} already and makes the same call again, because your app offers the tools \
+                 with this request too. Without them, it answers from the result."
+            ),
+            advice(FixKind::Request, text, true),
+        );
+        Ok(true)
+    }
+
     /// The last result of the tool that the model calls again, and the name of the tool.
     fn repeated_result(&self) -> Option<(usize, String)> {
         let again = match &self.lab.mistake {
@@ -106,6 +154,27 @@ impl Investigation<'_> {
         let index = last_result_of(&self.chat, &again)?;
         Some((index, clean(&again, 60)))
     }
+}
+
+/// The single values in a result, without the names of the fields.
+fn values_in(result: &str) -> Vec<String> {
+    fn collect(value: &Value, found: &mut Vec<String>) {
+        match value {
+            Value::String(text) => found.push(text.trim().to_owned()),
+            Value::Number(number) => found.push(number.to_string()),
+            Value::Array(items) => items.iter().for_each(|item| collect(item, found)),
+            Value::Object(fields) => fields.values().for_each(|value| collect(value, found)),
+            _ => {}
+        }
+    }
+    const SHORTEST: usize = 2;
+    let mut found = Vec::new();
+    match serde_json::from_str(result) {
+        Ok(value) => collect(&value, &mut found),
+        Err(_) => found = names_in(result),
+    }
+    found.retain(|value| value.chars().count() >= SHORTEST);
+    found
 }
 
 /// The last result of a tool in the step that the model has just made.

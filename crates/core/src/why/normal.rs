@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::CauseKind;
 use super::investigation::{Investigation, advice};
@@ -28,7 +28,7 @@ pub(super) struct Repair {
     apply: fn(&mut Chat),
 }
 
-const REPAIRS: [Repair; 15] = [
+const REPAIRS: [Repair; 16] = [
     Repair {
         kind: CauseKind::Tools,
         change: "the tools in the usual form and field",
@@ -36,6 +36,15 @@ const REPAIRS: [Repair; 15] = [
         advice: "Send them in the field \"tools\", each as {\"type\": \"function\", \"function\": {\"name\", \"description\", \
                  \"parameters\"}}.",
         apply: usual_tools,
+    },
+    Repair {
+        kind: CauseKind::Tools,
+        change: "the tools of the system prompt in the field for tools",
+        summary: "Your app describes its tools only as a text in the system prompt and sends none in the field \"tools\", so \
+                  the model does not get them in the form that it was trained with.",
+        advice: "Send them in the field \"tools\", and let the server write them for the model. If your app has several forms \
+                 for tools, choose the one for this model.",
+        apply: tools_from_text,
     },
     Repair {
         kind: CauseKind::NeverArrived,
@@ -238,6 +247,97 @@ fn usual_tools(chat: &mut Chat) {
         }
         *tool = json!({"type": "function", "function": function});
     }
+}
+
+fn tools_from_text(chat: &mut Chat) {
+    if !chat.tools.is_empty() {
+        return;
+    }
+    let rules = chat.messages.iter().filter(|message| is_rules(message)).filter_map(text_of);
+    let text = rules.collect::<Vec<_>>().join("\n");
+    chat.tools = [typed_tools(&text), json_tools(&text)].concat();
+    let mut names = BTreeSet::new();
+    chat.tools
+        .retain(|tool| tool.pointer("/function/name").is_some_and(|name| names.insert(name.to_string())));
+}
+
+/// A definition that is not complete yet.
+#[derive(Default)]
+struct Open {
+    name: String,
+    said: String,
+    fields: Map<String, Value>,
+    needed: Vec<Value>,
+}
+
+/// Definitions such as "type look_up = (_: { number: string }) => any;" with comments in front.
+fn typed_tools(text: &str) -> Vec<Value> {
+    let comment = |line: &str| line.trim().strip_prefix("//").map(|text| text.trim().to_owned());
+    let mut tools = Vec::new();
+    let mut said: Vec<String> = Vec::new();
+    let mut open: Option<Open> = None;
+    for line in text.lines().map(str::trim) {
+        if let Some(text) = comment(line) {
+            said.push(text);
+            continue;
+        }
+        let words = std::mem::take(&mut said).join(" ");
+        let head = line.strip_prefix("type ").and_then(|rest| rest.split_once('='));
+        if let Some((name, rest)) = head.filter(|(_, rest)| rest.trim_start().starts_with('(')) {
+            open = Some(Open { name: name.trim().to_owned(), said: words.clone(), ..Open::default() });
+            if !rest.contains("=>") {
+                continue;
+            }
+        }
+        if line.contains("=>")
+            && let Some(Open { name, said, fields, needed }) = open.take()
+        {
+            let parameters = json!({"type": "object", "properties": fields, "required": needed});
+            let function = json!({"name": name, "description": said, "parameters": parameters});
+            tools.push(json!({"type": "function", "function": function}));
+        } else if let Some(Open { fields, needed, .. }) = &mut open
+            && let Some((name, kind)) = line.trim_end_matches([',', ';']).split_once(':')
+        {
+            let kind = match kind.trim() {
+                kind @ ("string" | "number" | "boolean") => kind,
+                "integer" => "integer",
+                kind if kind.ends_with("[]") => "array",
+                kind if kind.starts_with('"') => "string",
+                _ => "object",
+            };
+            let field = name.trim().trim_end_matches('?').to_owned();
+            if !name.trim().ends_with('?') {
+                needed.push(field.clone().into());
+            }
+            fields.insert(field, json!({"type": kind, "description": words}));
+        }
+    }
+    tools
+}
+
+/// Definitions in JSON, alone or in a list.
+fn json_tools(text: &str) -> Vec<Value> {
+    fn is_tool(value: &Value) -> bool {
+        let function = value.get("function").unwrap_or(value);
+        let schema = function.get("parameters").or_else(|| function.get("input_schema"));
+        function.get("name").is_some_and(Value::is_string) && schema.is_some_and(Value::is_object)
+    }
+    let mut chat = Chat::default();
+    let mut rest = text;
+    while let Some(start) = rest.find(['{', '[']) {
+        rest = rest.get(start..).unwrap_or_default();
+        let mut values = serde_json::Deserializer::from_str(rest).into_iter::<Value>();
+        let value = values.next().and_then(Result::ok);
+        let end = if value.is_some() { values.byte_offset() } else { 1 };
+        rest = rest.get(end.max(1)..).unwrap_or_default();
+        match value {
+            Some(Value::Array(items)) => chat.tools.extend(items.into_iter().filter(is_tool)),
+            Some(value) if is_tool(&value) => chat.tools.push(value),
+            _ => {}
+        }
+    }
+    usual_tools(&mut chat);
+    chat.tools
 }
 
 fn usual_rules(chat: &mut Chat) {
@@ -643,6 +743,35 @@ mod tests {
         assert_eq!(messages[0]["tool_calls"][0]["function"]["arguments"], "{\"word\":\"\u{811a}\"}");
         assert_eq!(text("\u{1b}[31mred\u{1b}[0m", "tool"), "red");
         assert_eq!(text("pass\u{200b}word\u{feff}", "user"), "password");
+    }
+
+    #[test]
+    fn reads_tools_that_stand_in_the_system_prompt() {
+        let typed = "Be short.\nnamespace functions {\n\n// Bookings of a bay.\ntype schedule = (_: {\n// Number, 1 to 9\n\
+                     bay: number,\nday?: string,\n}) => any;\n\n// The time.\ntype now = () => any;\n\n}";
+        let as_json = "Tools: [{\"name\": \"now\", \"input_schema\": {\"type\": \"object\"}}]\nExample: {\"name\": \"x\"}";
+        let tools = |text: &str| {
+            let mut chat =
+                Chat { messages: vec![json!({"role": "system", "content": text})], ..Chat::default() };
+            tools_from_text(&mut chat);
+            chat.tools
+        };
+        let found = tools(typed);
+        assert_eq!(found.len(), 2);
+        assert_eq!(
+            found[0]["function"],
+            json!({"name": "schedule", "description": "Bookings of a bay.", "parameters": {
+                "type": "object", "required": ["bay"], "properties": {
+                    "bay": {"type": "number", "description": "Number, 1 to 9"},
+                    "day": {"type": "string", "description": ""}}}})
+        );
+        assert_eq!(found[1]["function"]["name"], "now");
+        let found = tools(as_json);
+        assert_eq!(
+            found,
+            [json!({"type": "function", "function": {"name": "now", "parameters": {"type": "object"}}})]
+        );
+        assert!(tools("Use the tool look, and give it a path.").is_empty());
     }
 
     #[test]

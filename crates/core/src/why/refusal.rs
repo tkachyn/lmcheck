@@ -1,11 +1,12 @@
 //! Requests that the server does not accept.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::investigation::advice;
 use super::normal;
 use super::parts::{self, Unit};
 use super::search::minimise;
+use super::standard::explain_form;
 use super::{Cause, CauseKind, Explanation};
 use crate::engine::{Chat, Context, Engine, Overflow, Remedy};
 use crate::http::Failure;
@@ -215,6 +216,12 @@ fn blame_part(
     accepts: &dyn Fn(&Chat) -> Result<bool, Failure>,
     result: &mut Explanation,
 ) -> Result<bool, Failure> {
+    // Another form that says the same is the best answer, because nothing has to go.
+    if let Some((what, text)) = explain_form(chat, most, accepts)? {
+        result.cause = refused(format!("The server does not accept the form of the request: {what}."));
+        result.fix = Some(advice(FixKind::Request, &text, true));
+        return Ok(true);
+    }
     let tools: Vec<_> = (0..chat.tools.len()).map(Unit::Tool).collect();
     let takes = |units: &[Unit]| accepts(&parts::without(chat, units));
     if !tools.is_empty() && takes(&tools)? {
@@ -236,7 +243,6 @@ fn blame_part(
             return Ok(true);
         }
     }
-    // Another form that says the same is the best answer, because nothing has to go.
     for repair in normal::needed(chat) {
         if accepts(&normal::repaired(chat, &[repair]))? {
             let summary = format!("The server does not accept the form of the request. {}", repair.summary);
@@ -248,7 +254,20 @@ fn blame_part(
     // The last message stays, because a conversation without a question is another reason for a refusal.
     let messages: Vec<_> = (0..chat.messages.len().saturating_sub(1)).collect();
     if messages.is_empty() || !takes(&messages)? {
-        return Ok(false);
+        // With a plain question in its place, only that message can be the reason.
+        let mut other = chat.clone();
+        let Some(last) = other.messages.last_mut() else { return Ok(false) };
+        *last = json!({"role": "user", "content": "Hello"});
+        if messages.is_empty() || !accepts(&other)? {
+            return Ok(false);
+        }
+        let name = parts::name_of_message(chat, messages.len());
+        let summary =
+            format!("The server accepts the request with another last message, so the reason is in {name}.");
+        let text = "The words of the server say what is wrong there. Let the app send it in the form that they ask for.";
+        result.cause = refused(summary);
+        result.fix = Some(advice(FixKind::Request, text, false));
+        return Ok(true);
     }
     let found = minimise(messages, most, takes)?;
     blame_messages(chat, &found, result);

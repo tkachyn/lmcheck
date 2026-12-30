@@ -8,6 +8,7 @@ mod chats;
 mod invented;
 #[path = "../support/made_up.rs"]
 mod made_up;
+mod refusals;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;

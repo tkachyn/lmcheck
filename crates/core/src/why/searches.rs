@@ -6,7 +6,8 @@ use super::controls::Reason;
 use super::investigation::{Investigation, MAX_SEARCH, advice};
 use super::lab::MOST_TOKENS;
 use super::losses::into_last_message;
-use super::mistake::{Mistake, is_tool};
+use super::mistake::{Mistake, fits_exactly, is_tool};
+use super::orders::Order;
 use super::parts::{self, Definition, RuleKind, Unit};
 use super::search::{is_fewer, isolate, minimise};
 use super::spoiled::share_of_thoughts;
@@ -15,12 +16,25 @@ use super::{CauseKind, Progress};
 use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
-use crate::session::is_rules;
-use crate::text::{mentions, mentions_in_json};
+use crate::session::{is_rules, text_of};
+use crate::text::{clean, mentions, mentions_in_json};
 
 /// Seeds that no other experiment uses.
 const SEEDS: u32 = 5000;
 const ADVICE: &str = "Remove this from the request, or change its value, in the settings of the app.";
+
+/// Whether a text has all of these words, if perhaps with other endings or in another order. Numbers are data.
+fn repeats(text: &str, words: &str) -> bool {
+    const STEM: usize = 4;
+    let stems = |text: &str| -> Vec<String> {
+        let words = text.split(|letter: char| !letter.is_alphanumeric()).filter(|word| !word.is_empty());
+        words.map(|word| word.to_lowercase().chars().take(STEM).collect()).collect()
+    };
+    let (known, wanted) = (stems(text), stems(words));
+    !words.contains(|letter: char| letter.is_ascii_digit())
+        && wanted.len() > 1
+        && wanted.iter().all(|word| known.contains(word))
+}
 
 impl Investigation<'_> {
     /// Whether the answer cannot be good without this part.
@@ -167,6 +181,10 @@ impl Investigation<'_> {
             && !is_tool(&self.chat, words)
             && (!parts::say(&self.chat, found, words) || are_rows(&self.chat, found))
         {
+            let words = words.clone();
+            if self.is_never_forbidden(found, &words, &names)? {
+                return Ok(true);
+            }
             // Without the numbers, a model cannot add them up wrongly, and without a row, it cannot take it for another one.
             // That does not make them wrong.
             let summary = format!("The mistake comes up only together with {names}.");
@@ -184,6 +202,39 @@ impl Investigation<'_> {
         }
         let summary = format!("The model is led to the mistake by {names}.");
         self.confirm_as(found, kind, summary, advice(FixKind::Request, advice_text, true))
+    }
+
+    /// For words that the model takes over from a text that is right: whether it leaves them out if the request says so.
+    fn is_never_forbidden(&mut self, found: &[Unit], words: &str, names: &str) -> Result<bool, Failure> {
+        let Some(text) = parts::quote(&self.chat, found).filter(|text| repeats(text, words)) else {
+            return Ok(false);
+        };
+        let rule =
+            format!("Do not write \"{words}\" in the answer, and nothing else that was not asked for.");
+        let Some(index) = parts::question(&self.chat) else { return Ok(false) };
+        let mut chat = self.chat.clone();
+        if let Some(message) = chat.messages.get_mut(index) {
+            let asked = text_of(message).unwrap_or_default();
+            parts::set_text(message, &format!("{asked}\n\n{rule}"));
+        }
+        if !self.try_change(&chat, "With a sentence that forbids the wrong words".to_owned())? {
+            return Ok(false);
+        }
+        self.result.quote = Some(clean(&text, 160));
+        self.conclude(
+            CauseKind::Conversation,
+            format!(
+                "The request does not say clearly that the answer must not have this, and the model takes the words over from \
+                 {names}. With a sentence at the end that says so, it gives a good answer."
+            ),
+            advice(
+                FixKind::Request,
+                "Say in the request what the answer may have in it and what not, such as \"Output only the result, without an \
+                 introduction or an explanation\".",
+                true,
+            ),
+        );
+        Ok(true)
     }
 
     pub(super) fn confirm_as(
@@ -400,6 +451,13 @@ impl Investigation<'_> {
     /// Servers let the model write only what the form of the answer allows. It has to take a wrong value if the right one is
     /// not allowed.
     fn limits_the_answer(&mut self, found: &[Unit]) -> Result<bool, Failure> {
+        const FORMS: [&str; 2] = ["response_format", "format"];
+        if let [Unit::Setting(name)] = found
+            && FORMS.contains(&name.as_str())
+            && self.is_good_answer_allowed(found)?
+        {
+            return self.blame_form_of_server(found, "");
+        }
         let [unit @ Unit::Rules(..)] = found else { return Ok(false) };
         let Some(rule) = parts::rule(&self.chat, unit) else { return Ok(false) };
         let field = rule.argument.trim_end_matches(" of the answer");
@@ -417,10 +475,50 @@ impl Investigation<'_> {
                 "Look whether these limits allow the right value, and correct them if they do not.",
             ),
         };
+        if self.is_good_answer_allowed(found)? {
+            return self.blame_form_of_server(found, &format!(", at {field}"));
+        }
         let summary = format!(
             "The form that your app sets for the answer {limit}, and the model makes the mistake only because of that."
         );
         self.confirm_as(found, CauseKind::Settings, summary, advice(FixKind::Request, text, false))
+    }
+
+    fn blame_form_of_server(&mut self, found: &[Unit], place: &str) -> Result<bool, Failure> {
+        let summary = format!(
+            "The server applies the form that your app sets for the answer wrongly{place}. Without the rules for it, the \
+             model writes a good answer, and that keeps every rule of the form."
+        );
+        let text = "Update the server, or let it use another program for the form of answers if it has one, such as \
+                    --structured-outputs-config in vLLM. Until then, let the app send a simpler form at this place.";
+        self.confirm_as(found, CauseKind::Ignored, summary, advice(FixKind::Option, text, false))
+    }
+
+    /// Whether the good answers that the model gives without these rules keep the whole form, rules included.
+    fn is_good_answer_allowed(&self, rules: &[Unit]) -> Result<bool, Failure> {
+        const ANSWERS: u32 = 3;
+        let forms = Order::all(&self.chat);
+        let Some(schema) = forms.iter().find_map(|order| match order {
+            Order::Json(schema) => schema.as_ref(),
+            _ => None,
+        }) else {
+            return Ok(false);
+        };
+        let chat = self.without(rules);
+        let mut allowed = 0;
+        for seed in 1..=ANSWERS {
+            let answer = self.lab.answer(&chat, seed)?;
+            if !self.lab.mistake.is_corrected_by(&answer, &self.chat) {
+                continue;
+            }
+            let text = answer.text.trim().trim_start_matches("```json").trim_matches('`').trim();
+            let value = serde_json::from_str::<Value>(text).ok();
+            if value.and_then(|value| fits_exactly(schema, &value)) != Some(true) {
+                return Ok(false);
+            }
+            allowed += 1;
+        }
+        Ok(allowed > 1)
     }
 
     /// Lists of forbidden tokens are made for one model, and the same numbers mean something else for another one.

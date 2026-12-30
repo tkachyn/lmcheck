@@ -474,3 +474,127 @@ fn a_call_at_the_end_is_missed_and_an_answer_that_speaks_of_the_tool_is_good() {
     assert!(summary.starts_with("The tool call in message 2 of 2 never reached"), "{summary}");
     assert!(explanation.fix.unwrap().summary.contains("send the result of the call"));
 }
+
+#[test]
+fn a_rule_that_stands_only_in_the_form_of_the_answer_is_not_seen() {
+    fn record(phone: &str) -> Value {
+        text(&format!("{{\"phone\": \"{phone}\"}}"))
+    }
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        record(if prompt.contains("in international format") { "+31621458830" } else { "0621458830" })
+    });
+    let phone = json!({"type": "string", "description": "The number in international format"});
+    let city = json!({"type": "string", "description": "The city in capital letters"});
+    let schema = json!({"type": "object", "properties": {"phone": phone, "city": city}});
+    let request = json!({
+        "messages": [say("user", "Fill in the record: this is Pieter, reach me on 06 2145 8830.")],
+        "response_format": {"type": "json_schema", "json_schema": {"name": "record", "schema": schema}}
+    });
+    let explanation = ask(&server, request.clone(), &expected("+31621458830"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::NeverArrived, "{explanation:#?}");
+    assert!(summary.contains("never sees the text for phone in response_format."), "{summary}");
+
+    // A server that writes them into the prompt hides nothing.
+    let shows: fn(&Value) -> Result<String, &'static str> =
+        |body| Ok(format!("{}{}", body["response_format"], healthy(body)?));
+    let server = FakeServer::llama_server(shows, |_, _| record("0621458830"));
+    let explanation = ask(&server, request, &expected("+31621458830"));
+    assert!(explanation.cause.is_none_or(|cause| cause.kind != CauseKind::NeverArrived));
+}
+
+#[test]
+fn a_form_that_allows_the_good_answer_is_not_to_blame() {
+    // The mask of the server lets nothing follow after a list of objects.
+    fn mask(body: &Value) -> String {
+        let extras = "/response_format/json_schema/schema/properties/extras/items/properties";
+        body.pointer(extras).map(|_| " STUCK".to_owned()).unwrap_or_default()
+    }
+    let model = |prompt: &str, _: u64| {
+        let start = "{\"guest\": \"Falk\", \"extras\": [{\"item\": \"rods\"}]";
+        text(&if prompt.contains("STUCK") {
+            start.to_owned()
+        } else {
+            format!("{start}, \"harbour\": \"Lysekil\"}}")
+        })
+    };
+    let ask_with = |item: &Value| {
+        let server = FakeServer { settings: mask, ..FakeServer::llama_server(healthy, model) };
+        let field = json!({"type": "string"});
+        let extra = json!({"type": "object", "properties": {"item": item}, "additionalProperties": false});
+        let schema = json!({"type": "object", "additionalProperties": false, "properties": {
+            "guest": field, "extras": {"type": "array", "items": extra}, "harbour": field}});
+        let request = json!({
+            "messages": [say("user", "Fill in the form: Falk, rods, we pick it up in Lysekil.")],
+            "response_format": {"type": "json_schema", "json_schema": {"name": "booking", "schema": schema}}
+        });
+        let stuck = answer(&model("STUCK", 1));
+        explain(&server, vec![turn(request, stuck)], &expected("Lysekil"))
+    };
+    let explanation = ask_with(&json!({"type": "string"}));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Ignored, "{explanation:#?}");
+    assert!(summary.contains("applies the form that your app sets for the answer wrongly"), "{summary}");
+
+    let explanation = ask_with(&json!({"type": "string", "enum": ["life jackets"]}));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Settings, "{explanation:#?}");
+    assert!(!summary.contains("wrongly"), "{summary}");
+}
+
+#[test]
+fn words_that_the_request_never_forbids_are_no_fault_of_the_text_that_has_them() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_told = !prompt.contains("suggested as an edit") || prompt.contains("Do not write");
+        text(if is_told { "total = 4" } else { "Here is the code with the suggested edit:\ntotal = 4" })
+    });
+    let asked = "Here is a file:\ntotal = 3\nThe following code was suggested as an edit:\ntotal = 4\nPlease apply it.";
+    let explanation = ask(&server, json!({"messages": [say("user", asked)]}), &wrong("suggested edit"));
+    let (_, summary) = cause(&explanation);
+    assert!(summary.starts_with("The request does not say clearly"), "{explanation:#?}");
+    assert!(fix(&explanation).1);
+}
+
+#[test]
+fn a_rule_about_a_tool_that_its_description_does_not_have_is_named() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let is_told =
+            prompt.contains("Books it. Before you book") || prompt.matches("wait for a yes").count() > 1;
+        if is_told { text("Friday at ten, is that right?") } else { call("book", "{\"day\": \"Friday\"}") }
+    });
+    let rules =
+        "You are the voice of a workshop.\nOpen from 9:00 to 17:00.\nBefore you book, wait for a yes.";
+    let mut book = tool("book");
+    book["function"]["description"] = "Books it.".into();
+    let request =
+        json!({"messages": [say("system", rules), say("user", "Put me down for Friday.")], "tools": [book]});
+    let explanation = ask(&server, request, &wrong("book"));
+    let (text, is_tried) = fix(&explanation);
+    assert!(
+        is_tried && text.starts_with("The description of the tool book says nothing"),
+        "{explanation:#?}"
+    );
+    assert!(text.contains("line 3 of the system prompt"), "{text}");
+}
+
+#[test]
+fn a_model_that_calls_a_tool_as_long_as_there_is_one_needs_a_request_without() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        if prompt.contains("\"parameters\"") {
+            call("look", "{\"path\": \"Harbour Square\"}")
+        } else {
+            text("It leaves at 17:42 from platform B.")
+        }
+    });
+    let calls = json!([{"id": "call_1", "type": "function",
+        "function": {"name": "look", "arguments": "{\"path\": \"Harbour Square\"}"}}]);
+    let request = json!({"messages": [
+        say("user", "When does the next tram leave at Harbour Square?"),
+        {"role": "assistant", "content": null, "tool_calls": calls},
+        {"role": "tool", "tool_call_id": "call_1", "content": "{\"time\": \"17:42\", \"platform\": \"B\"}"}
+    ], "tools": [tool("look"), tool("read")]});
+    let explanation = ask(&server, request, &wrong("look"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
+    assert!(summary.starts_with("The model has the result of look already"), "{summary}");
+}

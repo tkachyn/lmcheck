@@ -12,9 +12,10 @@ use super::lab::{Lab, MOST_TOKENS};
 use super::losses::{Arrival, Losses, Sight, added_tokens, into_last_message};
 use super::mistake::{CALL_MARKS, Mistake, contains, is_tool};
 use super::parts::{self, Unit};
+use super::received::Change;
 use super::refusal::{explain_length, explain_refusal};
 use super::sanity::{knows_simple_things, remembers_long_text};
-use super::search::is_fewer;
+use super::search::{is_fewer, minimise};
 use super::short::is_long;
 use super::size::{billions, size_in_name};
 use super::suspects::{lines_of_data, outdated_lines};
@@ -69,7 +70,7 @@ pub(crate) struct Investigation<'a> {
     /// Where the wrong words of the answer come from.
     pub(super) writer: Writer,
     /// Whether it was measured that the model gets everything.
-    has_arrived: bool,
+    pub(super) has_arrived: bool,
     /// Whether an answer without a tool only repeats what was said before.
     pub(super) is_known: bool,
     /// Whether a description of a tool helps, but a rule could be wrong as well.
@@ -378,6 +379,25 @@ impl<'a> Investigation<'a> {
             }
             // The first token is enough to see whether the server takes a request.
             let accepts = |chat: &Chat| Ok(self.lab.shortest_answer(chat)?.refusal.is_none());
+            // They are sent as a text here, whatever the app did.
+            if self.turn.path.contains("/v1/")
+                && has_calls_as_objects(&self.turn.request)
+                && accepts(&self.chat)?
+            {
+                self.conclude(
+                    CauseKind::Refused,
+                    "The app sends the arguments of earlier tool calls as an object. The server accepts the same request \
+                     with these arguments as a text."
+                        .to_owned(),
+                    advice(
+                        FixKind::Request,
+                        "Let the app send the field arguments of every earlier call as JSON written as a text.",
+                        true,
+                    ),
+                );
+                self.is_only_likely();
+                return Ok(());
+            }
             return explain_refusal(self.engine, &self.chat, &recorded, &accepts, self.result);
         }
         if self.has_filled_context(&recorded)? || self.has_limit_of_server(&recorded)? {
@@ -471,7 +491,7 @@ impl<'a> Investigation<'a> {
             }
             _ => {}
         }
-        if self.mend_prompt(losses.is_some())? {
+        if self.mend_prompt(losses.is_some())? || self.show_unread_texts()? {
             return Ok(());
         }
         if self.is_order_ignored()? || self.restore_tools()? || self.offer_expected_tool(false)? {
@@ -508,7 +528,7 @@ impl<'a> Investigation<'a> {
             }
             Area::Unknown => self.search_everywhere((is_replaced, is_changed))?,
         };
-        if is_found || self.is_copy || self.offer_expected_tool(true)? {
+        if is_found || self.is_copy || self.offer_expected_tool(true)? || self.answers_without_tools()? {
             return Ok(());
         }
         self.note_undescribed_fields();
@@ -1554,6 +1574,14 @@ impl<'a> Investigation<'a> {
             return Ok(true);
         }
         let is_about_tools = matches!(self.lab.mistake, Mistake::NoTool | Mistake::CallAsText(_));
+        // For a call that arrives as a text, the template says more.
+        if !is_about_tools
+            && !self.is_rounded()
+            && let Some(change) = self.change_on_the_way_back(&prompt)?
+        {
+            self.blame_change(&change);
+            return Ok(true);
+        }
         let is_about_calls = is_about_tools
             || matches!(self.lab.mistake, Mistake::BadArguments { .. } | Mistake::UnknownTool(_));
         if !is_about_calls && !self.is_rounded() {
@@ -1635,6 +1663,15 @@ impl<'a> Investigation<'a> {
         Ok(true)
     }
 
+    /// The same change was seen in every answer that was compared with what the model had written.
+    pub(super) fn blame_change(&mut self, change: &Change) {
+        let summary = format!(
+            "{}. The server, or a program between it and your app, changes the answer on the way back.",
+            change.describe()
+        );
+        self.conclude(CauseKind::AnswerChanged, summary, advice(FixKind::Option, change.advice(), false));
+    }
+
     /// Whether the answer has a mark for calls that the template of the server never uses.
     fn has_template_for_other_calls(&self) -> bool {
         let tools = !self.chat.tools.is_empty();
@@ -1667,6 +1704,51 @@ impl<'a> Investigation<'a> {
         self.lab.may_help(&self.without(units), &change)
     }
 
+    /// The lines of the system prompt that the model follows only if they are repeated at the end. Nothing if most of them
+    /// are needed for that.
+    fn rule_that_matters(&self) -> Result<Vec<Unit>, Failure> {
+        const TESTS: usize = 8;
+        const FEW: usize = 2;
+        let lines = parts::system_lines(&self.chat);
+        if lines.len() <= FEW {
+            return Ok(Vec::new());
+        }
+        let repeated =
+            |lines: &[Unit]| into_last_message(&self.chat, &[parts::text_of_lines(&self.chat, lines)]);
+        let found = minimise(lines, TESTS, |lines| match repeated(lines) {
+            Some(chat) => {
+                self.lab.seems_gone(&chat, "With some lines of the system prompt in the last message")
+            }
+            None => Ok(false),
+        })?;
+        Ok(if found.len() <= FEW { found } else { Vec::new() })
+    }
+
+    /// For a call that a rule forbids: whether the model follows the rule if it stands in the definition of the tool.
+    fn put_into_description(&mut self, rule: &[Unit]) -> Result<bool, Failure> {
+        let Some(words) = self.lab.mistake.unwanted_words().map(str::to_owned) else { return Ok(false) };
+        let mut chat = self.chat.clone();
+        let tool = chat.tools.iter_mut().find(|tool| tool_name(tool) == Some(&words));
+        let Some(description) = tool.and_then(|tool| tool.pointer_mut("/function/description")) else {
+            return Ok(false);
+        };
+        let text = parts::text_of_lines(&self.chat, rule);
+        *description = format!("{} {}", description.as_str().unwrap_or_default(), text.trim()).trim().into();
+        let (tool, names) = (clean(&words, 60), parts::names(&self.chat, rule));
+        if !self.try_change(&chat, format!("With {names} in the description of {tool} as well"))? {
+            return Ok(false);
+        }
+        self.result.quote = parts::quote(&self.chat, rule);
+        self.suggest(
+            FixKind::Request,
+            &format!(
+                "The description of the tool {tool} says nothing about a rule that stands only in {names}, and the model \
+                 decides by the description. Write the rule there as well: with that, the model follows it."
+            ),
+        );
+        Ok(true)
+    }
+
     /// Repeats the instructions where models pay the most attention. A model that is too weak also does better like this, so
     /// it says nothing about the cause.
     fn say_it_elsewhere(&mut self) -> Result<(), Failure> {
@@ -1693,7 +1775,15 @@ impl<'a> Investigation<'a> {
                 } else {
                     "From where they are now, they may not even reach the model."
                 };
-                let text = format!("In the app, put the instructions that matter {place}. {otherwise}");
+                let rule = self.rule_that_matters()?;
+                if !rule.is_empty() && self.put_into_description(&rule)? {
+                    break;
+                }
+                let what = match rule.as_slice() {
+                    [] => "the instructions that matter".to_owned(),
+                    rule => parts::names(&self.chat, rule),
+                };
+                let text = format!("In the app, put {what} {place}. {otherwise}");
                 self.suggest(FixKind::Request, &text);
                 break;
             }
@@ -1719,4 +1809,12 @@ fn goes_in_circles(text: &str) -> bool {
     // The last word may be cut off.
     let end = start.and_then(|start| text.get(start..)).and_then(|end| Some(end.rsplit_once(' ')?.0));
     end.is_some_and(|end| text.matches(end).count() >= TIMES)
+}
+
+/// Whether an earlier tool call has its arguments as an object, where most servers take only a text.
+fn has_calls_as_objects(request: &Value) -> bool {
+    let messages = request.get("messages").and_then(Value::as_array).into_iter().flatten();
+    let calls = messages.filter_map(|message| message.get("tool_calls")?.as_array()).flatten();
+    let mut arguments = calls.filter_map(|call| call.pointer("/function/arguments"));
+    arguments.any(Value::is_object)
 }

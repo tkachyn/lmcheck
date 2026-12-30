@@ -30,6 +30,7 @@ mod orders;
 mod parts;
 mod patience;
 mod proof;
+mod received;
 mod refusal;
 mod rendering;
 mod results;
@@ -41,10 +42,12 @@ mod short;
 mod shortened;
 pub(crate) mod size;
 mod spoiled;
+mod standard;
 mod suspects;
 mod swaps;
 mod trace;
 mod units;
+mod unread;
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -59,6 +62,7 @@ use crate::engine::{Overflow, detect_any};
 use crate::http::{Failure, HttpTransport, Transport};
 use crate::options::{InvalidOption, Options};
 use crate::report::{EngineInfo, ErrorCode, Fix, Level, RunError};
+use crate::session::history::dropped_tool;
 use crate::session::{Session, Turn};
 pub use edits::{Edit, Idea};
 use investigation::Investigation;
@@ -480,7 +484,9 @@ fn investigate(
     }
     if let Some(words) = &question.expected {
         let offers = |turn: &Turn| mistake::is_tool(&turn.chat(), words);
-        if !offers(any) && session.turns.iter().any(offers) {
+        // The same conversation had it before, so the app dropped it, and that may be the cause.
+        let is_dropped = dropped_tool(earlier(chosen.unwrap_or(last)), any, words).is_some();
+        if !offers(any) && !is_dropped && session.turns.iter().any(offers) {
             return Err(bad_session(
                 "the app did not offer the tool that you expected with this request, so the model could not call it. \
                  Apps also send requests of their own, such as for a title",

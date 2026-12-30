@@ -238,10 +238,10 @@ const WANTED: [(&str, Option<CauseKind>, &str); 80] = [
     (
         "answer in reasoning, llama-server",
         Some(CauseKind::AnswerChanged),
-        "The model gives a good answer if it gets the prompt directly",
+        "Everything that the model writes arrives in the field for its thoughts",
     ),
     ("answer in reasoning, other server", Some(CauseKind::AnswerChanged), "also for a simple question"),
-    ("ids refused, none", Some(CauseKind::Refused), "The server accepts the request without message 2"),
+    ("ids refused, none", Some(CauseKind::Refused), "something else than an id of nine letters and digits"),
     (
         "numbers in stream, expected",
         Some(CauseKind::AnswerChanged),
@@ -288,7 +288,7 @@ const WANTED: [(&str, Option<CauseKind>, &str); 80] = [
     (
         "parser in thoughts, none",
         Some(CauseKind::AnswerChanged),
-        "The model writes a good answer, but your app gets another one",
+        "Everything that the model writes arrives in the field for its thoughts",
     ),
     ("request of the user missing, expected", Some(CauseKind::Conversation), "no question comes after it"),
     ("request of the user missing, wrong", None, ""),
@@ -366,17 +366,9 @@ const WANTED: [(&str, Option<CauseKind>, &str); 80] = [
     ("call as JSON text, none", Some(CauseKind::AnswerChanged), "The model wrote a tool call"),
     ("empty search, expected", None, ""),
     ("empty search, wrong", None, ""),
-    (
-        "wrong parser, empty, llama-server",
-        Some(CauseKind::AnswerChanged),
-        "The model gives a good answer if it gets the prompt directly",
-    ),
+    ("wrong parser, empty, llama-server", Some(CauseKind::AnswerChanged), "but no call arrives"),
     ("wrong parser, text, llama-server", Some(CauseKind::AnswerChanged), "The model wrote a tool call"),
-    (
-        "wrong parser, empty, other server",
-        Some(CauseKind::AnswerChanged),
-        "The model writes a good answer, but your app gets another one",
-    ),
+    ("wrong parser, empty, other server", Some(CauseKind::AnswerChanged), "but no call arrives"),
     ("no room, none", Some(CauseKind::ContextFull), "The context was full before the answer was complete"),
     ("context divided, none", Some(CauseKind::ContextFull), "The conversation has 6012 tokens"),
     ("own penalty, expected", Some(CauseKind::Settings), "the server's own setting repeat_penalty (1.3)"),

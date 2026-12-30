@@ -441,6 +441,10 @@ impl Investigation<'_> {
                 return Ok(false);
             };
             size = size * GROWTH / 2;
+            if letters(&short) * 2 > all {
+                // This would take as long as a change in the whole conversation.
+                break;
+            }
             let change = "In a short copy with only what belongs to the mistake";
             self.say(Progress::Trying(change));
             let mut is_alike_every_time = true;

@@ -394,7 +394,10 @@ fn a_request_in_another_form_is_accepted_or_not() {
     let explanation = ask(&server, request, &default_question());
     let (kind, summary) = cause(&explanation);
     assert_eq!(kind, CauseKind::Refused, "{explanation:#?}");
-    assert!(summary.contains("have a role that the chat template of this model does not know"), "{summary}");
+    assert!(
+        summary.contains("the system prompt has the role developer, which the server does not take"),
+        "{summary}"
+    );
     assert!(explanation.fix.as_ref().unwrap().tried);
 }
 

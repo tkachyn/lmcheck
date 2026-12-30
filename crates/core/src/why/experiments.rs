@@ -19,7 +19,7 @@ use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::{Fix, FixKind};
 use crate::session::history::{
-    Original, first_new_text, is_same, lost_tools, only_earlier, original, similar_word,
+    Original, dropped_tool, first_new_text, is_same, lost_tools, only_earlier, original, similar_word,
 };
 use crate::session::{ModelAnswer, has_images, is_rules, role, text_of};
 use crate::text::{clean, mentions, mentions_in_json, mentions_inside, without_thoughts};
@@ -177,6 +177,14 @@ impl Investigation<'_> {
         let lost = lost_tools(self.earlier, self.turn).filter(|(_, tools)| {
             wanted.as_deref().is_none_or(|name| tools.iter().any(|tool| tool_name(tool) == Some(name)))
         });
+        let dropped = || match &self.lab.mistake {
+            Mistake::Lacks(name) if !is_tool(&self.chat, name) => {
+                let (turn, tool) = dropped_tool(self.earlier, self.turn, name)?;
+                Some((turn, vec![tool]))
+            }
+            _ => None,
+        };
+        let lost = lost.or_else(dropped);
         if let Some((turn, tools)) = lost {
             let mut chat = self.chat.clone();
             let names: Vec<_> = tools.iter().filter_map(tool_name).map(|name| clean(name, 60)).collect();

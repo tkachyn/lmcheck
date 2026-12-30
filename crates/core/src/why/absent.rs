@@ -20,7 +20,7 @@ use crate::session::history::only_earlier;
 use crate::session::{has_images, is_rules, role, text_of};
 use crate::text::{clean, mentions};
 
-const NOWHERE: &str = "Nothing in the request says what you expected";
+pub(super) const NOWHERE: &str = "Nothing in the request says what you expected";
 
 impl Investigation<'_> {
     /// Writes the expected words as the person knows them where the app sent them in another form, such as with other signs
@@ -201,7 +201,7 @@ impl Investigation<'_> {
     }
 
     /// The expected words, if they are nowhere in the request and cannot be worked out from it.
-    fn absent_words(&self) -> Option<String> {
+    pub(super) fn absent_words(&self) -> Option<String> {
         let Mistake::Lacks(words) = &self.lab.mistake else { return None };
         let is_known = parts::has_words(&self.chat, words)
             || is_tool(&self.chat, words)

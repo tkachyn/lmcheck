@@ -670,6 +670,16 @@ pub(crate) fn lines(chat: &Chat, message: usize) -> Vec<Unit> {
     (0..count).step_by(size).map(|start| Unit::Lines(message, start, (start + size).min(count))).collect()
 }
 
+/// The lines themselves, as the app sent them.
+pub(crate) fn text_of_lines(chat: &Chat, units: &[Unit]) -> String {
+    let texts = units.iter().filter_map(|unit| {
+        let Unit::Lines(index, start, end) = unit else { return None };
+        let text = chat.messages.get(*index).and_then(text_of)?;
+        Some(text.lines().skip(*start).take(end - start).collect::<Vec<_>>().join("\n"))
+    });
+    texts.collect::<Vec<_>>().join("\n")
+}
+
 /// The lines of a message, or all of it if there are only a few.
 pub(crate) fn lines_or_all(chat: &Chat, message: usize) -> Vec<Unit> {
     let lines = lines(chat, message);

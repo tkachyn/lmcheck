@@ -501,6 +501,61 @@ pub(super) fn problem(schema: &Value, value: &Value, field: &str) -> Option<Prob
     value.as_array()?.iter().find_map(|item| problem(items, item, &format!("{}[]", name())))
 }
 
+/// Whether a value keeps every rule of a schema. Nothing if the schema has rules that are not known here.
+pub(super) fn fits_exactly(schema: &Value, value: &Value) -> Option<bool> {
+    const WORDS: [&str; 6] = ["title", "description", "$schema", "default", "examples", "name"];
+    let rules = schema.as_object()?;
+    if problem(schema, value, "").is_some() {
+        return Some(false);
+    }
+    let number = |rule: &Value| rule.as_f64();
+    let length = |count: usize| u32::try_from(count).ok().map(f64::from);
+    for (name, rule) in rules {
+        let is_kept = match name.as_str() {
+            "type" | "enum" | "required" => true,
+            "const" => rule == value,
+            "properties" => {
+                let Some(fields) = value.as_object() else { continue };
+                for (field, value) in fields {
+                    if let Some(schema) = rule.get(field)
+                        && !fits_exactly(schema, value)?
+                    {
+                        return Some(false);
+                    }
+                }
+                true
+            }
+            "additionalProperties" => match (rule, value.as_object()) {
+                (Value::Bool(false), Some(fields)) => fields
+                    .keys()
+                    .all(|field| rules.get("properties").is_some_and(|all| all.get(field).is_some())),
+                (Value::Bool(_), _) | (_, None) => true,
+                _ => return None,
+            },
+            "items" => {
+                for item in value.as_array().into_iter().flatten() {
+                    if !fits_exactly(rule, item)? {
+                        return Some(false);
+                    }
+                }
+                true
+            }
+            "minItems" => value.as_array().is_none_or(|items| length(items.len()) >= number(rule)),
+            "maxItems" => value.as_array().is_none_or(|items| length(items.len()) <= number(rule)),
+            "minLength" => value.as_str().is_none_or(|text| length(text.chars().count()) >= number(rule)),
+            "maxLength" => value.as_str().is_none_or(|text| length(text.chars().count()) <= number(rule)),
+            "minimum" => value.as_f64().is_none_or(|value| Some(value) >= number(rule)),
+            "maximum" => value.as_f64().is_none_or(|value| Some(value) <= number(rule)),
+            name if WORDS.contains(&name) => true,
+            _ => return None,
+        };
+        if !is_kept {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
 /// The field whose text goes on with other fields of the same tool, such as "Lamp, location: hall, priority: high", and the
 /// names of these.
 fn swallowed(schema: &Value, arguments: &Value, chat: &Chat) -> Option<(String, Vec<String>)> {
@@ -531,9 +586,9 @@ fn swallowed(schema: &Value, arguments: &Value, chat: &Chat) -> Option<(String, 
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
-    use super::{Mistake, Problem};
+    use super::{Mistake, Problem, fits_exactly};
     use crate::engine::Chat;
     use crate::session::{Call, ModelAnswer};
 
@@ -656,6 +711,18 @@ mod tests {
             let mistake = Mistake::unwanted(words, Some(&said(text)));
             assert!(!mistake.is_in(&said(text), &chat()), "{words} in {text}");
         }
+    }
+
+    #[test]
+    fn knows_whether_a_value_keeps_every_rule() {
+        let extra = json!({"type": "object", "properties": {"item": {"type": "string", "maxLength": 12}},
+            "required": ["item"], "additionalProperties": false});
+        let schema = json!({"type": "object", "properties": {"extras": {"type": "array", "items": extra}}});
+        let fits = |extras: Value| fits_exactly(&schema, &json!({"extras": extras}));
+        assert_eq!(fits(json!([{"item": "life jackets"}])), Some(true));
+        assert_eq!(fits(json!([{"item": "life jackets", "count": 4}])), Some(false));
+        assert_eq!(fits(json!([{"item": "a very long fishing rod"}])), Some(false));
+        assert_eq!(fits_exactly(&json!({"type": "string", "pattern": "^a"}), &json!("b")), None);
     }
 
     #[test]

@@ -32,7 +32,7 @@ pub(crate) enum Order {
 
 impl Order {
     /// The orders in the settings of a request.
-    fn all(chat: &Chat) -> Vec<Self> {
+    pub(super) fn all(chat: &Chat) -> Vec<Self> {
         let call = chat.extra.get("tool_choice").filter(|_| !chat.tools.is_empty()).and_then(call_order);
         let json = json_order(&chat.extra);
         let is_quiet = THINKING.iter().any(|name| chat.extra.get(*name).is_some_and(is_thinking_off));

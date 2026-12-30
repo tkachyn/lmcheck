@@ -3,6 +3,7 @@
 //! Without a wrong rule, a model often makes another mistake, because it then has no rule at all. So leaving the rule out
 //! does not show that it is to blame. If the model follows the rule as soon as it is right, that does.
 
+use super::absent::NOWHERE;
 use super::investigation::{Investigation, advice};
 use super::missing::can_be_calculated;
 use super::mistake::{Mistake, contains, is_tool};
@@ -84,6 +85,12 @@ impl Investigation<'_> {
                     relation.there, relation.wanted
                 ),
                 "Give the value in the unit that the tool or the question uses, or write its unit behind it.",
+            )
+        } else if self.absent_words().is_some() {
+            (
+                format!("{taken} {names}. {helps} {NOWHERE}, so the model cannot know it."),
+                "Look why the app sent this text. It may have picked the wrong one for this question, for example in a search, \
+                 or one that is out of date.",
             )
         } else {
             (format!("{taken} {names}. {helps}"), text)

@@ -60,6 +60,20 @@ pub(crate) fn lost_tools(earlier: &[Turn], turn: &Turn) -> Option<(usize, Vec<Va
     })
 }
 
+/// The tool of this name that the last request of the same conversation had and this one does not. The person expects it, so
+/// a new question is no reason to leave it out.
+pub(crate) fn dropped_tool(earlier: &[Turn], turn: &Turn, name: &str) -> Option<(usize, Value)> {
+    let new = turn.chat().messages;
+    earlier.iter().enumerate().rev().take(LOOKED_AT).find_map(|(index, before)| {
+        let old = before.chat();
+        let tool = old.tools.iter().find(|tool| tool_name(tool) == Some(name))?.clone();
+        let is_same = before.model() == turn.model()
+            && goes_on(&old.messages, &new)
+            && begin_alike(&old.messages, &new);
+        is_same.then_some((index + 1, tool))
+    })
+}
+
 pub(crate) fn starts_with(new: &[Value], old: &[Value]) -> bool {
     new.len() >= old.len() && old.iter().zip(new).all(|(old, new)| is_same(old, new))
 }

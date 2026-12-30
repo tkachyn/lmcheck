@@ -527,6 +527,29 @@ fn a_tool_that_was_not_offered_cannot_be_expected() {
 }
 
 #[test]
+fn a_tool_that_the_same_conversation_had_before_is_missed() {
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        if prompt.contains("gauge") {
+            call("gauge", "{\"place\": \"Weir\"}")
+        } else {
+            text("It is 1.55 meters.")
+        }
+    });
+    let rules =
+        say("system", "Answer the question that the user asks now, with regard to what was said before.");
+    let first = say("user", "@agent what is the level at the bridge?");
+    let old = json!({"messages": [rules, first], "tools": [tool("gauge")]});
+    let said = say("assistant", "It is 1.32 meters.");
+    let new = json!({"messages": [rules, first, said, say("user", "And at the weir?")]});
+    let turns =
+        vec![turn(old, answer(&text("It is 1.32 meters."))), turn(new, answer(&text("It is 1.55 meters.")))];
+    let explanation = explain(&server, turns, &Question { turn: Some(2), ..expected("gauge") });
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
+    assert!(summary.contains("did not send the tool gauge") && summary.contains("Request 1"), "{summary}");
+}
+
+#[test]
 fn a_result_without_data_cannot_lead_to_the_answer() {
     let server = FakeServer::llama_server(healthy, |_, _| text("At 12:10."));
     let explain_result = |result: &str| {

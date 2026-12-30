@@ -8,6 +8,7 @@
 use super::investigation::{Investigation, advice};
 use super::mistake::{Mistake, contains, is_tool};
 use super::parts::Unit;
+use super::received::change_between;
 use super::{CauseKind, Progress};
 use crate::engine::Chat;
 use crate::http::Failure;
@@ -200,6 +201,10 @@ impl Investigation<'_> {
         };
         let got = if got.trim().is_empty() { "nothing".to_owned() } else { clean(&got, 90) };
         self.result.quote = Some(format!("{} became {got}", clean(&written, 90)));
+        if let Some(change) = change_between(&written, &received) {
+            self.blame_change(&change);
+            return Ok(true);
+        }
         self.conclude(
             CauseKind::AnswerChanged,
             "The model writes a good answer, but your app gets another one. The server, or a program between it and your app, \

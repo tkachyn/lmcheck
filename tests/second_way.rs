@@ -177,3 +177,21 @@ fn a_line_about_tools_is_corrected_although_both_ways_have_one() {
     assert!(explanation.fix.unwrap().summary.contains("still called a tool"));
     assert!(explanation.corrected_template.unwrap().contains("answer it in plain words"));
 }
+
+#[test]
+fn a_call_without_its_first_mark_shows_what_is_gone() {
+    let mut server = server(chat_ml, |_, _| call("read", "{\"path\": \"a\"}"));
+    server.reader = |message| {
+        let written = made_up::written(&message);
+        text(&written.replace("<tool_call>", ""))
+    };
+    let request = json!({"messages": [say("user", "Read a.")], "tools": [tool("read"), tool("write")]});
+    let received = text("{\"name\": \"read\", \"arguments\": {\"path\": \"a\"}}</tool_call>");
+    for question in [made_up::default_question(), made_up::wrong("tool_call")] {
+        let turns = vec![made_up::turn(request.clone(), made_up::answer(&received))];
+        let explanation = made_up::explain(&server, turns, &question);
+        let (kind, summary) = cause(&explanation);
+        assert_eq!(kind, CauseKind::AnswerChanged, "{explanation:#?}");
+        assert!(summary.contains("begins with <tool_call>, but this mark is gone"), "{summary}");
+    }
+}

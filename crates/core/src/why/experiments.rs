@@ -228,38 +228,63 @@ impl Investigation<'_> {
     /// does not fit.
     pub(super) fn offer_missing_tool(&mut self) -> Result<bool, Failure> {
         let Mistake::Lacks(words) = &self.lab.mistake else { return Ok(false) };
-        let Some(chat) = parts::with_missing_tool(&self.chat, words, self.listed_tool.as_deref()) else {
+        let listed = self.listed_tool.clone();
+        let point = listed.as_ref().map(|listed| listed.point.as_str());
+        let Some(chat) = parts::with_missing_tool(&self.chat, words, point) else {
             return Ok(false);
         };
         let words = words.clone();
         let change = "With a tool of the name that you expected";
+        if self.is_called(&words, &chat, change)? {
+            self.conclude(
+                CauseKind::Tools,
+                format!(
+                    "A tool is missing. The system prompt speaks of what you expected, but none of the {} tools that your app \
+                     sent has to do with it. If there is one, the model calls it.",
+                    self.chat.tools.len()
+                ),
+                advice(
+                    FixKind::Request,
+                    "Look why the app does not send this tool. It may be switched off, its server, such as an MCP server, was \
+                     not connected yet, or the app only names it and waits until the model asks for its definition. Then let \
+                     the app send the definition from the start.",
+                    false,
+                ),
+            );
+            return Ok(true);
+        }
+        // Such a list often says that its tools have to be loaded first, and then the model does not call them.
+        let Some(listed) = listed else { return Ok(false) };
+        let chat = parts::without_rules_in(&chat, listed.lines);
+        if !self.is_called(&words, &chat, "With that tool, and without the list that only names it")? {
+            return Ok(false);
+        }
+        self.conclude(
+            CauseKind::Tools,
+            "Your app does not send the tool that you expected. It only names it in a list in the system prompt, and the model \
+             does not know from there that it can use it. If the app sends the tool and leaves out this list, the model calls \
+             it."
+                .to_owned(),
+            advice(
+                FixKind::Request,
+                "Let the app send the definition of this tool from the start, and not only when the model asks for it. Look for \
+                 a setting that loads tools later or on demand.",
+                false,
+            ),
+        );
+        Ok(true)
+    }
+
+    /// Whether the model calls this tool in place of the mistake, if it gets this request.
+    fn is_called(&mut self, tool: &str, chat: &Chat, change: &str) -> Result<bool, Failure> {
         let fails = |lab: &super::Lab, seed: u32| {
-            let answer = lab.answer(&chat, seed)?;
-            Ok(!answer.calls.iter().any(|call| call.name == words))
+            Ok(!lab.answer(chat, seed)?.calls.iter().any(|call| call.name == tool))
         };
         if !self.lab.may_help_with(change, &|seed| fails(&self.lab, seed))? {
             return Ok(false);
         }
         let counts = self.lab.count_with(change, |seed| fails(&self.lab, seed))?;
-        if !self.judge(change.to_owned(), counts)? {
-            return Ok(false);
-        }
-        self.conclude(
-            CauseKind::Tools,
-            format!(
-                "A tool is missing. The system prompt speaks of what you expected, but none of the {} tools that your app \
-                 sent has to do with it. If there is one, the model calls it.",
-                self.chat.tools.len()
-            ),
-            advice(
-                FixKind::Request,
-                "Look why the app does not send this tool. It may be switched off, its server, such as an MCP server, was not \
-                 connected yet, or the app only names it and waits until the model asks for its definition. Then let the app \
-                 send the definition from the start.",
-                false,
-            ),
-        );
-        Ok(true)
+        self.judge(change.to_owned(), counts)
     }
 
     fn blame_app_for_history(&mut self, summary: String) {

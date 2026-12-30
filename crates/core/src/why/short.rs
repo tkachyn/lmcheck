@@ -544,10 +544,15 @@ impl Investigation<'_> {
             useless.retain(|change| is_about_settings(change));
             self.lab.known.append(&mut useless);
         }
-        let (Some(cause), Some(helped)) = (found.cause, helped) else { return Ok(false) };
-        if is_about_model(cause.kind) {
-            return Ok(false);
+        let Some(cause) = found.cause.filter(|cause| !is_about_model(cause.kind)) else { return Ok(false) };
+        if cause.kind == CauseKind::Tools && self.listed_tool.is_some() {
+            return self.offer_missing_tool();
         }
+        let Some(helped) = helped else {
+            // No change of the request helped, but another way to the model or its own words did. The server treats the whole
+            // conversation in the same way, and it has already read it.
+            return self.compare_with_written();
+        };
         let short = turn.chat();
         let Some(whole) = carry_over(&short, &helped, &self.chat) else { return Ok(false) };
         let change = "The whole conversation with the same change";

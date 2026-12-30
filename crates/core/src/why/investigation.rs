@@ -28,7 +28,7 @@ use crate::options::tool_name;
 use crate::report::{ErrorCode, Fix, FixKind};
 use crate::session::{Call, ModelAnswer, Turn, has_images, role, text_of};
 
-use crate::text::{clean, group, mentions, model_name};
+use crate::text::{clean, group, mentions, model_name, without_thoughts};
 
 /// For an answer that the model can only know or work out.
 const NOT_IN_REQUEST: &str =
@@ -105,7 +105,7 @@ pub(crate) struct Investigation<'a> {
     /// Whether this is only a short copy of the conversation that the search is about.
     pub(super) is_copy: bool,
     /// What the whole system prompt says about a tool that the person expected and that is not in the request.
-    pub(super) listed_tool: Option<String>,
+    pub(super) listed_tool: Option<parts::ListedTool>,
     /// Whether the person expected a name that the request does not have, in no form. Leaving something out does not help then,
     /// unless the model knows the name by itself.
     pub(super) is_unknown_name: bool,
@@ -1558,6 +1558,21 @@ impl<'a> Investigation<'a> {
         Ok(false)
     }
 
+    /// The mark in front of a call, if the app received the call without it.
+    fn lost_mark(&self, prompt: &str) -> Result<Option<&'static str>, Failure> {
+        let Some(recorded) =
+            self.lab.recorded.as_ref().filter(|_| matches!(self.lab.mistake, Mistake::CallAsText(_)))
+        else {
+            return Ok(None);
+        };
+        let Ok(text) = self.engine.write(prompt, &self.lab.writing(&self.chat, 1, true))? else {
+            return Ok(None);
+        };
+        let written = without_thoughts(prompt, &text).trim_start();
+        let mark = CALL_MARKS.into_iter().find(|mark| written.starts_with(mark));
+        Ok(mark.filter(|mark| !recorded.text.contains(mark) && !recorded.reasoning.contains(mark)))
+    }
+
     /// Reads what the model writes before the server turns it into an answer.
     pub(super) fn compare_with_written(&mut self) -> Result<bool, Failure> {
         let Some(is_fine) = self.judge_of_text().or_else(|| self.judge_of_calls()) else { return Ok(false) };
@@ -1681,6 +1696,23 @@ impl<'a> Investigation<'a> {
                     FixKind::Option,
                     "Look for settings for sampling, such as penalties, a bias or a high temperature, in the options of the \
                      server and in any program between it and your app.",
+                    false,
+                ),
+            );
+            return Ok(true);
+        }
+        if is_about_tools && let Some(mark) = self.lost_mark(&prompt)? {
+            let mark = if mark.ends_with(['>', ']']) { mark.to_owned() } else { format!("{mark}>") };
+            self.conclude(
+                CauseKind::AnswerChanged,
+                format!(
+                    "The model wrote a tool call that begins with {mark}, but this mark is gone in the text that your app \
+                     received, so nothing reads it as a call. The server, or a program between it and your app, removes it."
+                ),
+                advice(
+                    FixKind::Option,
+                    "Look for a filter that takes such marks out of the answers, at the server and in any program between it and \
+                     your app. It has to leave them alone until the calls are read.",
                     false,
                 ),
             );

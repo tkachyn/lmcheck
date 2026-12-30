@@ -231,37 +231,71 @@ pub(crate) fn alone(chat: &Chat, words: &str, is_tool: bool) -> Option<Chat> {
     (alone.messages.len() < chat.messages.len() || alone.tools.len() < chat.tools.len()).then_some(alone)
 }
 
-/// The point of a list of tools in the system prompt that names a tool which is not in the request.
-pub(crate) fn listed_tool(chat: &Chat, name: &str) -> Option<String> {
+/// A tool that is not in the request, but in a list of tools in the system prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ListedTool {
+    /// The point of the list that names it.
+    pub point: String,
+    /// The first line of the list with its heading, and the line after its last one.
+    pub lines: (usize, usize),
+}
+
+/// Looks for the tool with this name in the lists of the system prompt.
+pub(crate) fn listed_tool(chat: &Chat, name: &str) -> Option<ListedTool> {
     /// Lines between a point and what the list is about.
-    const ABOVE: usize = 30;
+    const ABOVE: usize = 40;
+    /// What is not called like the tools of a request, but by another tool or in a command.
+    const OTHERS: [&str; 9] =
+        ["command", "commands", "cli", "installed", "skill", "skills", "agent", "agents", "subagents"];
     if chat.tools.is_empty() || !name.contains(['_', '-', '.']) {
         return None;
     }
     let is_word = |letter: char| letter.is_alphanumeric() || "_-.".contains(letter);
     let rules = system_prompt(chat)?;
-    let lines: Vec<&str> = rules.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    let is_point = |line: &&str| {
+    let lines: Vec<&str> = rules.lines().map(str::trim).collect();
+    let is_named = |line: &&str| {
         let start = line.trim_start_matches(|letter: char| !letter.is_alphanumeric());
         start.strip_prefix(name).is_some_and(|rest| !rest.starts_with(is_word))
     };
-    let at = lines.iter().position(is_point)?;
-    /// What is not called like the tools of a request, but by another tool or in a command.
-    const OTHERS: [&str; 9] =
-        ["command", "commands", "cli", "installed", "skill", "skills", "agent", "agents", "subagents"];
-    // The nearest heading and the sentence under it say what is in the list.
-    let is_title = |line: &&&str| {
+    let at = lines.iter().position(is_named)?;
+    let is_point = |line: &str| {
         let is_marked = line.starts_with(|letter: char| "-*+|`".contains(letter));
         let first = line.split(|letter: char| letter == ':' || letter.is_whitespace()).next();
-        !is_marked && !first.is_some_and(is_code)
+        is_marked || first.is_some_and(is_code)
     };
-    let above = lines.get(at.saturating_sub(ABOVE)..at)?.iter().rev();
-    let titles: Vec<&str> = above.filter(is_title).take(2).copied().collect();
-    let title = titles.join(" ").to_lowercase();
+    // The nearest heading and the sentence under it say what is in the list.
+    let from = at.saturating_sub(ABOVE);
+    let above = lines.get(from..at)?.iter().enumerate().rev();
+    let titles = above.filter(|(_, line)| !line.is_empty() && (line.starts_with('<') || !is_point(line)));
+    let titles: Vec<(usize, &str)> = titles.take(2).map(|(index, line)| (from + index, *line)).collect();
+    let title = titles.iter().map(|(_, line)| line.to_lowercase()).collect::<Vec<_>>().join(" ");
     let mut words = title.split(|letter: char| !letter.is_alphanumeric());
     let is_about_tools = words.clone().any(|word| word == "tool" || word == "tools")
         && !words.any(|word| OTHERS.contains(&word));
-    is_about_tools.then(|| lines.get(at).map(|line| (*line).to_owned()))?
+    if !is_about_tools {
+        return None;
+    }
+    let is_heading = |line: &str| line.starts_with('#');
+    let start = lines.get(from..at)?.iter().rposition(|line| is_heading(line)).map(|index| from + index);
+    let start = start.or_else(|| titles.last().map(|(index, _)| *index))?;
+    let rest = lines.get(at + 1..)?.iter();
+    let points = rest.take_while(|line| is_point(line) && !is_heading(line)).count();
+    let end = at + 1 + points;
+    let closes = lines.get(end).is_some_and(|line| line.starts_with("</"));
+    Some(ListedTool { point: (*lines.get(at)?).to_owned(), lines: (start, end + usize::from(closes)) })
+}
+
+/// The same request without the text of these lines of the system prompt. All others keep their numbers.
+pub(crate) fn without_rules_in(chat: &Chat, (start, end): (usize, usize)) -> Chat {
+    let mut chat = chat.clone();
+    if let Some(rules) = system_prompt(&chat)
+        && let Some(message) = chat.messages.first_mut()
+    {
+        let lines = rules.split('\n').enumerate();
+        let kept = lines.map(|(index, line)| if (start..end).contains(&index) { "" } else { line });
+        set_text(message, &kept.collect::<Vec<_>>().join("\n"));
+    }
+    chat
 }
 
 /// The request with a tool of this name, if the system prompt says that there is one and no other tool mentions it.

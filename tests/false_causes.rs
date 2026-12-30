@@ -961,7 +961,8 @@ fn a_tool_that_the_app_forgot_is_missed_by_name() {
 fn a_tool_that_is_only_named_in_a_list_of_tools_is_missed() {
     let calls = |prompt: &str, _| {
         let is_there = prompt.contains("\"name\":\"stock__get_level\"");
-        call(if is_there { "stock__get_level" } else { "read" }, "{\"path\": \"a\"}")
+        let has_order = prompt.contains("load_tool first");
+        call(if is_there && !has_order { "stock__get_level" } else { "read" }, "{\"path\": \"a\"}")
     };
     let explain_with = |rules: &str| {
         let request = json!({"messages": [say("system", rules), say("user", "How many drills are left?")], "tools": [tool("read")]});
@@ -975,6 +976,14 @@ fn a_tool_that_is_only_named_in_a_list_of_tools_is_missed() {
     assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
     assert!(summary.starts_with("A tool is missing."), "{summary}");
     assert!(explanation.fix.unwrap().summary.contains("only names it"));
+
+    // The list says that something else comes first.
+    let rules =
+        format!("Be kind.\n## Tools\nCall load_tool first.\n<list>\n{list}</list>\n## Style\nBe short.");
+    let explanation = explain_with(&rules);
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
+    assert!(summary.contains("only names it in a list"), "{summary}");
 
     // Lists of something else.
     for title in ["Reports of last week", "Command line tools", "Skills that you load with the tool skill"] {

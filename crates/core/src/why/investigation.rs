@@ -573,6 +573,7 @@ impl<'a> Investigation<'a> {
             || self.has_no_question()
             || (!self.is_copy && self.is_question_wrong()?)
             || self.has_broken_link()
+            || (!self.is_copy && self.is_error_misleading()?)
             || self.has_cut_result()
             || self.is_subject_cut()
             || self.has_cleared_results()

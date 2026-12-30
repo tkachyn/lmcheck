@@ -221,3 +221,26 @@ fn a_server_that_chooses_a_model_that_is_too_small_is_found() {
     // A name that is not in the list says nothing.
     assert_eq!(ask(&["flower-3b-instruct"], "house").cause, None);
 }
+
+#[test]
+fn an_error_that_does_not_name_the_wrong_type_is_found() {
+    // It repeats the call in the right form only if the error says what is wrong.
+    let server = FakeServer::llama_server(healthy, |prompt, _| {
+        let rooms = if prompt.contains("as a list") { json!(["204", "311"]) } else { json!("[\"204\"]") };
+        call("reserve", &json!({"rooms": rooms}).to_string())
+    });
+    let tools = json!([define("reserve", json!({"rooms": {"type": "array", "items": {"type": "string"}}}))]);
+    let ask = |sent: Value| {
+        let request = json!({"tools": tools, "messages": [say("user", "Please reserve 204 and 311."),
+            asks("c1", "reserve", &json!({"rooms": sent})), gets("c1", "Error: reserve needs 1 to 5 rooms.")]});
+        let recorded = answer(&call("reserve", "{\"rooms\":\"[\\\"204\\\"]\"}"));
+        explain(&server, vec![turn(request, recorded)], &expected("311"))
+    };
+    let explanation = ask(json!("[\"204\", \"311\"]"));
+    let cause = explanation.cause.as_ref().unwrap_or_else(|| panic!("{explanation:#?}"));
+    assert_eq!(cause.kind, CauseKind::Conversation);
+    assert!(cause.summary.contains("rooms is a text, but reserve takes a list"), "{}", cause.summary);
+    // Here the call was right, and nobody knows what the tool did not like.
+    let summary = ask(json!(["204", "311"])).cause.map(|cause| cause.summary).unwrap_or_default();
+    assert!(!summary.contains("misleading"), "{summary}");
+}

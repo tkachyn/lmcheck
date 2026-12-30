@@ -16,6 +16,7 @@ use super::parts;
 use super::records::{Record, is_same_field, records, words_of_field};
 use super::results::SUCCESSES;
 use crate::engine::Chat;
+use crate::http::Failure;
 use crate::options::tool_name;
 use crate::report::FixKind;
 use crate::session::history::only_earlier;
@@ -112,6 +113,89 @@ impl Investigation<'_> {
         );
         self.is_only_likely();
         true
+    }
+
+    /// Whether the last call was refused because a value has the wrong type, and the error does not say so. The model then
+    /// changes something else. With an error that says it, it corrects the call.
+    pub(super) fn is_error_misleading(&mut self) -> Result<bool, Failure> {
+        if !matches!(self.lab.mistake, Mistake::Lacks(_) | Mistake::Contains(_)) {
+            return Ok(false);
+        }
+        let links = links_after_question(&self.chat);
+        let Some(link) = links.last().filter(|link| link.index + 1 == self.chat.messages.len()) else {
+            return Ok(false);
+        };
+        let Some(said) = failure(link.text.trim()) else { return Ok(false) };
+        let Some((field, sent, needed)) = self.wrong_type(&link.call) else { return Ok(false) };
+        let small = said.to_lowercase();
+        if ["type", "string", "array", "json", needed].iter().any(|word| mentions(&small, word)) {
+            return Ok(false);
+        }
+        let (tool, field) = (clean(&link.call.name, 60), clean(&field, 40));
+        let place = parts::name_of_message(&self.chat, link.index);
+        let mut chat = self.chat.clone();
+        if let Some(message) = chat.messages.get_mut(link.index) {
+            let text = format!(
+                "Error: {field} was sent as {sent}. Send the same call again, with {field} as {needed}."
+            );
+            parts::set_text(message, &text);
+        }
+        // The refused call is still there to be copied, so not every answer has to get better. That the call and the
+        // definition do not fit together can be seen without the model.
+        let has_failed_always = self.lab.before.0 == self.lab.before.1;
+        let is_enough =
+            self.try_change(&chat, format!("With the real reason in {place}: {field} is {sent}"))?;
+        let helps = self.result.trials.last().is_some_and(|trial| trial.mistakes * 3 <= trial.answers * 2);
+        if !is_enough && !(has_failed_always && helps && self.is_back()?) {
+            return Ok(false);
+        }
+        let effect = if is_enough { "it gives a good answer" } else { "many of its answers are good" };
+        self.result.quote = Some(clean(&said, 160));
+        self.conclude(
+            CauseKind::Conversation,
+            format!(
+                "The error in {place}, is misleading. In the refused call, {field} is {sent}, but {tool} takes {needed}, and \
+                 the error does not say so. So the model changes something else. With an error that names the real reason, \
+                 {effect}."
+            ),
+            advice(
+                FixKind::Request,
+                &format!(
+                    "Let {tool} say which field has the wrong type and what it takes, or let the app turn such a text into \
+                     {needed} before it calls the tool."
+                ),
+                is_enough,
+            ),
+        );
+        self.is_only_likely();
+        Ok(true)
+    }
+
+    /// A field of a call whose value has another type than the definition of the tool says: its name, what was sent, and
+    /// what is needed.
+    fn wrong_type(&self, call: &Call) -> Option<(String, &'static str, &'static str)> {
+        let arguments = serde_json::from_str::<Map<String, Value>>(&call.arguments).ok()?;
+        let tool = self.chat.tools.iter().find(|tool| tool_name(tool) == Some(&call.name))?;
+        let fields = schema(tool)?.get("properties")?.as_object()?;
+        arguments.into_iter().find_map(|(name, value)| {
+            let needed = match fields.get(&name)?.get("type")?.as_str()? {
+                "array" if !value.is_array() => "a list",
+                "object" if !value.is_object() => "an object",
+                "number" | "integer" if !value.is_number() => "a number",
+                "boolean" if !value.is_boolean() => "true or false",
+                "string" if !value.is_string() => "a text",
+                _ => return None,
+            };
+            let sent = match value {
+                Value::String(_) => "a text",
+                Value::Array(_) => "a list",
+                Value::Object(_) => "an object",
+                Value::Number(_) => "a number",
+                Value::Bool(_) => "true or false",
+                Value::Null => return None,
+            };
+            Some((name, sent, needed))
+        })
     }
 
     /// The last broken link after the question, with the words that show it.

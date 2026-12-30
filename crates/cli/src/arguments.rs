@@ -70,6 +70,15 @@ After a change to the server, start a new one instead.
   2  could not finish
   3  bad arguments";
 
+const BRIEF_HELP: &str = "\
+Start your coding agent with it:
+
+  claude \"$(culp brief 3 --expected read_file)\"
+  codex \"$(culp brief 3 --expected read_file)\"
+
+The task names the file of the recording and has no words of the conversation.
+But the agent reads that file, so a model in the cloud gets the conversation.";
+
 const TRY_HELP: &str = "\
 That a change ends the mistake proves little: it can give the answer away, or
 any other change would do the same. So culp also tests controls, and says likely
@@ -199,6 +208,10 @@ pub enum Command {
     /// Show the parts of the request that led to an answer, for culp try
     #[command(override_usage = "culp show <ANSWER> [PART] [OPTIONS]", help_template = COMMAND_HELP)]
     Show(ShowArguments),
+    /// Print a wrong answer as a task for your coding agent
+    #[command(override_usage = "culp brief [ANSWER] [SESSION] [OPTIONS]")]
+    #[command(help_template = COMMAND_HELP, after_help = BRIEF_HELP)]
+    Brief(BriefArguments),
     /// Print the last result of culp why as Markdown for a bug report, without the conversation
     #[command(override_usage = "culp report", help_template = COMMAND_HELP)]
     Report(ReportArguments),
@@ -290,6 +303,37 @@ pub struct ShowArguments {
     /// Print help
     #[arg(short, long, action = ArgAction::Help)]
     help: Option<bool>,
+}
+
+#[derive(Debug, Args)]
+pub struct BriefArguments {
+    /// Number of the answer, as culp record shows it [default: the first that is visibly wrong, else the last]
+    answer: Option<PathBuf>,
+
+    /// A recorded session [default: the last session]
+    session: Option<PathBuf>,
+
+    /// Words that should not be in the answer
+    #[arg(long, value_name = "WORDS", value_parser = NonEmptyStringValueParser::new())]
+    pub wrong: Option<String>,
+
+    /// Words that should be in the answer, such as the name of a tool
+    #[arg(long, value_name = "WORDS", value_parser = NonEmptyStringValueParser::new())]
+    pub expected: Option<String>,
+
+    /// Print help
+    #[arg(short, long, action = ArgAction::Help)]
+    help: Option<bool>,
+}
+
+impl BriefArguments {
+    pub fn place(&self) -> Result<(Option<usize>, Option<&Path>), InvalidOption> {
+        place(self.answer.as_deref(), self.session.as_deref())
+    }
+
+    pub fn question(&self, turn: Option<usize>) -> Question {
+        Question { turn, wrong: self.wrong.clone(), expected: self.expected.clone(), runs: DEFAULT_RUNS }
+    }
 }
 
 #[derive(Debug, Args)]
@@ -457,23 +501,8 @@ impl WhyArguments {
         }
     }
 
-    /// The number of the answer and the file of the session, in the order in which they were typed.
     pub fn place(&self) -> Result<(Option<usize>, Option<&Path>), InvalidOption> {
-        let number = |word: &Path| word.to_str()?.parse().ok().filter(|number: &usize| *number > 0);
-        let (first, second) = (self.answer.as_deref(), self.session.as_deref());
-        if [first, second].contains(&Some(Path::new("0"))) {
-            return Err(InvalidOption::new("there is no answer 0; the first one is answer 1"));
-        }
-        let (answer, session) = match (first, second) {
-            (Some(first), second) if number(first).is_some() => (number(first), second),
-            (Some(first), None) => (None, Some(first)),
-            (Some(first), Some(second)) if number(second).is_some() => (number(second), Some(first)),
-            (Some(first), Some(_)) => {
-                let word = clean(&first.display().to_string(), 60);
-                return Err(InvalidOption::new(format!("'{word}' is not the number of an answer")));
-            }
-            (None, second) => (None, second),
-        };
+        let (answer, session) = place(self.answer.as_deref(), self.session.as_deref())?;
         Ok((self.turn.or(answer), session))
     }
 
@@ -566,10 +595,31 @@ pub fn with_dashes(error: &clap::Error) -> Option<String> {
     is_app.then(|| format!("culp {} -- {}", in_shell(own), in_shell(app)))
 }
 
+/// The number of the answer and the file of the session, in the order in which they were typed.
+fn place<'a>(
+    first: Option<&'a Path>,
+    second: Option<&'a Path>,
+) -> Result<(Option<usize>, Option<&'a Path>), InvalidOption> {
+    let number = |word: &Path| word.to_str()?.parse().ok().filter(|number: &usize| *number > 0);
+    if [first, second].contains(&Some(Path::new("0"))) {
+        return Err(InvalidOption::new("there is no answer 0; the first one is answer 1"));
+    }
+    Ok(match (first, second) {
+        (Some(first), second) if number(first).is_some() => (number(first), second),
+        (Some(first), None) => (None, Some(first)),
+        (Some(first), Some(second)) if number(second).is_some() => (number(second), Some(first)),
+        (Some(first), Some(_)) => {
+            let word = clean(&first.display().to_string(), 60);
+            return Err(InvalidOption::new(format!("'{word}' is not the number of an answer")));
+        }
+        (None, second) => (None, second),
+    })
+}
+
 /// Whether the first word can be the start of a command line.
 pub fn is_known(word: &str) -> bool {
     word.starts_with('-')
-        || ["record", "why", "try", "show", "report"].contains(&word)
+        || ["record", "why", "try", "show", "brief", "report"].contains(&word)
         || looks_like_address(word)
 }
 

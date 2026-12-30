@@ -3,6 +3,7 @@
 mod app;
 mod arguments;
 mod attempt;
+mod brief;
 mod output;
 mod page;
 mod record;
@@ -87,6 +88,10 @@ fn start(arguments: &Arguments) -> Result<ExitCode, InvalidOption> {
         }
         Some(Command::Show(arguments)) => {
             print(anstream::stdout(), &attempt::show(arguments, terminal)?);
+            return Ok(ExitCode::from(HEALTHY));
+        }
+        Some(Command::Brief(arguments)) => {
+            print(stdout(), &brief::run(arguments)?);
             return Ok(ExitCode::from(HEALTHY));
         }
         Some(Command::Report(_)) => {

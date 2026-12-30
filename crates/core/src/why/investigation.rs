@@ -177,8 +177,8 @@ impl<'a> Investigation<'a> {
         self.run_and_tell().map(|_| ())
     }
 
-    /// The same, and returns the last request that made the mistake rarer.
-    pub fn run_and_tell(mut self) -> Result<Option<Chat>, Failure> {
+    /// The same, and returns the last request that made the mistake rarer, and the changes that did not help at all.
+    pub fn run_and_tell(mut self) -> Result<(Option<Chat>, BTreeSet<String>), Failure> {
         self.find_cause()?;
         self.mind_own_context();
         self.note_contradiction();
@@ -198,7 +198,7 @@ impl<'a> Investigation<'a> {
         // A search in a short copy can have come to the same notes.
         let mut said = BTreeSet::new();
         self.result.also.retain(|note| said.insert(note.clone()));
-        Ok(self.lab.helped.take())
+        Ok((self.lab.helped.take(), self.lab.useless.take()))
     }
 
     /// Not every question needs a tool. If nothing on the way to the model or back went wrong, only the person can say
@@ -511,10 +511,10 @@ impl<'a> Investigation<'a> {
             || self.has_cleared_results()
             || self.restore_letters()?
             || self.fill_placeholder()?
-            || self.has_empty_part()?
             || (is_long(&self.chat) && self.restore_history()?)
             // Everything that follows can make the server read the whole conversation again.
             || self.search_short_copy()?
+            || self.has_empty_part()?
             || self.look_first()?
             || self.correct_form()?
             || self.says_otherwise()?

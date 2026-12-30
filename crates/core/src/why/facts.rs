@@ -7,7 +7,9 @@ use super::investigation::{Investigation, advice};
 use super::missing::can_be_calculated;
 use super::mistake::{Mistake, Problem, is_tool};
 use super::parts::{self, Unit};
+use super::results::{SUCCESSES, has_word};
 use super::suspects::contradiction;
+use crate::options::tool_name;
 use crate::report::FixKind;
 use crate::session::{role, text_of};
 use crate::text::{clean, mentions};
@@ -132,7 +134,9 @@ impl Investigation<'_> {
             Mistake::Repeated(_) => true,
             _ => false,
         };
-        let Some((index, gap)) = self.last_gap().filter(|_| is_about_data) else { return false };
+        let Some((index, gap)) = self.last_gap().filter(|_| is_about_data) else {
+            return self.has_only_a_status();
+        };
         let name = parts::name_of_message(&self.chat, index);
         let effect = if matches!(self.lab.mistake, Mistake::Repeated(_)) {
             "So the model asked for it once more."
@@ -158,6 +162,59 @@ impl Investigation<'_> {
         };
         self.conclude(CauseKind::Conversation, summary, advice(FixKind::Request, text, false));
         true
+    }
+
+    /// Whether the model had to answer from a result that says only that the call worked, although the tool is there to read
+    /// something.
+    fn has_only_a_status(&mut self) -> bool {
+        const LONGEST: usize = 8;
+        let Mistake::Lacks(words) = &self.lab.mistake else { return false };
+        let [.., step, result] = self.chat.messages.as_slice() else { return false };
+        let (Some(calls), Some(text)) = (step.get("tool_calls").and_then(Value::as_array), text_of(result))
+        else {
+            return false;
+        };
+        let [call] = calls.as_slice() else { return false };
+        let Some(name) = tool_name(call).map(str::to_owned) else { return false };
+        let is_status = has_word(&text, &SUCCESSES)
+            && text.split_whitespace().count() <= LONGEST
+            && !text.contains(|letter: char| letter.is_ascii_digit() || letter == ':');
+        if role(result) != "tool"
+            || !is_status
+            || is_tool(&self.chat, words)
+            || mentions(&text, words)
+            || !self.is_for_reading(&name)
+        {
+            return false;
+        }
+        let place = parts::name_of_message(&self.chat, self.chat.messages.len() - 1);
+        self.result.quote = Some(clean(&text, 160));
+        let summary = format!(
+            "In {place}, there is only a sentence that says that the call worked, and none of the data that the tool is \
+             there to read. So the model had to guess, or to take its answer from another place."
+        );
+        let text = "Let the app put the whole content of the result into the message. Look where it turns the answer of the \
+                    tool into a text: some programs write a fixed sentence there if they do not know the form of the data.";
+        self.conclude(CauseKind::Conversation, summary, advice(FixKind::Request, text, false));
+        self.is_only_likely();
+        true
+    }
+
+    /// Whether the name of a tool or its description says that it reads something and changes nothing.
+    fn is_for_reading(&self, name: &str) -> bool {
+        const READS: [&str; 16] = [
+            "get", "read", "list", "search", "find", "fetch", "look", "lookup", "query", "show", "view",
+            "describe", "check", "return", "count", "load",
+        ];
+        let first = |text: &str| {
+            let word = text.split(|letter: char| !letter.is_alphabetic()).find(|word| !word.is_empty());
+            word.map(|word| word.to_lowercase().trim_end_matches('s').to_owned()).unwrap_or_default()
+        };
+        let tool = self.chat.tools.iter().find(|tool| tool_name(tool) == Some(name));
+        let description = tool.and_then(|tool| tool.pointer("/function/description")?.as_str());
+        let said = description.map(first).unwrap_or_default();
+        let mut parts = name.split(|letter: char| !letter.is_alphanumeric()).map(str::to_lowercase);
+        READS.contains(&said.as_str()) || parts.any(|part| READS.contains(&part.as_str()))
     }
 
     /// Whether the app passed on only the start of a result, without a mark, and what the person expected is nowhere.

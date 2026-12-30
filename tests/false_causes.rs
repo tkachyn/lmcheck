@@ -568,6 +568,14 @@ fn a_result_without_data_cannot_lead_to_the_answer() {
         let request = with_result("When does it leave?", result);
         explain(&server, vec![turn(request, answer(&text("At 12:10.")))], &expected("14:35"))
     };
+    let mut request = with_result("When does it leave?", "14:35");
+    let messages = request["messages"].as_array_mut().unwrap();
+    messages.pop();
+    messages.extend([say("assistant", "It leaves soon."), say("user", "And when exactly?")]);
+    let explanation = explain(&server, vec![turn(request, answer(&text("At 12:10.")))], &expected("14:35"));
+    assert!(cause(&explanation).1.contains("the tool call in message 2, without the result"));
+    let explanation = explain_result("Tool execution succeeded.");
+    assert!(cause(&explanation).1.contains("only a sentence that says that the call worked"));
     let explanation = explain_result("[object Object]");
     let summary = cause(&explanation).1;
     assert!(

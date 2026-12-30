@@ -435,7 +435,7 @@ impl Investigation<'_> {
         }
         let mut size = FIRST;
         let mut searched = 0;
-        while searched < COPIES && size * 5 < all * 3 {
+        while searched < COPIES && size * 5 < all * 3 && !self.is_known_from_copy {
             let recorded = self.lab.recorded.clone();
             let Some(short) = shortened(&self.chat, recorded.as_ref(), self.question, size) else {
                 return Ok(false);
@@ -508,7 +508,7 @@ impl Investigation<'_> {
             &mut found,
         )?;
         copy.is_copy = true;
-        let helped = copy.run_and_tell()?;
+        let (helped, mut useless) = copy.run_and_tell()?;
         for trial in &mut found.trials {
             if let Some(rest) = trial.change.strip_prefix("As your app sent it") {
                 trial.change = format!("The short copy as it is{rest}");
@@ -519,7 +519,10 @@ impl Investigation<'_> {
             matches!(kind, CauseKind::Chance | CauseKind::Model | CauseKind::OtherModel | CauseKind::Broken)
         };
         // What the answer needs can be missing in the copy, and then nothing could help there.
-        self.is_known_from_copy |= found.cause.is_none() && self.has_what_it_needs(short);
+        if self.has_what_it_needs(short) {
+            self.is_known_from_copy |= found.cause.is_none();
+            self.lab.known.append(&mut useless);
+        }
         let (Some(cause), Some(helped)) = (found.cause, helped) else { return Ok(false) };
         if is_about_model(cause.kind) {
             return Ok(false);

@@ -55,6 +55,9 @@ impl Investigation<'_> {
         let Some(is_fine) = self.judge_of_clean_way() else { return Ok(Area::Unknown) };
         let Some((family, thinks)) = self.family()? else { return Ok(Area::Unknown) };
         let change = "On a second way to the model: without the template and the settings of the server";
+        if self.lab.is_known_useless(change) {
+            return Ok(Area::Content);
+        }
         let counts =
             self.lab.count_with(change, |seed| self.is_wrong_there(family, thinks, seed, true, &is_fine))?;
         self.note(change, counts);
@@ -67,6 +70,7 @@ impl Investigation<'_> {
         Ok(if is_fewer(self.lab.before, counts) && !is_about_absence {
             Area::Way
         } else if counts.0 == counts.1 && !is_unsure_form {
+            self.lab.useless.borrow_mut().insert(change.to_owned());
             Area::Content
         } else {
             Area::Unknown

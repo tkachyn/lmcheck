@@ -1,6 +1,7 @@
 //! Sends variations of a request and counts how often the mistake comes back.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 
 use serde_json::{Map, Value, json};
 
@@ -69,7 +70,17 @@ pub(crate) struct Lab<'a> {
     pub refused: RefCell<Option<ModelAnswer>>,
     /// The last request that was counted and had the mistake less often.
     pub helped: RefCell<Option<Chat>>,
+    /// Changes that did not help a single time.
+    pub useless: RefCell<BTreeSet<String>>,
+    /// The same from the search in a short copy, which nobody has to try again in the whole conversation.
+    pub known: BTreeSet<String>,
     pub progress: &'a dyn Fn(Progress),
+}
+
+/// The name of a change without the number of its parts, which is another one in a short copy.
+fn without_counts(change: &str) -> String {
+    const COUNTED: &str = "Without the types and limits of";
+    if change.starts_with(COUNTED) { COUNTED.to_owned() } else { change.to_owned() }
 }
 
 impl<'a> Lab<'a> {
@@ -105,6 +116,8 @@ impl<'a> Lab<'a> {
             unreadable: Cell::default(),
             refused: RefCell::default(),
             helped: RefCell::default(),
+            useless: RefCell::default(),
+            known: BTreeSet::new(),
             progress,
         }
     }
@@ -496,6 +509,10 @@ impl<'a> Lab<'a> {
         Ok(good > wrong)
     }
 
+    pub fn is_known_useless(&self, what: &str) -> bool {
+        self.known.contains(&without_counts(what))
+    }
+
     /// Whether the mistake seems to be gone, from as few answers as possible. For the many small steps of a search.
     pub fn seems_gone(&self, chat: &Chat, what: &str) -> Result<bool, Failure> {
         self.is_mostly_good(0, what, &|seed| self.fails(chat, seed))
@@ -522,6 +539,9 @@ impl<'a> Lab<'a> {
         what: &str,
         fails: &dyn Fn(u32) -> Result<bool, Failure>,
     ) -> Result<bool, Failure> {
+        if self.is_known_useless(what) {
+            return Ok(false);
+        }
         (self.progress)(Progress::Trying(what));
         let mut good = 0;
         for seed in &self.seeds {
@@ -532,7 +552,12 @@ impl<'a> Lab<'a> {
             (self.progress)(Progress::Answer { is_wrong });
             match (is_wrong, chances) {
                 (false, _) => good += 1,
-                (true, 0) => return Ok(false),
+                (true, 0) => {
+                    if good == 0 {
+                        self.useless.borrow_mut().insert(without_counts(what));
+                    }
+                    return Ok(false);
+                }
                 (true, _) => chances -= 1,
             }
         }

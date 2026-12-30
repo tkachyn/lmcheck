@@ -32,8 +32,19 @@ const FAILURES: [&str; 14] = [
 ];
 
 /// Words that say that a call worked.
-pub(super) const SUCCESSES: [&str; 11] = [
-    "success", "saved", "done", "written", "wrote", "created", "updated", "deleted", "sent", "complete",
+pub(super) const SUCCESSES: [&str; 13] = [
+    "success",
+    "succeeded",
+    "executed",
+    "saved",
+    "done",
+    "written",
+    "wrote",
+    "created",
+    "updated",
+    "deleted",
+    "sent",
+    "complete",
     "finished",
 ];
 

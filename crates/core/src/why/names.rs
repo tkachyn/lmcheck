@@ -153,6 +153,31 @@ impl Investigation<'_> {
 }
 
 impl Investigation<'_> {
+    /// For words that are nowhere in the request: whether the results of earlier calls are not in it either.
+    fn misses_results(&mut self) -> bool {
+        let places = without_results(&self.chat);
+        let Some(first) = places.first() else { return false };
+        let place = match places.len() {
+            1 => format!("the tool call in message {}", first + 1),
+            count => format!("{count} earlier tool calls, such as the one in message {}", first + 1),
+        };
+        self.conclude(
+            CauseKind::Rewritten,
+            format!(
+                "The app sent {place}, without the result. What you expected is nowhere in the request, so the model cannot \
+                 know it."
+            ),
+            advice(
+                FixKind::Request,
+                "Let the app send the result of every tool call along with the conversation, in a message with the role tool \
+                 after the call.",
+                false,
+            ),
+        );
+        self.is_only_likely();
+        true
+    }
+
     /// Whether the app put a mark in the place of earlier results, and what the person expected is nowhere now.
     pub(super) fn has_cleared_results(&mut self) -> bool {
         let Mistake::Lacks(words) = &self.lab.mistake else { return false };
@@ -164,6 +189,9 @@ impl Investigation<'_> {
             || only_earlier(self.earlier, self.turn, words).is_some()
         {
             return false;
+        }
+        if self.misses_results() {
+            return true;
         }
         let results = self.chat.messages.iter().enumerate().filter(|(_, message)| role(message) == "tool");
         let marks = results.filter_map(|(index, message)| Some((index, only_a_mark(&text_of(message)?)?)));
@@ -204,6 +232,28 @@ impl Investigation<'_> {
         self.is_only_likely();
         true
     }
+}
+
+/// The messages with calls whose results are nowhere in the conversation, although it goes on after them.
+fn without_results(chat: &Chat) -> Vec<usize> {
+    let id_of = |value: &Value, name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned);
+    let answered: BTreeSet<String> =
+        chat.messages.iter().filter_map(|message| id_of(message, "tool_call_id")).collect();
+    let has_no_result = |(index, message): &(usize, &Value)| {
+        let Some(calls) = message.get("tool_calls").and_then(Value::as_array) else { return false };
+        let Some(next) = chat.messages.get(index + 1) else { return false };
+        // Some apps write the results into messages of the user.
+        let text = text_of(next).unwrap_or_default().chars().take(200).collect::<String>().to_lowercase();
+        let names = calls.iter().filter_map(tool_name).map(str::to_lowercase);
+        let is_result = matches!(role(next), "tool" | "function")
+            || text.contains("result")
+            || text.contains("tool_response")
+            || names.into_iter().any(|name| text.contains(&name));
+        !calls.is_empty()
+            && !is_result
+            && !calls.iter().filter_map(|call| id_of(call, "id")).any(|id| answered.contains(&id))
+    };
+    chat.messages.iter().enumerate().filter(has_no_result).map(|(index, _)| index).collect()
 }
 
 /// The text of a result that consists only of a mark which says that its content is gone.

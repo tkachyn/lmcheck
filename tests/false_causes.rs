@@ -588,6 +588,63 @@ fn a_result_without_data_cannot_lead_to_the_answer() {
 }
 
 #[test]
+fn an_app_that_sent_every_result_is_not_blamed_for_a_missing_one() {
+    let server = FakeServer::llama_server(healthy, |_, _| text("At 12:10."));
+    let explain_chat = |messages: Vec<Value>, tools: Vec<Value>| {
+        let request = json!({"messages": messages, "tools": tools});
+        explain(&server, vec![turn(request, answer(&text("At 12:10.")))], &expected("14:35"))
+    };
+    let calls = |name: &str, id: &str| {
+        json!({"role": "assistant", "content": "", "tool_calls": [{"id": id, "type": "function",
+            "function": {"name": name, "arguments": "{\"path\": \"plan.txt\"}"}}]})
+    };
+    let result = |id: &str, text: &str| json!({"role": "tool", "tool_call_id": id, "content": text});
+    let ask = || say("user", "When does it leave?");
+
+    // The sentence is all that such a tool has to say.
+    let state = explain_chat(
+        vec![ask(), calls("get_order_status", "1"), result("1", "Order created")],
+        vec![tool("get_order_status")],
+    );
+    // The tool only does something, and the answer is in the instructions.
+    let known = explain_chat(
+        vec![say("system", "Trains leave at 14:35."), ask(), calls("read", "1"), result("1", "Saved.")],
+        vec![tool("read")],
+    );
+    // What the person says is the result.
+    let asked = explain_chat(
+        vec![
+            say("user", "Book it."),
+            calls("ask_user", "1"),
+            say("user", "The one to Paris. When does it leave?"),
+        ],
+        vec![tool("ask_user")],
+    );
+    for explanation in [&state, &known, &asked] {
+        assert!(
+            explanation.cause.as_ref().is_none_or(
+                |cause| cause.kind != CauseKind::Conversation && cause.kind != CauseKind::Rewritten
+            ),
+            "{explanation:#?}"
+        );
+    }
+    // The person stopped one of two calls.
+    let stopped = explain_chat(
+        vec![
+            say("user", "Look."),
+            calls("read", "1"),
+            say("assistant", "I stopped."),
+            ask(),
+            calls("read", "2"),
+            result("2", "It leaves in the afternoon."),
+        ],
+        vec![tool("read")],
+    );
+    assert_eq!(stopped.cause, None, "{stopped:#?}");
+    assert!(stopped.also.iter().any(|note| note.contains("message 2, without the result")), "{stopped:#?}");
+}
+
+#[test]
 fn a_number_that_is_rounded_on_the_way_is_not_the_models_mistake() {
     let mut server = FakeServer::llama_server(healthy, |_, _| call("pay", "{\"path\": 9318264750183927}"));
     server.reader = |mut message| {

@@ -543,7 +543,8 @@ impl Investigation<'_> {
         // They rarely matter for an answer in words, and the definitions stand at the beginning, so that a server has to read
         // a long conversation once more.
         let is_in_words = self.lab.recorded.as_ref().is_some_and(|answer| answer.calls.is_empty())
-            && !matches!(&self.lab.mistake, Mistake::Lacks(words) if is_tool(&self.chat, words));
+            && !matches!(&self.lab.mistake, Mistake::Lacks(words)
+                if is_tool(&self.chat, words) || (has_digit(words) && self.chat.tools.iter().any(limits_numbers)));
         if is_in_words && is_long(&self.chat) {
             return Ok(false);
         }
@@ -1085,4 +1086,21 @@ fn with_old_rules(chat: &Chat, original: Option<&Original>) -> Vec<Value> {
         new.clone_from(old);
     }
     messages
+}
+
+fn has_digit(words: &str) -> bool {
+    words.contains(|letter: char| letter.is_ascii_digit())
+}
+
+/// Whether the definition of a tool allows only some numbers.
+fn limits_numbers(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) => fields.iter().any(|(name, value)| match name.as_str() {
+            "minimum" | "maximum" => value.is_number(),
+            "enum" => value.as_array().is_some_and(|list| list.iter().any(|one| has_digit(&one.to_string()))),
+            _ => limits_numbers(value),
+        }),
+        Value::Array(items) => items.iter().any(limits_numbers),
+        _ => false,
+    }
 }

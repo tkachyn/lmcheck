@@ -161,6 +161,18 @@ impl Investigation<'_> {
             1 => format!("the tool call in message {}", first + 1),
             count => format!("{count} earlier tool calls, such as the one in message {}", first + 1),
         };
+        // A single call can have been stopped by the person, or its result does not matter here.
+        let calls = self
+            .chat
+            .messages
+            .iter()
+            .filter(|message| calls_of(message).is_some_and(|calls| !calls.is_empty()));
+        if calls.count() > places.len() {
+            self.result.also.push(format!(
+                "The app sent {place}, without the result. If what you expected was in there, let the app send it along."
+            ));
+            return false;
+        }
         self.conclude(
             CauseKind::Rewritten,
             format!(
@@ -234,23 +246,25 @@ impl Investigation<'_> {
     }
 }
 
+fn calls_of(message: &Value) -> Option<&Vec<Value>> {
+    message.get("tool_calls")?.as_array()
+}
+
 /// The messages with calls whose results are nowhere in the conversation, although it goes on after them.
 fn without_results(chat: &Chat) -> Vec<usize> {
     let id_of = |value: &Value, name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned);
     let answered: BTreeSet<String> =
         chat.messages.iter().filter_map(|message| id_of(message, "tool_call_id")).collect();
     let has_no_result = |(index, message): &(usize, &Value)| {
-        let Some(calls) = message.get("tool_calls").and_then(Value::as_array) else { return false };
-        let Some(next) = chat.messages.get(index + 1) else { return false };
-        // Some apps write the results into messages of the user.
-        let text = text_of(next).unwrap_or_default().chars().take(200).collect::<String>().to_lowercase();
-        let names = calls.iter().filter_map(tool_name).map(str::to_lowercase);
-        let is_result = matches!(role(next), "tool" | "function")
-            || text.contains("result")
-            || text.contains("tool_response")
-            || names.into_iter().any(|name| text.contains(&name));
+        let Some(calls) = calls_of(message) else { return false };
+        // Calls can stand in several messages before the results of all of them.
+        let mut later = chat.messages.iter().skip(index + 1);
+        let Some(next) = later.find(|message| calls_of(message).is_none_or(Vec::is_empty)) else {
+            return false;
+        };
+        // Some apps write the results into messages of the user, and an answer of the person can be the result.
         !calls.is_empty()
-            && !is_result
+            && role(next) == "assistant"
             && !calls.iter().filter_map(|call| id_of(call, "id")).any(|id| answered.contains(&id))
     };
     chat.messages.iter().enumerate().filter(has_no_result).map(|(index, _)| index).collect()
@@ -273,7 +287,7 @@ fn only_a_mark(text: &str) -> Option<String> {
 }
 
 /// Whether a name is written as only programs write it, so that it is no word of a sentence.
-fn is_code(name: &str) -> bool {
+pub(super) fn is_code(name: &str) -> bool {
     let inner = name.chars().skip(1);
     name.contains(['_', '-'])
         || inner.zip(name.chars()).any(|(one, before)| one.is_uppercase() && before.is_lowercase())

@@ -66,7 +66,6 @@ fn guesses(chat: &Chat, all: u64, missing: u64) -> Vec<Gone> {
     let tokens = |letters_of: u64| letters_of * all / letters.max(1);
     let is_near = |sum: u64| sum <= missing * 2 + 40 && sum * 2 + 40 >= missing;
     let distance = |sum: u64| sum.abs_diff(missing);
-    let last = chat.messages.len().saturating_sub(1);
     let mut guesses: Vec<(u64, Gone)> = Vec::new();
     let kinds: [&dyn Fn(&Value) -> bool; 4] = [
         &is_rules,
@@ -84,12 +83,12 @@ fn guesses(chat: &Chat, all: u64, missing: u64) -> Vec<Gone> {
     if !chat.tools.is_empty() {
         guesses.push((0, Gone { messages: Vec::new(), tools: (0..chat.tools.len()).collect() }));
     }
-    let runs = |values: &[Value], end: usize| -> Vec<(u64, Vec<usize>)> {
+    let runs = |values: &[Value]| -> Vec<(u64, Vec<usize>)> {
         let sizes: Vec<u64> = values.iter().map(|value| tokens(size(value))).collect();
         let mut runs = Vec::new();
-        for first in 0..end {
+        for first in 0..sizes.len() {
             let mut sum = 0;
-            for (index, size) in sizes.iter().enumerate().take(end).skip(first) {
+            for (index, size) in sizes.iter().enumerate().skip(first) {
                 sum += size;
                 if is_near(sum) {
                     runs.push((distance(sum), (first..=index).collect()));
@@ -98,9 +97,9 @@ fn guesses(chat: &Chat, all: u64, missing: u64) -> Vec<Gone> {
         }
         runs
     };
-    let some = runs(&chat.messages, last).into_iter();
+    let some = runs(&chat.messages).into_iter();
     guesses.extend(some.map(|(distance, messages)| (distance, Gone { messages, tools: Vec::new() })));
-    let some = runs(&chat.tools, chat.tools.len()).into_iter();
+    let some = runs(&chat.tools).into_iter();
     guesses.extend(some.map(|(distance, tools)| (distance, Gone { messages: Vec::new(), tools })));
     guesses.sort_by_key(|(distance, _)| *distance);
     let mut single: Vec<Gone> = Vec::new();

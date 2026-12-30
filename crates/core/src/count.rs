@@ -7,7 +7,7 @@ use std::cell::RefCell;
 
 use serde_json::json;
 
-use crate::account::{Account, Fate, Part, Role, all_parts, can_be_longer, longer, lost, shorter};
+use crate::account::{Account, Fate, Part, Role, all_parts, can_be_longer, longer, lost, shorter, with_only};
 use crate::engine::Chat;
 use crate::http::Failure;
 
@@ -59,8 +59,7 @@ impl<'a> Counter<'a> {
         size: &Count,
     ) -> Result<Option<Self>, Failure> {
         let parts = all_parts(chat);
-        let is_judged = |part: &Part| gone(part) && is_text(part.role) && can_be_longer(chat, part);
-        let judged = parts.iter().enumerate().filter(|(_, part)| is_judged(part));
+        let judged = parts.iter().enumerate().filter(|(_, part)| gone(part) && is_judged(chat, part));
         let judged: Vec<usize> = judged.map(|(index, _)| index).collect();
         if judged.is_empty() {
             return Ok(None);
@@ -90,26 +89,18 @@ impl<'a> Counter<'a> {
     /// Without a fast graphics card, a server reads a long prompt for minutes. What gets lost because of its place or its
     /// role also gets lost from a short request, so that one is tried first.
     pub fn account(&self, chat: &Chat) -> Result<Option<Account>, Failure> {
-        /// Letters of a request that is read quickly.
-        const LONG: usize = 12_000;
-        /// Letters of each text in the short one.
-        const KEPT: usize = 60;
         if let Some(known) = &self.known
             && known.iter().map(|(part, _)| part).eq(&all_parts(chat))
         {
             return Ok(Some(known.clone()));
         }
-        let letters = |chat: &Chat| -> usize {
-            chat.messages.iter().chain(&chat.tools).map(|one| one.to_string().len()).sum()
-        };
-        let short = shorter(chat, KEPT);
-        if letters(chat) < LONG || letters(&short) * 2 > letters(chat) {
-            return self.account_from(chat, &[]);
-        }
-        let of_short = self.account_from(&short, &[])?.unwrap_or_default();
+        let Some(short) = shorter_by_far(chat) else { return self.account_from(chat, &[], true) };
+        let of_short = self.account_from(&short, &[], true)?.unwrap_or_default();
+        let is_same = all_parts(&short) == all_parts(chat);
         let suspects = lost(&of_short, |_| true);
-        let account = self.account_from(chat, &suspects)?;
+        let account = self.account_from(chat, &suspects, false)?;
         if let Some(account) = &account
+            && is_same
             && !suspects.is_empty()
             && lost(account, |_| true) == suspects
         {
@@ -119,10 +110,17 @@ impl<'a> Counter<'a> {
     }
 
     /// The `suspects` are looked at by themselves. If they are lost, the prompt stays the same, which costs no time.
-    fn account_from(&self, chat: &Chat, suspects: &[usize]) -> Result<Option<Account>, Failure> {
+    ///
+    /// In a request that is read quickly, the instructions and the tools are, too, because many small surpluses of other
+    /// parts can hide that they are missing.
+    fn account_from(
+        &self,
+        chat: &Chat,
+        suspects: &[usize],
+        is_short: bool,
+    ) -> Result<Option<Account>, Failure> {
         let parts = all_parts(chat);
-        let judged =
-            parts.iter().enumerate().filter(|(_, part)| is_text(part.role) && can_be_longer(chat, part));
+        let judged = parts.iter().enumerate().filter(|(_, part)| is_judged(chat, part));
         // The last ones matter most: the last messages and the tools.
         let mut judged: Vec<usize> = judged.map(|(index, _)| index).rev().take(MAX_PARTS).collect();
         judged.extend(parts.iter().position(|part| part.role == Role::System));
@@ -135,8 +133,13 @@ impl<'a> Counter<'a> {
         let is_last = |index: &usize| last.is_some() && parts.get(*index).and_then(Part::message) == last;
         let (doubtful, judged): (Vec<_>, Vec<_>) = judged.into_iter().partition(|one| suspects.contains(one));
         let (end, rest): (Vec<_>, Vec<_>) = judged.into_iter().partition(is_last);
+        let is_first = |index: &usize| {
+            let role = parts.get(*index).map(|part| part.role);
+            is_short && matches!(role, Some(Role::System | Role::ToolDescription))
+        };
+        let (first, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(is_first);
         // With the number of tokens that they add, and whether that was counted or only follows from other counts.
-        let mut groups = vec![(rest, None), (end, None), (doubtful, None)];
+        let mut groups = vec![(rest, None), (first, None), (end, None), (doubtful, None)];
         let mut counts = 0;
         while let Some((group, known)) = groups.pop() {
             if group.is_empty() {
@@ -156,8 +159,11 @@ impl<'a> Counter<'a> {
             };
             let fate = if self.is_all(added, group.len()) {
                 Fate::Arrived
-            } else if added == 0 {
+            } else if added == 0 && self.is_nowhere(chat, &group)? {
                 Fate::Lost
+            } else if added == 0 {
+                // The prompt has the beginning of at least one of them.
+                if group.len() == 1 { Fate::Cut } else { Fate::Unclear }
             } else if group.len() > 1 {
                 // The end comes first: servers have read everything before it already, and it is lost more often.
                 let (left, right) = group.split_at(group.len() / 2);
@@ -208,13 +214,48 @@ impl<'a> Counter<'a> {
         chosen: &[usize],
         remedy: &dyn Fn(&Chat) -> Chat,
     ) -> Result<bool, Failure> {
+        if self.likeness.borrow().is_none()
+            && let Some(short) = shorter_by_far(chat)
+            && self.is_missing(&short, account, chosen)?
+        {
+            self.likeness.replace(Some(Box::new(short)));
+        }
         let likeness = self.likeness.borrow();
         let chat = likeness.as_deref().unwrap_or(chat);
         let arrived = account.iter().enumerate().filter(|(_, (_, fate))| *fate == Fate::Arrived);
         let mut wanted: Vec<_> = arrived.map(|(index, _)| index).chain(chosen.iter().copied()).collect();
-        wanted.retain(|index| account.get(*index).is_some_and(|(part, _)| is_text(part.role)));
+        wanted.retain(|index| account.get(*index).is_some_and(|(part, _)| is_judged(chat, part)));
         wanted.sort_unstable();
         Ok(self.added(chat, &wanted, remedy)?.is_some_and(|added| self.is_all(added, wanted.len())))
+    }
+
+    /// Whether nothing of the parts whose end does not arrive is in the prompt. It stays as long as it is if only one word is
+    /// left of them. If it gets shorter, a program has cut them.
+    fn is_nowhere(&self, chat: &Chat, parts: &[usize]) -> Result<bool, Failure> {
+        let before = (self.count)(chat)?;
+        let after = (self.count)(&with_only(chat, parts, "one"))?;
+        Ok(before.zip(after).is_some_and(|(before, after)| after >= before))
+    }
+
+    /// Whether the chosen parts get lost from this request, too, and the others arrive.
+    fn is_missing(&self, short: &Chat, account: &Account, chosen: &[usize]) -> Result<bool, Failure> {
+        if all_parts(short).iter().ne(account.iter().map(|(part, _)| part)) {
+            return Ok(false);
+        }
+        let of = |wanted: Fate| -> Vec<usize> {
+            let parts = account
+                .iter()
+                .enumerate()
+                .filter(|(_, (part, fate))| *fate == wanted && is_judged(short, part));
+            parts.map(|(index, _)| index).collect()
+        };
+        let (arrived, lost) = (of(Fate::Arrived), of(Fate::Lost));
+        let is_known = !chosen.is_empty() && chosen.iter().all(|index| !arrived.contains(index));
+        Ok(is_known
+            && self.added(short, &lost, &|chat| chat.clone())? == Some(0)
+            && self
+                .added(short, &arrived, &|chat| chat.clone())?
+                .is_some_and(|added| self.is_all(added, arrived.len())))
     }
 
     /// Whether the prompt for the other request is clearly longer.
@@ -243,6 +284,29 @@ impl<'a> Counter<'a> {
         let expected = self.unit * parts as u64;
         added + (expected / 10).min(self.unit / 2) >= expected
     }
+}
+
+/// The same request with only the beginning of each text. Nothing if a server reads the whole one quickly, or if the
+/// short one is not much shorter.
+fn shorter_by_far(chat: &Chat) -> Option<Chat> {
+    /// Letters of a request that is read quickly.
+    const LONG: usize = 12_000;
+    /// Letters of each text in the short one.
+    const KEPT: usize = 60;
+    let letters = |chat: &Chat| -> usize {
+        chat.messages.iter().chain(&chat.tools).map(|one| one.to_string().len()).sum()
+    };
+    let all = letters(chat);
+    if all < LONG {
+        return None;
+    }
+    let short = shorter(chat, KEPT);
+    (letters(&short) * 2 <= all).then_some(short)
+}
+
+/// Whether this is a text that can be made longer.
+fn is_judged(chat: &Chat, part: &Part) -> bool {
+    is_text(part.role) && can_be_longer(chat, part)
 }
 
 fn is_text(role: Role) -> bool {
@@ -322,6 +386,44 @@ mod tests {
         let lost: Vec<_> = account.iter().filter(|(_, fate)| *fate == Fate::Lost).collect();
         assert_eq!(lost.len(), 1);
         assert_eq!(lost[0].0.message(), chat.messages.len().checked_sub(1));
+    }
+
+    /// Only its end is missing, and it says something as it is.
+    #[test]
+    fn a_text_that_is_cut_is_not_lost() {
+        let mut chat = chat();
+        chat.messages[1]["content"] = "word ".repeat(300).into();
+        let count = |chat: &Chat| {
+            let mut chat = chat.clone();
+            let text = chat.messages[1]["content"].as_str().unwrap();
+            chat.messages[1]["content"] = text.chars().take(1000).collect::<String>().into();
+            Ok(Some(words(&chat)))
+        };
+        let counter = Counter::new(&chat, Box::new(count)).unwrap().unwrap();
+        let account = counter.account(&chat).unwrap().unwrap();
+        assert!(account.iter().all(|(_, fate)| *fate != Fate::Lost), "{account:?}");
+        assert!(account.iter().any(|(_, fate)| *fate == Fate::Cut), "{account:?}");
+    }
+
+    /// Next to other words, every result takes a token more than expected.
+    #[test]
+    fn many_small_surpluses_do_not_hide_a_lost_system_prompt() {
+        let mut chat = chat();
+        for index in 0..14 {
+            chat.messages.push(json!({"role": "user", "content": format!("Text {index}")}));
+        }
+        let count = |chat: &Chat| {
+            let mut chat = chat.clone();
+            chat.messages.remove(0);
+            let is_longer =
+                |message: &&Value| message["content"].as_str().is_some_and(|text| text.len() > 60);
+            let more = chat.messages.iter().filter(is_longer).count() as u64;
+            Ok(Some(words(&chat) + more))
+        };
+        let counter = Counter::new(&chat, Box::new(count)).unwrap().unwrap();
+        let account = counter.account(&chat).unwrap().unwrap();
+        let fate = |role: Role| account.iter().find(|(part, _)| part.role == role).unwrap().1;
+        assert_eq!((fate(Role::System), fate(Role::User)), (Fate::Lost, Fate::Arrived));
     }
 
     #[test]

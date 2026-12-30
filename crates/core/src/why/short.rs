@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Map, Value};
 
 use super::investigation::Investigation;
-use super::mistake::Mistake;
+use super::mistake::{Mistake, is_tool};
+use super::names::is_code;
 use super::parts::{self, LEFT_OUT};
 use super::search::is_fewer;
 use super::{CauseKind, Explanation, Progress, Question};
@@ -471,10 +472,13 @@ impl Investigation<'_> {
         Ok(false)
     }
 
-    /// Whether a copy still has every place with the expected words that the whole conversation has.
+    /// Whether a copy still has what the answer needs. For words that the model has to work out, nobody can tell.
     fn has_what_it_needs(&self, short: &Chat) -> bool {
         let Mistake::Lacks(words) = &self.lab.mistake else { return true };
-        !parts::has_words(&self.chat, words) || parts::has_words(short, words)
+        // A name from a program that the request does not have either cannot be worked out from anything.
+        is_tool(short, words)
+            || parts::has_words(short, words)
+            || (is_code(words) && !words.contains(' ') && !parts::has_words(&self.chat, words))
     }
 
     fn search_copy(&mut self, short: &Chat) -> Result<bool, Failure> {
@@ -521,6 +525,9 @@ impl Investigation<'_> {
         // What the answer needs can be missing in the copy, and then nothing could help there.
         if self.has_what_it_needs(short) {
             self.is_known_from_copy |= found.cause.is_none();
+            // Without a cause, the search ends with this copy. With one that does not help in the whole conversation, the
+            // texts of the copy say nothing about the longer ones there, but its settings are the same.
+            useless.retain(|change| is_about_settings(change));
             self.lab.known.append(&mut useless);
         }
         let (Some(cause), Some(helped)) = (found.cause, helped) else { return Ok(false) };
@@ -542,6 +549,18 @@ impl Investigation<'_> {
         self.result.also.append(&mut found.also);
         Ok(true)
     }
+}
+
+/// Whether a change has the same effect on a short copy as on the whole conversation.
+fn is_about_settings(change: &str) -> bool {
+    const BEGINNINGS: [&str; 5] = [
+        "Without the setting",
+        "Without the types and limits of",
+        "Without any penalty",
+        "On a second way to the model",
+        "With the same settings",
+    ];
+    BEGINNINGS.iter().any(|beginning| change.starts_with(beginning))
 }
 
 #[cfg(test)]

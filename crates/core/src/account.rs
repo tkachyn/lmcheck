@@ -307,13 +307,22 @@ pub(crate) fn with_other_texts(chat: &Chat, only_plain: bool) -> Chat {
 
 /// The request with `words` at the end of the chosen texts.
 pub(crate) fn longer(chat: &Chat, chosen: &[usize], words: &str) -> Chat {
+    with_changed(chat, chosen, &|text| text.push_str(words))
+}
+
+/// The request with nothing but `words` in the chosen texts.
+pub(crate) fn with_only(chat: &Chat, chosen: &[usize], words: &str) -> Chat {
+    with_changed(chat, chosen, &|text| words.clone_into(text))
+}
+
+fn with_changed(chat: &Chat, chosen: &[usize], change: &dyn Fn(&mut String)) -> Chat {
     let mut request = Request::new(chat);
     let parts = request.parts();
     for part in chosen.iter().filter_map(|index| parts.get(*index)) {
         match &part.place {
             Place::Text(pointer) => {
                 if let Some(Value::String(text)) = request.0.pointer_mut(pointer) {
-                    text.push_str(words);
+                    change(text);
                 }
             }
             Place::Json(pointer) => {
@@ -322,7 +331,7 @@ pub(crate) fn longer(chat: &Chat, chosen: &[usize], words: &str) -> Chat {
                     && let Some(inner) = first_text(&mut arguments)
                 {
                     let old = Value::String(inner.clone()).to_string();
-                    inner.push_str(words);
+                    change(inner);
                     let new = Value::String(inner.clone()).to_string();
                     // With other blanks, a server would have to read everything after it again.
                     *text = if text.matches(&old).count() == 1 {

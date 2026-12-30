@@ -30,6 +30,10 @@ use crate::session::{Call, ModelAnswer, Turn, has_images, role, text_of};
 
 use crate::text::{clean, group, mentions, model_name};
 
+/// For an answer that the model can only know or work out.
+const NOT_IN_REQUEST: &str =
+    "The words that you expected are nowhere in the request, so the model has to work them out by itself.";
+
 /// Attempts for one search. Enough to find one message among a hundred.
 pub(super) const MAX_SEARCH: usize = 40;
 
@@ -505,6 +509,10 @@ impl<'a> Investigation<'a> {
             _ = self.is_call_lost()? || self.is_known_already();
             return Ok(());
         }
+        // Useful even if the time ends before a cause is found.
+        if !self.is_copy && self.absent_words().is_some() {
+            self.rule_out(NOT_IN_REQUEST);
+        }
         if self.has_lost_data()
             || self.has_cut_result()
             || self.is_subject_cut()
@@ -525,7 +533,8 @@ impl<'a> Investigation<'a> {
         // A copy with the same mistake has the same cause, so nothing that did not help there has to be tried again.
         let area = if self.is_known_from_copy { None } else { Some(self.find_area()?) };
         let is_found = match area {
-            None => false,
+            // Only the whole conversation has the thoughts of earlier answers.
+            None => self.restore_thoughts()? || self.take_out_thoughts()?,
             Some(area) => match area {
                 Area::Way => self.search_way((is_replaced, is_changed))? || self.blame_way()?,
                 Area::Content => {
@@ -658,9 +667,7 @@ impl<'a> Investigation<'a> {
                 && self.lab.recorded.as_ref().is_some_and(|answer| answer.calls.is_empty());
             let is_unknown = is_code(words) && !can_ask && !has_images(&self.chat.messages);
             is_absent = true;
-            self.rule_out(
-                "The words that you expected are nowhere in the request, so the model has to work them out by itself.",
-            );
+            self.rule_out(NOT_IN_REQUEST);
             if is_unknown {
                 self.conclude(
                     CauseKind::Conversation,

@@ -7,7 +7,7 @@ use super::investigation::{Investigation, advice};
 use super::missing::can_be_calculated;
 use super::mistake::{Mistake, Problem, is_tool};
 use super::parts::{self, Unit};
-use super::results::{SUCCESSES, has_word};
+use super::results::SUCCESSES;
 use super::suspects::contradiction;
 use crate::options::tool_name;
 use crate::report::FixKind;
@@ -176,18 +176,32 @@ impl Investigation<'_> {
         };
         let [call] = calls.as_slice() else { return false };
         let Some(name) = tool_name(call).map(str::to_owned) else { return false };
-        let is_status = has_word(&text, &SUCCESSES)
+        let small = text.to_lowercase();
+        let mut said = small.split(|letter: char| !letter.is_alphanumeric());
+        let is_success = |word: &str| {
+            let rest = SUCCESSES.iter().find_map(|success| word.strip_prefix(success));
+            word == "ok" || rest.is_some_and(|rest| ["", "d", "ful", "fully"].contains(&rest))
+        };
+        let is_status = said.any(is_success)
             && text.split_whitespace().count() <= LONGEST
             && !text.contains(|letter: char| letter.is_ascii_digit() || letter == ':');
         if role(result) != "tool"
             || !is_status
             || is_tool(&self.chat, words)
-            || mentions(&text, words)
+            || parts::has_words(&self.chat, words)
             || !self.is_for_reading(&name)
         {
             return false;
         }
         let place = parts::name_of_message(&self.chat, self.chat.messages.len() - 1);
+        // For a tool that reads a state, such a sentence can be all there is to read.
+        if ["status", "state"].iter().any(|word| name.to_lowercase().contains(word)) {
+            self.result.also.push(format!(
+                "In {place}, there is only a sentence that says that something worked. If the tool should give more, look \
+                 what the app does with its answer."
+            ));
+            return false;
+        }
         self.result.quote = Some(clean(&text, 160));
         let summary = format!(
             "In {place}, there is only a sentence that says that the call worked, and none of the data that the tool is \
@@ -200,11 +214,11 @@ impl Investigation<'_> {
         true
     }
 
-    /// Whether the name of a tool or its description says that it reads something and changes nothing.
+    /// Whether the name of a tool or its description begins with a word for reading.
     fn is_for_reading(&self, name: &str) -> bool {
-        const READS: [&str; 16] = [
+        const READS: [&str; 14] = [
             "get", "read", "list", "search", "find", "fetch", "look", "lookup", "query", "show", "view",
-            "describe", "check", "return", "count", "load",
+            "describe", "count", "load",
         ];
         let first = |text: &str| {
             let word = text.split(|letter: char| !letter.is_alphabetic()).find(|word| !word.is_empty());
@@ -213,8 +227,9 @@ impl Investigation<'_> {
         let tool = self.chat.tools.iter().find(|tool| tool_name(tool) == Some(name));
         let description = tool.and_then(|tool| tool.pointer("/function/description")?.as_str());
         let said = description.map(first).unwrap_or_default();
-        let mut parts = name.split(|letter: char| !letter.is_alphanumeric()).map(str::to_lowercase);
-        READS.contains(&said.as_str()) || parts.any(|part| READS.contains(&part.as_str()))
+        // Some apps write the name of the server in front.
+        let own = name.rsplit("__").next().unwrap_or(name);
+        [said, first(own)].iter().any(|word| READS.contains(&word.as_str()))
     }
 
     /// Whether the app passed on only the start of a result, without a mark, and what the person expected is nowhere.

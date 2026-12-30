@@ -104,6 +104,13 @@ pub(crate) struct Investigation<'a> {
     pub(super) is_known_from_copy: bool,
     /// Whether this is only a short copy of the conversation that the search is about.
     pub(super) is_copy: bool,
+    /// What the whole system prompt says about a tool that the person expected and that is not in the request.
+    pub(super) listed_tool: Option<String>,
+    /// Whether the person expected a name that the request does not have, in no form. Leaving something out does not help then,
+    /// unless the model knows the name by itself.
+    pub(super) is_unknown_name: bool,
+    /// Whether the model says that name if it gets only the question.
+    pub(super) knows_name: Option<bool>,
     /// A change that ended the mistake and is still being checked. Worth a note if the time ends before that.
     pub(super) unchecked: Option<String>,
     /// A line in which a program says that it has left something out. It is evidence only if nothing else is found.
@@ -175,6 +182,9 @@ impl<'a> Investigation<'a> {
             outdated: Vec::new(),
             is_known_from_copy: false,
             is_copy: false,
+            listed_tool: None,
+            is_unknown_name: false,
+            knows_name: None,
             unchecked: None,
             cut_mark: None,
             has_tried_form: false,
@@ -525,15 +535,27 @@ impl<'a> Investigation<'a> {
         if self.is_order_ignored()? || self.restore_tools()? || self.offer_expected_tool(false)? {
             return Ok(());
         }
+        if let (Mistake::Lacks(name), None) = (&self.lab.mistake, &self.listed_tool) {
+            self.listed_tool = parts::listed_tool(&self.chat, name);
+        }
+        // Tools stand at the beginning, so a long conversation would be read again.
+        if self.listed_tool.is_some() && !is_long(&self.chat) && self.offer_missing_tool()? {
+            return Ok(());
+        }
         if self.lab.mistake == Mistake::NoTool {
             _ = self.is_call_lost()? || self.is_known_already();
             return Ok(());
         }
         // Useful even if the time ends before a cause is found.
-        if !self.is_copy && self.absent_words().is_some() {
+        if !self.is_copy
+            && let Some(words) = self.absent_words()
+        {
             self.rule_out(NOT_IN_REQUEST);
             self.note_silent_calls();
-            self.note_cut_text();
+            self.is_unknown_name = self.is_name_unknown(&words);
+            if self.restore_cut_text(&words)? {
+                return Ok(());
+            }
         }
         if self.has_lost_data()
             || self.has_cut_result()

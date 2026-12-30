@@ -228,7 +228,9 @@ impl Investigation<'_> {
     /// does not fit.
     pub(super) fn offer_missing_tool(&mut self) -> Result<bool, Failure> {
         let Mistake::Lacks(words) = &self.lab.mistake else { return Ok(false) };
-        let Some(chat) = parts::with_missing_tool(&self.chat, words) else { return Ok(false) };
+        let Some(chat) = parts::with_missing_tool(&self.chat, words, self.listed_tool.as_deref()) else {
+            return Ok(false);
+        };
         let words = words.clone();
         let change = "With a tool of the name that you expected";
         let fails = |lab: &super::Lab, seed: u32| {
@@ -251,8 +253,9 @@ impl Investigation<'_> {
             ),
             advice(
                 FixKind::Request,
-                "Look why the app does not send this tool. It may be switched off, or its server, such as an MCP server, was \
-                 not connected yet.",
+                "Look why the app does not send this tool. It may be switched off, its server, such as an MCP server, was not \
+                 connected yet, or the app only names it and waits until the model asks for its definition. Then let the app \
+                 send the definition from the start.",
                 false,
             ),
         );

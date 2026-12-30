@@ -230,8 +230,35 @@ pub(crate) fn alone(chat: &Chat, words: &str, is_tool: bool) -> Option<Chat> {
     (alone.messages.len() < chat.messages.len() || alone.tools.len() < chat.tools.len()).then_some(alone)
 }
 
+/// The point of a list of tools in the system prompt that names a tool which is not in the request.
+pub(crate) fn listed_tool(chat: &Chat, name: &str) -> Option<String> {
+    /// Lines between a point and what the list is about.
+    const ABOVE: usize = 30;
+    if chat.tools.is_empty() || !name.contains(['_', '-', '.']) {
+        return None;
+    }
+    let is_word = |letter: char| letter.is_alphanumeric() || "_-.".contains(letter);
+    let rules = system_prompt(chat)?;
+    let lines: Vec<&str> = rules.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    let is_point = |line: &&str| {
+        let start = line.trim_start_matches(|letter: char| !letter.is_alphanumeric());
+        start.strip_prefix(name).is_some_and(|rest| !rest.starts_with(is_word))
+    };
+    let at = lines.iter().position(is_point)?;
+    // The nearest heading or sentence above the list says what is in it.
+    let above = lines.get(at.saturating_sub(ABOVE)..at)?.iter().rev();
+    let is_first = |line: &&&str| !line.starts_with(|letter: char| "-*+|`".contains(letter));
+    let mut titles = above.filter(is_first).take_while(|line| !line.starts_with("```"));
+    let is_about_tools = |line: &&str| {
+        let line = line.to_lowercase();
+        let mut words = line.split(|letter: char| !letter.is_alphanumeric());
+        words.any(|word| word == "tool" || word == "tools")
+    };
+    titles.any(is_about_tools).then(|| lines.get(at).map(|line| (*line).to_owned()))?
+}
+
 /// The request with a tool of this name, if the system prompt says that there is one and no other tool mentions it.
-pub(crate) fn with_missing_tool(chat: &Chat, name: &str) -> Option<Chat> {
+pub(crate) fn with_missing_tool(chat: &Chat, name: &str, listed: Option<&str>) -> Option<Chat> {
     const ABOUT_TOOLS: [&str; 6] = ["tool", "connected", "access", "available", "server", "integration"];
     let is_name = name.starts_with(char::is_alphabetic)
         && name.len() < 60
@@ -240,9 +267,11 @@ pub(crate) fn with_missing_tool(chat: &Chat, name: &str) -> Option<Chat> {
         return None;
     }
     let rules = system_prompt(chat)?;
-    let line = rules.lines().filter(|line| mentions(line, name)).find(|line| {
-        let line = line.to_lowercase();
-        ABOUT_TOOLS.iter().any(|word| line.contains(word))
+    let line = listed.or_else(|| {
+        rules.lines().filter(|line| mentions(line, name)).find(|line| {
+            let line = line.to_lowercase();
+            ABOUT_TOOLS.iter().any(|word| line.contains(word))
+        })
     })?;
     let mut chat = chat.clone();
     chat.tools.push(json!({"type": "function", "function": {
@@ -374,6 +403,12 @@ pub(crate) fn with_other_words(chat: &Chat, words: &str, others: &str) -> Chat {
 /// Whether the app sent these words anywhere.
 pub(crate) fn has_words(chat: &Chat, words: &str) -> bool {
     chat.messages.iter().chain(&chat.tools).any(|value| has_text(value, words))
+}
+
+/// The same, also inside other words and in any spelling with small and capital letters.
+pub(crate) fn has_part(chat: &Chat, part: &str) -> bool {
+    let part = part.to_lowercase();
+    chat.messages.iter().chain(&chat.tools).any(|value| value.to_string().to_lowercase().contains(&part))
 }
 
 fn has_text(value: &Value, words: &str) -> bool {

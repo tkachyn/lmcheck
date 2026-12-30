@@ -588,17 +588,34 @@ fn a_result_without_data_cannot_lead_to_the_answer() {
 }
 
 #[test]
-fn a_list_that_the_app_cut_is_named_but_not_blamed() {
-    let server = FakeServer::llama_server(healthy, |_, _| text("backend, admin"));
-    let question =
-        "Which folders are there?\n\nbackend/a.py\nadmin/b.ts\n\n(File list truncated. Look for the rest.)";
-    let request = json!({"messages": [say("user", question)]});
-    let explanation =
-        explain(&server, vec![turn(request, answer(&text("backend, admin")))], &expected("courier-app"));
+fn a_list_that_the_app_cut_is_blamed_only_if_the_answer_comes_from_it() {
+    const MARK: &str = "(File list truncated. Look for the rest.)";
+    let explain_with = |model: fn(&str, u64) -> Value, asked: &str, said: &str| {
+        let question = format!("{asked}\n\nbackend/a.py\nbackend/b.py\nadmin/b.ts\n\n{MARK}");
+        let request = json!({"messages": [say("user", &question)]});
+        let server = FakeServer::llama_server(healthy, model);
+        explain(&server, vec![turn(request, answer(&text(said)))], &expected("courier-app"))
+    };
+    let reads = |prompt: &str, _| {
+        text(if prompt.contains("courier-app") { "backend, admin, courier-app" } else { "backend, admin" })
+    };
+    let explanation = explain_with(reads, "Which folders are there?", "backend, admin");
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Conversation, "{explanation:#?}");
+    assert!(summary.contains("was left out, as a line there says"), "{summary}");
+    assert_eq!(explanation.cause.as_ref().unwrap().level, Level::Likely);
+    assert_eq!(explanation.quote.as_deref(), Some(MARK));
+
+    // The answer is not from the list, and then the model cannot do it.
+    let guesses =
+        |prompt: &str, _| text(if prompt.contains("courier-app") { "courier-app" } else { "Vienna" });
+    let explanation = explain_with(guesses, "What do we call it?", "Vienna");
+    assert_eq!(explanation.cause, None, "{explanation:#?}");
+    let explanation = explain_with(|_, _| text("backend"), "Which folders are there?", "backend");
     assert_eq!(explanation.cause, None, "{explanation:#?}");
     let note = explanation.also.iter().find(|also| also.contains("a part of it was left out"));
     assert!(note.is_some_and(|note| !note.contains("File list")), "{explanation:#?}");
-    assert_eq!(explanation.quote.as_deref(), Some("(File list truncated. Look for the rest.)"));
+    assert_eq!(explanation.quote.as_deref(), Some(MARK));
 }
 
 #[test]
@@ -938,6 +955,31 @@ fn a_tool_that_the_app_forgot_is_missed_by_name() {
     // Nothing says that there is such a tool.
     let explanation = explain(&server, turns("Put the word tracker into the path."), &expected("tracker"));
     assert_eq!(explanation.cause, None, "{explanation:#?}");
+}
+
+#[test]
+fn a_tool_that_is_only_named_in_a_list_of_tools_is_missed() {
+    let calls = |prompt: &str, _| {
+        let is_there = prompt.contains("\"name\":\"stock__get_level\"");
+        call(if is_there { "stock__get_level" } else { "read" }, "{\"path\": \"a\"}")
+    };
+    let explain_with = |rules: &str| {
+        let request = json!({"messages": [say("system", rules), say("user", "How many drills are left?")], "tools": [tool("read")]});
+        let recorded = answer(&call("read", "{\"path\": \"a\"}"));
+        let server = FakeServer::llama_server(healthy, calls);
+        explain(&server, vec![turn(request, recorded)], &expected("stock__get_level"))
+    };
+    let list = "stock__list_low: Articles that run out\nstock__get_level: Quantity of one article\n";
+    let explanation = explain_with(&format!("Be kind.\n## Tools to load first\n\n{list}"));
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::Tools, "{explanation:#?}");
+    assert!(summary.starts_with("A tool is missing."), "{summary}");
+    assert!(explanation.fix.unwrap().summary.contains("only names it"));
+
+    // A list of something else.
+    let explanation = explain_with(&format!("Be kind.\n## Reports of last week\n\n{list}"));
+    let summary = explanation.cause.map(|cause| cause.summary).unwrap_or_default();
+    assert!(!summary.contains("A tool is missing"), "{summary}");
 }
 
 /// With or without a tool, both can be fine. That a model does not always choose the same is no mistake.

@@ -1,6 +1,6 @@
 //! Whether the app never sent what the answer needs: it is in the request only in another form, or nowhere.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
@@ -9,7 +9,7 @@ use super::facts::{Gap, gap, length_if_cut};
 use super::investigation::{Investigation, advice};
 use super::missing::can_be_calculated;
 use super::mistake::{Mistake, contains, is_tool};
-use super::names::{names_in, only_a_mark};
+use super::names::{is_code, names_in, only_a_mark};
 use super::parts;
 use crate::engine::Chat;
 use crate::http::Failure;
@@ -232,24 +232,92 @@ impl Investigation<'_> {
         }
     }
 
-    /// Says where a program has left something out and told the model so. Only the person knows whether the answer was there.
-    pub(super) fn note_cut_text(&mut self) {
+    /// Whether nothing in the request has to do with this name, if it is one that only programs write.
+    pub(super) fn is_name_unknown(&self, name: &str) -> bool {
+        const SHORTEST: usize = 4;
+        let mut parts = name.split(|letter: char| !letter.is_alphabetic());
+        is_code(name)
+            && !name.contains(' ')
+            && parts.any(|part| part.chars().count() >= SHORTEST && !parts::has_part(&self.chat, part))
+    }
+
+    /// Whether the model cannot know the expected name, neither from the request nor by itself.
+    pub(super) fn cannot_know(&mut self) -> Result<bool, Failure> {
+        if !self.is_unknown_name {
+            return Ok(false);
+        }
+        if self.knows_name.is_none() {
+            let question = parts::question(&self.chat).and_then(|index| self.chat.messages.get(index));
+            let mut alone = self.chat.clone();
+            alone.messages = question.into_iter().cloned().collect();
+            self.knows_name = Some(
+                alone.messages.is_empty()
+                    || self.lab.may_help(&alone, "With nothing but the question and the tools")?,
+            );
+        }
+        Ok(self.knows_name == Some(false))
+    }
+
+    /// Looks for a list that a program has cut and told the model so. If the wrong answer has entries of this list and the
+    /// model gives a good one with the expected words there, this is the likely cause.
+    pub(super) fn restore_cut_text(&mut self, words: &str) -> Result<bool, Failure> {
+        let Some((index, mark)) = self.cut_text() else { return Ok(false) };
+        let place = parts::name_of_message(&self.chat, index);
+        let is_near = self.chat.messages.get(index).is_some_and(is_rules)
+            || parts::question(&self.chat).is_some_and(|question| index >= question);
+        let is_from_there = self.lab.recorded.as_ref().is_some_and(|answer| {
+            let text = self.chat.messages.get(index).and_then(text_of).unwrap_or_default();
+            let list = text.split_once(&mark).map_or("", |(list, _)| list);
+            answer.calls.is_empty() && takes_entries(&answer.text, list)
+        });
+        if self.is_unknown_name && is_near && is_from_there {
+            let mut chat = self.chat.clone();
+            if let Some(message) = chat.messages.get_mut(index)
+                && let Some(text) = text_of(message)
+            {
+                parts::set_text(message, &text.replacen(&mark, &format!("{words}\n{mark}"), 1));
+            }
+            let change =
+                format!("With what you expected in {place}, where a line says that something was left out");
+            if self.try_change(&chat, change)? {
+                self.result.quote = Some(clean(&mark, 160));
+                self.conclude(
+                    CauseKind::Conversation,
+                    format!(
+                        "A part of {place} was left out, as a line there says, and what you expected is nowhere in the request. \
+                         With it in that place, the model gives a good answer."
+                    ),
+                    advice(
+                        FixKind::Request,
+                        "Raise the limit in the app, let it shorten the text in another way, for example with the most important \
+                         entries first, or let the model look for the rest.",
+                        false,
+                    ),
+                );
+                self.is_only_likely();
+                return Ok(true);
+            }
+        }
+        // Only the person knows whether the answer was there.
+        self.result.also.push(format!(
+            "A line in {place} says that a part of it was left out. If what you expected belongs there, raise that limit in the \
+             app, or let the model look for the rest."
+        ));
+        self.cut_mark = Some(clean(&mark, 160));
+        Ok(false)
+    }
+
+    /// The last line in which a program says that it has left something out, and the message that has it.
+    fn cut_text(&self) -> Option<(usize, String)> {
         let mut messages = self.chat.messages.iter().enumerate().rev();
-        let found = messages.find_map(|(index, message)| {
+        messages.find_map(|(index, message)| {
             let text = text_of(message).filter(|_| role(message) != "assistant")?;
             let is_about_length = |mark: &String| {
                 let small = mark.to_lowercase();
                 small.contains("truncated") || small.contains("omitted")
             };
             Some((index, text.lines().filter_map(only_a_mark).find(is_about_length)?))
-        });
-        let Some((index, mark)) = found else { return };
-        self.result.also.push(format!(
-            "A line in {} says that a part of it was left out. If what you expected belongs there, raise that limit in the \
-             app, or let the model look for the rest.",
-            parts::name_of_message(&self.chat, index)
-        ));
-        self.cut_mark = Some(clean(&mark, 160));
+        })
     }
 
     /// The expected words, if they are nowhere in the request and cannot be worked out from it.
@@ -281,6 +349,20 @@ impl Investigation<'_> {
         let asked = parts::question(&self.chat).and_then(|index| text_of(self.chat.messages.get(index)?));
         asked.map(|text| names_in(&text)).unwrap_or_default()
     }
+}
+
+/// Whether an answer names something that begins a line of this list. Its last lines without a gap are the list.
+fn takes_entries(answer: &str, list: &str) -> bool {
+    const FEWEST_LINES: usize = 3;
+    let is_end = |letter: char| !(letter.is_alphanumeric() || "_-.".contains(letter));
+    let lines: Vec<&str> = list.trim_end().lines().rev().take_while(|line| !line.trim().is_empty()).collect();
+    let first = |line: &&str| {
+        let line = line.trim_start_matches(|letter: char| !letter.is_alphanumeric());
+        line.split(is_end).next().map(str::to_owned).filter(|name| name.chars().count() > 2)
+    };
+    let entries: BTreeSet<String> = lines.iter().filter_map(first).collect();
+    lines.len() >= FEWEST_LINES
+        && answer.split(is_end).any(|word| entries.contains(word.trim_end_matches('.')))
 }
 
 /// The names and values in an answer.

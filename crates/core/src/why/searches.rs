@@ -823,7 +823,7 @@ impl Investigation<'_> {
     /// are left out at once, which takes the most steps of all searches.
     pub(super) fn search_system_prompt(&mut self) -> Result<bool, Failure> {
         let lines = parts::system_lines(&self.chat);
-        if lines.is_empty() {
+        if lines.is_empty() || self.cannot_know()? {
             return Ok(false);
         }
         if let Some(found) = self.search_some(&lines)? {
@@ -836,7 +836,7 @@ impl Investigation<'_> {
 
     pub(super) fn search_tools(&mut self) -> Result<bool, Failure> {
         let tools = parts::spare_tools(&self.chat, &self.lab.mistake);
-        if tools.is_empty() {
+        if tools.is_empty() || self.cannot_know()? {
             return Ok(false);
         }
         // Without all of them the model may have none that it needs, so only some are left out at once.
@@ -927,7 +927,7 @@ impl Investigation<'_> {
     pub(super) fn search_last_message(&mut self) -> Result<bool, Failure> {
         let lines =
             parts::question(&self.chat).map(|index| parts::lines(&self.chat, index)).unwrap_or_default();
-        if lines.is_empty() {
+        if lines.is_empty() || self.cannot_know()? {
             return Ok(false);
         }
         if let Some(found) = self.search_some(&lines)? {

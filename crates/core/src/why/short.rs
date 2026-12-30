@@ -515,6 +515,8 @@ impl Investigation<'_> {
             &mut found,
         )?;
         copy.is_copy = true;
+        copy.listed_tool.clone_from(&self.listed_tool);
+        copy.is_unknown_name = self.is_unknown_name;
         let ended = copy.run_and_tell();
         for trial in &mut found.trials {
             if let Some(rest) = trial.change.strip_prefix("As your app sent it") {

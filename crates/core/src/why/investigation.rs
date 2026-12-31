@@ -950,7 +950,7 @@ impl<'a> Investigation<'a> {
     fn report_loss(&mut self, losses: &Losses) -> Result<(), Failure> {
         self.result.mistake = None;
         let delivery = losses.delivery(self.engine, &self.chat)?;
-        let kind = delivery.as_ref().map_or(losses.kind(), |delivery| delivery.kind);
+        let kind = delivery.as_ref().map_or(losses.kind(&self.chat), |delivery| delivery.kind);
         self.result.also.clear();
         let summary = delivery.as_ref().and_then(|delivery| delivery.summary.clone());
         let summary = summary.unwrap_or_else(|| losses.describe(&self.chat));
@@ -1608,7 +1608,7 @@ impl<'a> Investigation<'a> {
             return false;
         }
         let summary = format!("{} What you expected is in there.", losses.describe(&self.chat));
-        self.conclude(losses.kind(), summary, losses.advice(self.engine, &self.chat));
+        self.conclude(losses.kind(&self.chat), summary, losses.advice(self.engine, &self.chat));
         true
     }
 
@@ -1646,7 +1646,7 @@ impl<'a> Investigation<'a> {
             let counts = self.lab.count(&chat, change)?;
             if self.judge(change.to_owned(), counts)? {
                 let fix = losses.advice(self.engine, &self.chat);
-                self.conclude(losses.kind(), losses.describe(&self.chat), fix);
+                self.conclude(losses.kind(&self.chat), losses.describe(&self.chat), fix);
                 return Ok(true);
             }
         }
@@ -1659,7 +1659,11 @@ impl<'a> Investigation<'a> {
         let is_needed = is_expected || (!lost.is_empty() && lost.len() == self.chat.tools.len() && speaks);
         // This needs no experiment: nobody can call a tool that they never heard of.
         if is_needed {
-            self.conclude(losses.kind(), losses.describe(&self.chat), losses.advice(self.engine, &self.chat));
+            self.conclude(
+                losses.kind(&self.chat),
+                losses.describe(&self.chat),
+                losses.advice(self.engine, &self.chat),
+            );
             if !is_expected && self.lab.mistake != Mistake::NoTool {
                 self.is_only_likely();
             }

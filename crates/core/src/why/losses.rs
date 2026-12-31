@@ -18,7 +18,7 @@ use crate::count::{Count, Counter};
 use crate::engine::{Answer, Chat, Engine, Overflow, Remedy};
 use crate::http::{Failure, Transport};
 use crate::report::{Fix, FixKind};
-use crate::session::{Turn, has_images, role, text_of};
+use crate::session::{Turn, has_images, is_rules, role, text_of};
 use crate::text::{clean, group, mentions};
 use crate::tools::{unusual_field, with_usual_field};
 
@@ -467,13 +467,39 @@ impl<'a> Losses<'a> {
             }
             _ => "The server accepted the request and left this out without telling your app.".to_owned(),
         };
+        let reason = self.dropped_at(chat).map_or(reason, |context| {
+            format!(
+                "The conversation is too long for the context of {} tokens. The server dropped its oldest messages, and did \
+                 not tell your app.",
+                group(context)
+            )
+        });
         format!("{text} never reached the model. {reason}")
     }
 
+    /// The context of a server that drops the oldest messages, if exactly these are missing and all of them surely do not
+    /// fit into it.
+    fn dropped_at(&self, chat: &Chat) -> Option<u64> {
+        /// Hardly any text has more letters for one token.
+        const MANY_LETTERS: usize = 5;
+        let Sight::Prompt(engine, None) = &*self.sight else { return None };
+        let context = engine.context().ok().filter(|context| context.overflow == Overflow::DropsOldest)?;
+        let limit = chat.own_context().unwrap_or(context.per_slot);
+        let letters: usize = chat.messages.iter().filter_map(text_of).map(|text| text.len()).sum();
+        let mut lost: Vec<usize> = self.lost_parts().map(Part::message).collect::<Option<_>>()?;
+        lost.dedup();
+        let oldest = chat.messages.iter().position(|message| !is_rules(message))?;
+        let is_oldest = lost.first() == Some(&oldest)
+            && lost.windows(2).all(|pair| matches!(pair, [one, next] if *next <= one + 2))
+            && lost.last().is_some_and(|last| last + 1 < chat.messages.len());
+        (is_oldest && (letters / MANY_LETTERS) as u64 > limit).then_some(limit)
+    }
+
     /// The cause, if there is no way to deliver what is missing.
-    pub fn kind(&self) -> CauseKind {
+    pub fn kind(&self, chat: &Chat) -> CauseKind {
         match *self.sight {
             Sight::Prompt(_, Some(_)) => CauseKind::ContextFull,
+            _ if self.dropped_at(chat).is_some() => CauseKind::ContextFull,
             _ => CauseKind::NeverArrived,
         }
     }
@@ -481,7 +507,7 @@ impl<'a> Losses<'a> {
     /// What to do if no other way to send the request helps.
     pub fn advice(&self, engine: &dyn Engine, chat: &Chat) -> Fix {
         match engine.context() {
-            Ok(context) if self.kind() == CauseKind::ContextFull => {
+            Ok(context) if self.kind(chat) == CauseKind::ContextFull => {
                 engine.fix(&Remedy::RaiseContext { needed: estimated_tokens(chat), context })
             }
             _ if self.is_lost_before() => Fix {

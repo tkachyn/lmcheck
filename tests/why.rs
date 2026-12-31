@@ -266,6 +266,51 @@ fn a_full_context_makes_the_model_forget() {
     assert_eq!(fix.command.as_deref(), Some("OLLAMA_CONTEXT_LENGTH=8192"));
 }
 
+/// Like a server that has not the memory for a larger context.
+fn always_drops_oldest(body: &Value) -> Result<String, &'static str> {
+    let mut body = body.clone();
+    body["options"] = json!({"num_ctx": 4096});
+    drops_oldest(&body)
+}
+
+/// Like a template that writes only the instructions and the last message.
+fn writes_only_the_last(body: &Value) -> Result<String, &'static str> {
+    let messages = body["messages"].as_array().unwrap();
+    healthy(&json!({"messages": [messages[0], messages[messages.len() - 1]]}))
+}
+
+#[test]
+fn a_context_that_cannot_be_raised_is_not_blamed_on_the_template() {
+    let forgets = |template, words: usize| {
+        let server = FakeServer {
+            is_ollama: true,
+            ..FakeServer::llama_server(template, |prompt, _| {
+                text(if prompt.contains("just check") { "just check" } else { "pytest" })
+            })
+        };
+        let request = json!({"model": "fake", "messages": [
+            {"role": "system", "content": "Be careful."},
+            {"role": "user", "content": "Run the tests with just check."},
+            {"role": "assistant", "content": "Yes."},
+            {"role": "user", "content": "Read this: ".to_owned() + &"many words ".repeat(words)},
+            {"role": "assistant", "content": "Read."},
+            {"role": "user", "content": "How do I run the tests?"}
+        ]});
+        ask(&server, request, &Question { wrong: Some("pytest".to_owned()), ..default_question() })
+    };
+    let explanation = forgets(always_drops_oldest, 3000);
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::ContextFull, "{explanation:#?}");
+    assert!(summary.contains("4,096 tokens. The server dropped its oldest messages"), "{summary}");
+    let command = explanation.fix.unwrap().command.unwrap();
+    assert!(command.starts_with("OLLAMA_CONTEXT_LENGTH="), "{command}");
+
+    let explanation = forgets(writes_only_the_last, 20);
+    let (kind, summary) = cause(&explanation);
+    assert_eq!(kind, CauseKind::NeverArrived, "{explanation:#?}");
+    assert!(!summary.contains("too long"), "{summary}");
+}
+
 #[test]
 fn says_what_was_found_before_the_time_ran_out() {
     let model = |_: &str, _: u64| text("No.");
